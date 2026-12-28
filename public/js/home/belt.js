@@ -47,8 +47,8 @@ export function belt(root, products) {
     const step = $('.tile', run).offsetWidth + 18, s = { p: loop.progress() }, to = s.p + b.dataset.d * step * Math.max(1, Math.floor(view.clientWidth / 420)) / w;
     gsap.to(s, { p: to, duration: .7, ease: 'power3.out', onUpdate: () => loop.progress(wrap(s.p)) });
   });
-  let t, seen = innerWidth;
-  const resize = () => { if (innerWidth === seen) return; seen = innerWidth; clearTimeout(t); t = setTimeout(build, 200); }; // 手机地址栏伸缩只改高度，不重建
+  const wide = () => innerWidth + '/' + $('.tile', run)?.offsetWidth; let t, seen = wide();
+  const resize = () => { clearTimeout(t); t = setTimeout(() => { if (wide() !== seen) { build(); seen = wide(); } }, 200); }; // 卡片大小跟着窗口高度变，也要重建；手机地址栏伸缩不改卡片，不重建
   addEventListener('resize', resize);
   return { update(next) { products = next; build(); }, active(on) { hold('away', !on); }, stop() { loop?.kill(); drag.kill(); removeEventListener('resize', resize); } };
 }

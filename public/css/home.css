@@ -31,7 +31,7 @@ html:has(#deck.flow), html:has(#deck.flow) body { height: auto; overflow: visibl
 @media (max-width: 699px) { .flow .hero { background: linear-gradient(#2d3c6b 27%, transparent 42%), url(/img/scene/hoshino-2-m.webp) 62% 100%/auto 73% no-repeat, #2d3c6b; } }
 
 /* ---------- 公告栏 ---------- */
-.news .page-in { display: grid; grid-template-columns: minmax(0, 1.75fr) minmax(280px, 1fr); align-items: center; gap: clamp(20px, 3vw, 48px); }
+.news .page-in { display: grid; grid-template-columns: minmax(0, 1.75fr) minmax(280px, 1fr); align-items: center; gap: clamp(20px, 3vw, 48px); align-items: safe center; }
 .news .page-in:not(:has(.soon)) { grid-template-columns: minmax(0, 1100px); justify-content: center; }
 .board { position: relative; display: flex; flex-direction: column; max-height: 100%; padding: 24px 30px 26px; color: #fff; background: rgb(28 36 88 / .86); clip-path: polygon(0 0, 100% 0, 100% calc(100% - 34px), calc(100% - 34px) 100%, 0 100%); }
 .board header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 26px; padding-bottom: 14px; border-bottom: 5px solid; border-image: repeating-linear-gradient(115deg, #ffffff60 0 5px, transparent 5px 10px) 5; } .board h2 { font: 400 clamp(30px, 3vw, 42px)/1.1 var(--art); }
@@ -48,16 +48,17 @@ html:has(#deck.flow), html:has(#deck.flow) body { height: auto; overflow: visibl
 
 /* ---------- 商店：镜头推进窗里，深色底上 SHOP 才看得清 ---------- */
 .goods .hd h2 { color: #fff; text-shadow: none; } .goods .hd em span { opacity: .95; } .goods .hd h2::after { background: linear-gradient(100deg, #e8437f, #ff9cc3); } .soon h3 { color: #fff; text-shadow: 0 1px 12px rgb(16 14 44 / .6); }
-.goods .page-in { display: flex; flex-direction: column; justify-content: center; } .goods .hd { flex-wrap: wrap; align-items: center; min-height: 0; gap: clamp(10px, 2vh, 22px) 20px; margin-bottom: clamp(14px, 3vh, 30px); } .goods .hd em { position: static; flex: 0 0 100vw; margin: 0 calc(clamp(16px, 6vw, 110px) * -1); } .goods .hd em span { padding: 0; }
+.goods .page-in { display: flex; flex-direction: column; justify-content: center; justify-content: safe center; } .goods .hd, .goods .belt { flex: none; } /* 不许被压扁：压扁了内容会溢出来，和商品卡叠在一起 */ .goods .hd { flex-wrap: wrap; align-items: center; min-height: 0; gap: clamp(10px, 2vh, 22px) 20px; margin-bottom: clamp(14px, 3vh, 30px); } .goods .hd em { position: static; flex: 0 0 100vw; font-size: clamp(56px, min(12vw, 15vh), 148px); margin: 0 calc(clamp(16px, 6vw, 110px) * -1); } .goods .hd em span { padding: 0; }
 .goods .hd .i { width: 19px; } .goods .belt { margin-inline: calc(clamp(16px, 6vw, 110px) * -1); }
 .belt { position: relative; }
 .belt-view { overflow: hidden; padding: 10px 0 18px; touch-action: pan-y; }
 .belt-view.still { overflow-x: auto; scroll-padding: var(--pad); }
 .belt-run { display: flex; width: max-content; will-change: transform; }
-.belt .tile { flex: none; width: clamp(168px, min(21vw, 42vh), 330px); margin-right: 20px; }
+.belt .tile { flex: none; width: clamp(132px, min(21vw, 68vh - 240px), 330px); /* 240 = 顶栏、标题、卡片里的字 */ margin-right: 20px; }
 .belt .tile a { -webkit-user-drag: none; }
 .belt-btn { position: absolute; inset: 0; display: flex; align-items: center; justify-content: space-between; padding: 0 14px; pointer-events: none; opacity: 0; transition: opacity .25s; }
 .belt-btn button { width: 52px; height: 52px; background: #fff; clip-path: var(--cut); pointer-events: auto; }
+@media (min-width: 900px) { .belt-view { --gutter: 60px; -webkit-mask: linear-gradient(90deg, #000 calc(100% - 100px), transparent calc(100% - 60px)); mask: linear-gradient(90deg, #000 calc(100% - 100px), transparent calc(100% - 60px)); } .belt-btn { padding-right: 72px; } } /* 右边留给页码点 */
 .belt:hover .belt-btn, .belt-btn:focus-within { opacity: 1; }
 @media (hover: none) { .belt-btn { display: none; } }
 
@@ -69,7 +70,7 @@ html:has(#deck.flow), html:has(#deck.flow) body { height: auto; overflow: visibl
 @media (hover: hover) { .wall button:hover { transform: rotate(-1.2deg) scale(1.03); z-index: 1; } }
 @media (min-width: 720px) { .wall { columns: 3; column-gap: 20px; } .wall button { margin-bottom: 20px; } }
 @media (min-width: 1500px) { .wall { columns: 4; } }
-.text .page-in, .banner .page-in { display: flex; flex-direction: column; justify-content: center; }
+.text .page-in, .banner .page-in { display: flex; flex-direction: column; justify-content: center; justify-content: safe center; } .text .page-in > *, .banner .page-in > * { flex: none; }
 .say p { max-width: 38em; font-size: 17px; line-height: 1.95; font-weight: 500; } .say img { width: 100%; max-height: 62vh; object-fit: contain; }
 @media (min-width: 760px) { .say.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 56px; align-items: center; } }
 .banner .page-in { padding-inline: 0; } .banner button { width: 100%; } .banner img { width: 100%; max-height: 78vh; object-fit: cover; clip-path: polygon(0 34px, 100% 0, 100% calc(100% - 34px), 0 100%); }
@@ -101,13 +102,18 @@ html:has(#deck.flow), html:has(#deck.flow) body { height: auto; overflow: visibl
   .goods .belt { margin-inline: -18px; } .goods .hd em { margin-inline: -18px; font-size: 25vw; } .belt .tile { width: min(56vw, 40vh); }
   .follow .page-in { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto 1fr; align-content: start; gap: 22px; } .crest > i { width: min(46vw, 24vh); } .crest { gap: 8px; } .ways-h { padding-left: 18px; margin-bottom: 12px; } .door { padding: 14px 6px 16px 18px; min-height: 192px; clip-path: polygon(20px 0, 100% 0, calc(100% - 20px) 100%, 0 100%); } .door b { top: 31%; font-size: min(17vw, 78px); } .door b::before { -webkit-text-stroke-width: 9px; } .door span { font-size: 19px; } .page-in > #foot { margin: 0 -18px; }
 }
+@media (max-height: 430px) { .next { display: none; } .hero .page-in { align-items: flex-start; padding: 14px 24px 18px; } .who { text-align: left; } .who h1 { font-size: 15vh; } .soonest { align-self: flex-end; } } /* 手机横着拿：没有空位放箭头 */
+@media (min-width: 900px) and (min-aspect-ratio: 86/100) { #deck:not(.flow) .news .page-in { grid-template-rows: minmax(320px, 1fr); } } /* 公告多了在框里滚，不把整页撑高 */
+@media (max-height: 680px) and (min-width: 900px) { .soon h3 { margin-bottom: 8px; font-size: 23px; } .soon ul { gap: 8px; } .soon a { grid-template-columns: auto minmax(0, 1fr); column-gap: 12px; align-items: baseline; padding-block: 7px; } .soon a > :not(.num, b, .i) { grid-column: 1 / -1; } .soon .num, .soon b { font-size: 20px; } .soon strong { font-size: 18px; } }
 @media (max-height: 620px) and (min-width: 900px) { .hero .page-in { padding-block: 16px 60px; } }
 /* 竖屏（手机、平板竖着拿）：每页上面留一段完整的画，内容放在下面，不压在画上 */
 @media (max-aspect-ratio: 86/100) {
   .news .page-in { padding-top: 26vh; padding-top: 26svh; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(240px, 1fr) auto; align-items: stretch; } .board { height: auto; background: rgb(28 36 88 / .93); clip-path: polygon(26px 0, 100% 0, 100% calc(100% - 26px), calc(100% - 26px) 100%, 0 100%, 0 26px); }
   .goods .page-in { justify-content: flex-end; padding-bottom: 30px; } .goods .hd { margin-bottom: 12px; } .belt .tile { width: min(46vw, 30vh); }
 }
-@media (min-width: 700px) and (max-aspect-ratio: 86/100) { .who { text-align: center; align-self: center; } .hero .page-in { align-items: stretch; } .soonest { align-self: center; margin: 0; } .hero .intro { display: none; } }
+@media (min-width: 900px) and (max-aspect-ratio: 86/100) { .soon ul { grid-template-columns: repeat(3, minmax(0, 1fr)); } .soon a { height: 100%; align-content: start; padding: 14px 40px 14px 18px; } }
+@media (min-width: 900px) and (max-aspect-ratio: 86/100), (min-width: 900px) and (max-height: 620px) { .goods .hd em { --gutter: 60px; -webkit-mask: linear-gradient(90deg, #000 calc(100% - 100px), transparent calc(100% - 60px)); mask: linear-gradient(90deg, #000 calc(100% - 100px), transparent calc(100% - 60px)); } }
+@media (min-width: 700px) and (max-aspect-ratio: 86/100) { .who { text-align: center; align-self: center; } .hero .page-in { align-items: stretch; padding-bottom: 82px; } .soonest { align-self: center; margin: 0; } .hero .intro { display: none; } }
 /* 关注、图集、图文都压在画上：字用白的 */
 .ways-h h2, .follow .more-links a, .say p, .gallery .hd h2, .text .hd h2 { color: #fff; text-shadow: 0 1px 14px rgb(16 14 44 / .65); } .ways-h span { color: #ffb3d2; } .follow .crest > i { filter: drop-shadow(0 2px 14px rgb(16 14 44 / .5)); background: linear-gradient(115deg, #ffc0da, #e2d6ff 50%, #b8e0ff); }
 /* 慢网、又是普通滚动时：小一号的画。只在 .flow 下生效，翻页时画在画布上，这里不能再盖一层 */
