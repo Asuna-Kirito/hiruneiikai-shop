@@ -63,7 +63,9 @@ mkdir shop && tar -xzf shop.tar.gz -C shop && cd shop
 sudo bash deploy.sh --domain a.com --www --img img.a.com --email 你的邮箱
 ```
 
-它会装好 Node.js、Nginx、HTTPS 证书、开机自启、崩溃自动拉起、每日备份、BBR 加速。最后打印后台地址和密码，密码只显示一次。
+安装包有两个：`shop.tar.gz` 是空的，正式上线用；`shop-demo.tar.gz` 第一次安装时会放入示例商品、展会、订单和公告，看效果用。更新时用哪个都一样，不会动数据。
+
+它会装好 Node.js 26（低于 26.15.1 会自动升级，补上已知漏洞）、Nginx、HTTPS 证书、开机自启、崩溃自动拉起、每日备份、BBR 加速。最后打印后台地址和密码，密码只显示一次。
 
 - 证书没下来：多半是解析还没生效，或安全组没放行 80。等几分钟，再运行同一条命令。
 - 更新网站：传新包，再运行同一条命令。数据保留，新版起不来会自动退回旧版。
@@ -86,8 +88,33 @@ sudo bash deploy.sh --domain a.com --www --img img.a.com --email 你的邮箱
 更新就两步：本机 `npm run pack` 打包，传上去再运行一次第三步那条命令。后台传的商品、图片、订单全都在。
 
 - **GitHub** 用来存代码和历史，不放数据。别在服务器上 `git pull` 到 `/opt/shop`：仓库里没有打包好的前端，也没有自动退回。
-- **Docker** 不用。网站只有一个程序、没有要装的依赖，套一层只会多出数据卷要管，弄错了反而会丢数据。
+- **Docker** 可以用，见下面，但没有必要：网站只有一个程序，没有要装的依赖。
 - 本机的 `data` 和服务器的 `data` 各是各的。上线后以服务器为准，**不要再拿本机的覆盖上去**。
+
+### 一键清空，回到刚装好的样子
+
+```bash
+sudo bash /opt/shop/tools/clean.sh
+```
+
+会先问一遍，输入 `CLEAR` 才动手。商品、展会、订单、公告、图片、账号、设置全部清掉，域名和证书不动，最后给出新的初始密码。原来的数据挪到 `/opt/shop/cleared-时间`，后悔了按屏幕上的命令放回来。加 `--purge` 会连备份一起彻底删掉，找不回来。
+
+### 用 Docker
+
+和上面的脚本二选一，不要两个都装。
+
+```bash
+mkdir -p data backups && sudo chown 1000:1000 data backups
+docker compose up -d --build
+docker compose exec shop cat /data/.env
+```
+
+最后一条看初始密码。网站只开在本机 `127.0.0.1:3000`，前面自己配 Nginx 或 Caddy 加 HTTPS。
+
+- **更新**：换上新代码，再运行 `docker compose up -d --build`。数据在 `data` 文件夹，不会动。
+- **备份**：每天一份，在 `backups` 文件夹。
+- **清空**：`docker compose down && sudo mv data data.old && mkdir data && sudo chown 1000:1000 data && docker compose up -d`。
+- **从脚本安装的搬过来**：停掉原来的 `sudo systemctl disable --now shop shop-health.timer shop-backup.timer`，把 `/opt/shop/data` 里的文件复制到 `data`，再 `chown`、启动。登录还是用原来的账号密码；忘了的话，把 `ADMIN_PASSWORD=新密码` 写进 `data/.env` 再重启。
 
 ## 第四步：给图片域名套 CDN
 
@@ -229,7 +256,8 @@ scp -r root@服务器IP:/opt/shop/backups ./
 | 502 | `sudo bash deploy.sh logs` |
 | 图片慢或不显示 | 运行上面的检查命令；CDN 的回源 Host 是不是 `img.a.com` |
 | 所有人都提示“太频繁” | 主域名套了 Cloudflare，但没运行 `deploy.sh --cdn` |
-| 忘了密码 | `sudo bash deploy.sh password` |
+| 忘了密码 | `sudo bash deploy.sh password`，登录后会要求再改一次 |
+| 要临时关站 | 后台菜单最下面「一键维护」 |
 
 ## 资料来源
 

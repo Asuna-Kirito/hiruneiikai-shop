@@ -10,6 +10,7 @@
 | GET | `/api/site` | 站点内容、规则、关注链接。群号和答案不在里面 |
 | GET | `/api/catalog` | `{events, products}`。商品的 `at` 是 `{展会ID: {规格ID: 剩余，null 不限}}`，`links` 是网购链接 |
 | GET | `/api/sync?lang=&c=&s=` | 核对有没有变。`c` `s` 是页面里 `tag` 的两个版本号，只返回变了的 `catalog`、`site`、`tr` |
+| GET | `/api/posts/:id?lang=` | 一篇公告的正文和它的译文 `{post, tr}`。目录在 `/api/site` 的公告板块里 |
 | GET | `/api/tr/:lang` | 站点内容的译文 `{中文原文: 译文}`，`lang` 为 `zh-TW` `en` `ja` |
 | GET | `/api/products/:id` | 单个商品，下架的也返回（`off: true`） |
 | GET | `/api/stream` | SSE：`catalog` 商品或展会有改动 / `stock` `{"展会ID:规格ID": 剩余}` / `site` / `order` `{keys}` |
@@ -24,6 +25,7 @@
 | POST | `/api/orders/find/pickup` | `{email, pickupCode}` → `{order}` |
 | POST | `/api/follow/qq` | `{answer}`，答对返回 `{no, url, qr}` |
 | POST | `/api/feedback` | `{kind: bug/idea/other, body, contact?, page?, errors?}` |
+| | 维护期间，除 `/healthz` 外的访客接口都返回 `503 MAINTENANCE` | |
 | GET | `/healthz` | 正常 200，数据库写不进去 503 |
 
 ```json
@@ -41,7 +43,7 @@ POST /api/orders        请求头 X-Visitor-Id：浏览器生成的随机 ID（�
 
 ## 后台
 
-用 `sid` Cookie 登录，没登录返回 `401`，权限不够返回 `403 FORBIDDEN`。没标的都是管理员以上；取消、拿掉缺货、导出、数据、`events/:id/goods`、`events/:id/accepting` 场次负责人也能用。
+用 `sid` Cookie 登录，没登录返回 `401`，权限不够返回 `403 FORBIDDEN`，还没改初始密码返回 `403 MUST_CHANGE_PASSWORD`。没标的都是管理员以上；取消、拿掉缺货、导出、数据、`events/:id/goods`、`events/:id/accepting` 场次负责人也能用。
 
 保存商品、展会、`site`、`follow`、`rules`、`tr` 时可以带 `seen`（打开编辑时的 `updatedAt`，或 `settings` 里 `seen` 的对应值）。这期间别人改过就返回 `409 EDIT_CONFLICT`，带 `who`、`at`；去掉 `seen` 再发就是强制覆盖。
 
@@ -65,6 +67,15 @@ POST /api/orders        请求头 X-Visitor-Id：浏览器生成的随机 ID（�
 | POST | `/api/admin/upload`，`/upload/:name/thumb?size=s`（或 `xs`），GET `/media`，DELETE `/media/:name` | |
 | GET | `/api/admin/feedback?done=1`，PATCH DELETE `/feedback/:id` | |
 | GET POST | `/api/admin/users`，PUT DELETE `/users/:id`，POST `/users/:id/link` | 超级管理员 |
+| POST | `/api/admin/orders/archive` `{ids, on}` 或 `{all: true, event?}` | 场次负责人 |
+| POST | `/api/admin/orders/delete` `{ids}`，待取的返回 `409 STILL_PENDING` | |
+| GET | `/api/admin/sold-out`，PUT `/events/:id/sold-out` `{skuId, on}` | 场次负责人 |
+| GET POST | `/api/admin/posts`，GET PUT PATCH DELETE `/posts/:id` | |
+| GET PUT | `/api/admin/templates` `{templates}` | |
+| PUT | `/api/admin/maintenance` `{on, text?}`，`/image-options` `{keep}` | |
+| PATCH | `/api/admin/tr` 只改几条；GET POST `/tr/auto` 自动翻译的进度、开始 | |
+| POST | `/api/admin/users/:id/password` 重置成随机密码，只返回这一次 | |
+| GET PUT | `/api/admin/translator` | 超级管理员 |
 | GET PUT | `/api/admin/mail`，POST `/mail/test`；GET `/audit` | 超级管理员 |
 
 保存商品：`events` 是在卖的展会 ID 列表，不传表示不改；规格的 `stock` 是 `{展会ID: 数量或 null}`，没写到的展会保持原样，避免把刚卖掉的数量写回去。
