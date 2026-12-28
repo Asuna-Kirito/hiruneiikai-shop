@@ -1,6 +1,9 @@
 import { $ } from '/js/lib/dom.js';
 import { api } from '/js/lib/api.js';
 import { busy } from '/js/lib/ui.js';
+import { backdrop } from '/js/lib/backdrop.js';
+
+backdrop($('#paper'));
 
 const f = $('#f'), g = $('#g'), swap = (on) => { g.hidden = !on; f.hidden = on; $('input', on ? g : f).focus(); };
 f.addEventListener('submit', (e) => {

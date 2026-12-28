@@ -10,7 +10,8 @@
 <link rel="stylesheet" href="/css/fonts.css"><link rel="stylesheet" href="/css/base.css"><link rel="stylesheet" href="/css/chrome.css"><link rel="stylesheet" href="/admin/css/login.css">
 </head>
 <body>
-<div class="bank" aria-hidden="true"><b class="n"><i></i></b></div>
+<canvas id="paper" aria-hidden="true"></canvas>
+<svg class="rings" viewBox="-500 -500 1000 1000" aria-hidden="true"><g><circle r="470" stroke-width="3"/><circle r="440" stroke-width="24" stroke-dasharray="4 14.430"/><circle r="330" stroke-width="2"/></g><g><circle r="386" stroke-width="7" stroke-dasharray="210 395"/><circle r="250" stroke-width="38" stroke-opacity=".72"/></g></svg>
 <form id="f"><img src="/img/halo.svg" alt=""><h1>设置密码</h1><p id="who"></p>
 <input name="user" autocomplete="username" hidden>
 <input name="password" type="password" autocomplete="new-password" minlength="8" required placeholder="新密码，至少 8 位" aria-label="新密码">

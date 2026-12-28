@@ -20,7 +20,7 @@ export function drawHead() {
   document.title = `${t(S.mode === 'online' ? '网购' : '现场取货')} ${tx(conf.site.name)}`;
   // 场次条：只有一场、又没填时间地点时不显示，免得和左边的“现场取货”重复
   const info = e ? [eventDays(e), eventPlace(e), tx(e.hours)].filter(Boolean) : [];
-  put($('#place'), S.mode === 'pickup' && e && (multi || info.length) ? html`${icon('pin')}<b>${tx(e.name)}</b><span>${info.join('　')}</span>${multi && html`<button data-act="events">${t('换一场')}</button>`}` : ''); $('#place').hidden = !$('#place').innerHTML;
+  put($('#place'), S.mode === 'pickup' && e && (multi || info.length) ? html`${icon('pin')}<b>${tx(e.name)}</b><span>${info.map((x) => html`<i>${x}</i> `)}</span>${multi && html`<button data-act="events">${t('换一场')}</button>`}` : ''); $('#place').hidden = !$('#place').innerHTML;
   if (document.activeElement?.id === 'q') return drawChips();
   put($('#tools'), html`<div class="seg" role="tablist" aria-label="${t('购买方式')}">${[['pickup', t('现场取货')], ['online', t('网购')]].map(([k, n]) => html`<a role="tab" href="${PATHS[k]}#/" aria-selected="${String(S.mode === k)}" class="${edit && k !== 'pickup' ? 'off' : ''}">${n}</a>`)}</div>
     ${choosing ? html`<i class="gap"></i>` : html`<div class="chips" id="chips"></div>

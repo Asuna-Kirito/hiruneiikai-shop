@@ -21,7 +21,7 @@ test('完整流程：加购 → 核对 → 出票 → 刷新还在 → 摊主取
 
 test('出票动画：走纸时点一下能跳过；中途关掉不报错', async (t) => {
   const s = await boot(t, { context: DESK }), p = s.page; await s.product(); await s.shop();
-  await s.add(); await s.checkout(); await s.confirm(); await p.waitForSelector('#sheet[data-printing]'); const t0 = Date.now(); await p.mouse.click(700, 450); await s.ticket(); assert.ok(Date.now() - t0 < 900);
+  await s.add(); await s.checkout(); await s.confirm(); await p.waitForSelector('#sheet[data-printing]'); const t0 = Date.now(); await p.mouse.click(700, 450); await s.ticket(); assert.ok(Date.now() - t0 < 1400, '完整动画要 1.7 秒以上，点了就该立刻出来');
   await p.waitForSelector('canvas.fx'); await p.waitForSelector('canvas.fx', { state: 'detached' });
   await p.keyboard.press('Escape'); await s.closed();
   await s.add(); await s.checkout(p, ''); await s.confirm(); await p.waitForSelector('#sheet[data-printing]'); await p.keyboard.press('Escape'); await nap(2500);

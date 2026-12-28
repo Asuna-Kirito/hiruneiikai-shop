@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
+import { brotliDecompressSync } from 'node:zlib';
 import { boot, day } from './helpers.js';
 
 const root = new URL('../', import.meta.url), read = (f) => readFileSync(new URL(f, root), 'utf8');
@@ -35,4 +36,26 @@ test('语言选择：网址 > 记住的 > 浏览器；内容译文、繁体自�
   assert.equal((await guest('GET', '/api/tr/en')).json.春季展, 'Spring Fair'); assert.match((await guest('GET', '/?lang=en')).text, /Spring Fair/);
   assert.deepEqual((await guest('GET', '/api/tr/constructor')).json, {});
   assert.equal((await admin('PUT', '/api/admin/tr', { en: { x: 5 } })).status, 400);
+});
+
+/** 读 woff2 里有哪些字：表目录 → brotli 解压 → cmap 第 4、12 种格式 */
+function glyphs(file) {
+  const b = readFileSync(new URL(file, root)), KNOWN = ['cmap', 'head', 'hhea', 'hmtx', 'maxp', 'name', 'OS/2', 'post', 'cvt ', 'fpgm', 'glyf', 'loca'], n = b.readUInt16BE(12);
+  let p = 48, off = 0, at = -1;
+  const num = () => { let v = 0, c; do { c = b[p++]; v = v * 128 + (c & 127); } while (c & 128); return v; };
+  for (let i = 0; i < n; i++) { const f = b[p++], id = f & 63; let tag = KNOWN[id]; if (id === 63) { tag = b.toString('latin1', p, p + 4); p += 4; } let len = num(); if (['glyf', 'loca'].includes(tag) ? f >> 6 !== 3 : f >> 6 !== 0) len = num(); if (tag === 'cmap') at = off; off += len; }
+  const d = brotliDecompressSync(b.subarray(p, p + b.readUInt32BE(20))), out = new Set();
+  for (let i = 0; i < d.readUInt16BE(at + 2); i++) {
+    const t = at + d.readUInt32BE(at + 4 + i * 8 + 4), format = d.readUInt16BE(t);
+    if (format === 12) for (let g = 0; g < d.readUInt32BE(t + 12); g++) for (let c = d.readUInt32BE(t + 16 + g * 12); c <= d.readUInt32BE(t + 20 + g * 12); c++) out.add(c);
+    if (format === 4) { const seg = d.readUInt16BE(t + 6); for (let g = 0; g < seg; g += 2) for (let c = d.readUInt16BE(t + 16 + seg + g); c <= d.readUInt16BE(t + 14 + g) && c < 65535; c++) out.add(c); }
+  }
+  return out;
+}
+test('繁体、日文艺术字体里，界面用到的字一个不缺', () => {
+  for (const [l, f] of [['zh-TW', 'art-tw'], ['ja', 'art-ja']]) {
+    const have = glyphs(`public/fonts/${f}.woff2`), d = JSON.parse(read(`src/locales/${l}.json`)); assert.ok(have.size > 300);
+    const miss = new Set(); for (const [k, v] of Object.entries(d)) if (!k.startsWith('#')) for (const c of v) if (/[\u3040-\u30ff\u4e00-\u9fff]/.test(c) && !have.has(c.codePointAt(0))) miss.add(c);
+    assert.equal([...miss].join(''), '', l);
+  }
 });

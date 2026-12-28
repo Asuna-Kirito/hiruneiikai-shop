@@ -9,6 +9,7 @@
 |---|---|---|
 | GET | `/api/site` | 站点内容、规则、关注链接。群号和答案不在里面 |
 | GET | `/api/catalog` | `{events, products}`。商品的 `at` 是 `{展会ID: {规格ID: 剩余，null 不限}}`，`links` 是网购链接 |
+| GET | `/api/tr/:lang` | 站点内容的译文 `{中文原文: 译文}`，`lang` 为 `zh-TW` `en` `ja` |
 | GET | `/api/products/:id` | 单个商品，下架的也返回（`off: true`） |
 | GET | `/api/stream` | SSE：`catalog` 商品或展会有改动 / `stock` `{"展会ID:规格ID": 剩余}` / `site` / `order` `{keys}` |
 | POST | `/api/quote` | `{eventId, items}` 按最新价试算；改单时传 `{orderNo, pickupCode, items}` |
@@ -17,7 +18,7 @@
 | POST | `/api/orders/lookup` | `{orderNo}` |
 | PUT | `/api/orders/:orderNo` | 改单：`{pickupCode, version, items, customerLabel, email?}`，不能换展会 |
 | POST | `/api/orders/:orderNo/cancel` | `{pickupCode}` |
-| POST | `/api/orders/find` | `{q}` 订单号或邮箱。返回 `kind`：`order` 直接给订单；`code` 已发验证码；`hints` 没开邮箱服务，只给线索 |
+| POST | `/api/orders/find` | `{orderNo?, email?}` 至少一个。两个都填会核对，对不上返回 `ORDER_NOT_FOUND`。返回 `kind`：`order` 直接给订单；`code` 已发验证码；`hints` 没开邮箱服务，只给线索 |
 | POST | `/api/orders/find/code` | `{email, code}` → `{orders}` |
 | POST | `/api/orders/find/pickup` | `{email, pickupCode}` → `{order}` |
 | POST | `/api/follow/qq` | `{answer}`，答对返回 `{no, url, qr}` |
@@ -50,7 +51,9 @@ POST /api/orders        请求头 X-Visitor-Id：浏览器生成的随机 ID（�
 | GET | `/api/admin/orders?q=&status=&event=&product=&from=&to=&sort=&page=` | 取货员（只返回自己的展会） |
 | POST | `/api/admin/orders/:id/pickup` `{version}`，`/undo-pickup` | 取货员 |
 | GET | `/api/admin/events`、`/api/admin/stream` | 取货员 |
-| POST | `/api/admin/orders/:id/cancel`，`/orders/bulk-cancel` `{ids}` | |
+| POST | `/api/admin/orders/:id/cancel` `{note?}`，`/orders/bulk-cancel` `{ids, note?}` | |
+| POST | `/api/admin/orders/:id/remove-item` `{skuId, note, soldOut, version}`，拿掉一件；拿光等于取消 | |
+| GET PUT | `/api/admin/tr` 内容译文 `{en: {原文: 译文}, ja, zh-TW}` | |
 | GET | `/api/admin/orders.csv`、`/stats?from=&to=&event=`、`/system` | |
 | GET POST | `/api/admin/products`，PUT DELETE `/products/:id`，PATCH `/products/:id/status`，PUT `/products/order`，POST `/products/drafts` | |
 | POST | `/api/admin/events`，PUT DELETE `/events/:id`，GET PUT `/events/:id/goods`，POST `/events/:id/copy`，PUT `/events/:id/accepting` | |
