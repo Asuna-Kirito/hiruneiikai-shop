@@ -88,3 +88,7 @@ test('画不会重复、不留空：宽屏窄屏、网快网慢、特效开关�
     assert.ok(r.rep < .6, `${at}：画重复了 ${r.rep}`); assert.equal(r.bg, r.flow, `${at}：静态图只在普通滚动时出现`); await c.close();
   }
 });
+
+test('首屏的字不靠动画才显示：动画停在起点时也看得见', async (t) => {
+  const s = await boot(t, { context: DESK }), p = s.page; await s.event({ name: '春季展', startsOn: day(5) }); await open(s); const bad = await p.evaluate(() => { const l = [...document.querySelectorAll('.who, .who *, .intro, .soonest')]; l.forEach((e) => e.getAnimations().forEach((a) => { a.pause(); a.currentTime = 0; })); return l.filter((e) => { const c = getComputedStyle(e); return c.opacity === '0' || c.visibility === 'hidden' || !e.getBoundingClientRect().width; }).map((e) => e.className || e.tagName); }); assert.deepEqual(bad, []);
+});

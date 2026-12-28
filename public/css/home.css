@@ -20,11 +20,11 @@ html:has(#deck.flow), html:has(#deck.flow) body { height: auto; overflow: visibl
 .soonest small { font: 400 16px/1.3 var(--art); color: var(--rose); } .soonest .num { font-size: 21px; font-style: italic; } .soonest b { grid-column: 1 / -1; font: 400 27px/1.25 var(--art); } .soonest em { grid-column: 1 / -1; font-style: normal; font-size: 14px; color: var(--mute); } .soonest .i { position: absolute; right: 24px; top: calc(50% - 12px); }
 .who h1 { margin: 0; rotate: -3deg; font: 400 clamp(56px, min(7.8vw, 16vh), 150px)/1 var(--art); }
 .who .lockup i { animation: hop .7s calc(.15s + var(--i) * .06s) var(--pop) both; } .who .l2 i { animation-delay: calc(.5s + var(--i) * .035s); }
-@keyframes hop { from { opacity: 0; transform: translateY(.5em) scale(.5) rotate(-16deg); } }
-.rib { display: inline-block; margin: 20px 0 0; padding: 9px 32px; rotate: -3deg; color: var(--ink); background: #fff; clip-path: polygon(16px 0, 100% 0, calc(100% - 16px) 100%, 0 100%); font: 400 clamp(17px, 1.7vw, 26px)/1.25 var(--art); letter-spacing: .06em; animation: rib .6s .75s var(--out) both; }
-@keyframes rib { from { clip-path: polygon(16px 0, 16px 0, 0 100%, 0 100%); } to { clip-path: polygon(16px 0, 100% 0, calc(100% - 16px) 100%, 0 100%); } }
+/* 进场只动位置，不从透明开始：手机卡住、动画没跑起来时，字也一直看得见 */
+@keyframes hop { from { transform: translateY(.22em) scale(.86) rotate(-8deg); } }
+.rib { display: inline-block; margin: 20px 0 0; padding: 9px 32px; rotate: -3deg; color: var(--ink); background: #fff; clip-path: polygon(16px 0, 100% 0, calc(100% - 16px) 100%, 0 100%); font: 400 clamp(17px, 1.7vw, 26px)/1.25 var(--art); letter-spacing: .06em; }
 .intro { max-width: 26em; margin-top: 18px; color: #fff; font-size: clamp(15px, 1.15vw, 18px); line-height: 1.85; font-weight: 600; text-shadow: 0 0 3px rgb(16 14 44 / .9), 0 1px 12px rgb(16 14 44 / .9), 0 0 26px rgb(16 14 44 / .7); animation: rise .6s .9s var(--out) both; }
-@keyframes rise { from { opacity: 0; transform: translateY(18px); } }
+@keyframes rise { from { transform: translateY(14px); } }
 .next { position: absolute; z-index: 3; left: 50%; bottom: 12px; display: grid; place-items: center; width: 54px; height: 54px; margin-left: -27px; border-radius: 50%; background: radial-gradient(#fff 62%, transparent 64%), conic-gradient(var(--rose) calc(var(--pull, 0) * 360deg), #ffffff80 0); animation: nod 1.8s ease-in-out infinite; } .next .i { width: 28px; height: 28px; stroke-width: 2.6; } @keyframes nod { 50% { transform: translateY(7px); } }
 /* 减弱动态、没有 WebGL：每页各用一张静态图 */
 .flow .hero { background: url(/img/scene/hoshino-2.webp) 0 50%/cover; } .flow .news { background: #1c2654; } .flow .goods { background: #351a36; } .flow .page:not(.hero, .news, .goods) { background: #232b55; } .flow .page-in { position: relative; z-index: 1; }
