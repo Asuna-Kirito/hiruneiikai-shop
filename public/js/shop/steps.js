@@ -5,7 +5,7 @@ import { toast } from '/js/lib/ui.js';
 import { t, tx } from '/js/lib/i18n.js';
 import { active, changeCart, findSku, maxOf, onCart, qtyOf, setQty } from '/js/shop/state.js';
 
-export const step = (skuId, name = '') => html`<div class="step" data-sku="${skuId}" data-name="${name}" role="group" aria-label="${name} ${t('数量')}"></div>`;
+export const step = (skuId, name = '') => html`<div class="step" data-sku="${skuId}" data-keep="${skuId}" data-name="${name}" role="group" aria-label="${name} ${t('数量')}"></div>`;
 
 export function drawSteps(root = document) {
   for (const el of $$('.step', root)) {

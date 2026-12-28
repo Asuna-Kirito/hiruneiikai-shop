@@ -1,7 +1,7 @@
 /* 主页：翻页阻尼、公告、商品带、关注、页脚、语言 */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { boot, day, DESK, nap, PHONE } from './helpers.js';
+import { boot, day, DESK, nap, PHONE, SAFARI } from './helpers.js';
 
 const at = (p) => p.evaluate(() => new DOMMatrix(getComputedStyle(document.querySelector('.belt-run')).transform).e);
 const now = (p) => p.evaluate(() => document.body.dataset.page);
@@ -14,12 +14,12 @@ test('翻页有阻尼：滚一下弹回来，多滚几下才翻；翻完余力�
   await p.mouse.wheel(0, 100); await nap(150); assert.ok(await p.evaluate(() => new DOMMatrix(getComputedStyle(document.querySelector('#hero')).transform).f) < -8, '被拽动一点'); await nap(1100); assert.equal(await now(p), 'hero'); assert.equal(await p.evaluate(() => Math.round(new DOMMatrix(getComputedStyle(document.querySelector('#hero')).transform).f)), 0, '弹回原位');
   // 四格滚轮翻页，紧跟着一长串越来越小的触控板余力，中间不停
   await p.evaluate(async () => { for (const d of [100, 100, 100, 100, ...Array.from({ length: 80 }, (_, i) => Math.max(4, 80 - i))]) { document.querySelector('#deck').dispatchEvent(new WheelEvent('wheel', { deltaY: d, bubbles: true, cancelable: true })); await new Promise((r) => setTimeout(r, 18)); } }); await nap(500); assert.equal(await now(p), 'news', '触控板的余力不会再翻一页');
-  await nap(300); await p.keyboard.press('PageDown'); await until(p, 'goods'); await nap(900); await p.click('#dots [data-to="3"]'); await until(p, 'follow'); await nap(900);
+  await until(p, 'news'); await nap(500); await p.keyboard.press('PageDown'); await until(p, 'goods'); await nap(900); await p.click('#dots [data-to="3"]'); await until(p, 'follow'); await nap(900);
   for (let i = 0; i < 6; i++) { await p.mouse.wheel(0, 120); await nap(40); } await nap(900); assert.equal(await now(p), 'follow', '最后一页就是底，页脚已经在这儿'); assert.ok(await p.locator('#foot').isVisible());
   assert.equal(await p.locator('#hero').evaluate((e) => e.inert), true, '别的页不能被键盘碰到'); await p.goto(s.base + '/#news'); await p.reload(); await until(p, 'news');
 });
 
-test('手机：手指滑够距离才翻，轻轻一碰会弹回', async (t) => {
+test('手机：手指滑够距离才翻，轻轻一碰会弹回', { skip: SAFARI }, async (t) => {
   const s = await boot(t), p = s.page; await s.product(); await open(s); const c = await s.ctx.newCDPSession(p), ev = (type, y) => c.send('Input.dispatchTouchEvent', { type, touchPoints: y === undefined ? [] : [{ x: 200, y }] });
   const swipe = async (d, n = 8) => { await ev('touchStart', 600); for (let i = 1; i <= n; i++) { await ev('touchMove', 600 - d * i / n); await nap(25); } await ev('touchEnd'); };
   await swipe(40); await nap(900); assert.equal(await now(p), 'hero'); await swipe(260); await until(p, 'goods'); await nap(900); await swipe(-260); await until(p, 'hero');
@@ -35,7 +35,7 @@ test('公告：展会自动出现、带摊位号；按标签筛；点开看全�
 test('商品带一直往左走；鼠标放上停，移开继续；拖着走不会误点', async (t) => {
   const s = await boot(t, { context: DESK }), p = s.page; for (let i = 0; i < 4; i++) await s.product({ name: 'x' + i }); await p.goto(s.base + '/#goods'); await until(p, 'goods'); await p.mouse.move(5, 5); await nap(1000);
   const a = await at(p); await nap(500); assert.ok(await at(p) < a - 8, '在走'); const b = await p.locator('.belt-view').boundingBox(), x = b.x + b.width / 2, y = b.y + 100; await p.mouse.move(x, y); await nap(900); const c = await at(p); await nap(400); assert.ok(Math.abs(await at(p) - c) < 1, '停住');
-  await p.mouse.down(); await p.mouse.move(x - 160, y, { steps: 8 }); await p.mouse.up(); await nap(300); assert.equal(new URL(p.url()).pathname, '/', '拖动不算点击'); assert.ok(Math.abs(await at(p) - c) > 60);
+  await p.mouse.down(); await p.mouse.move(x - 160, y, { steps: 8 }); await nap(150); await p.mouse.up(); await nap(300); assert.equal(new URL(p.url()).pathname, '/', '拖动不算点击'); assert.ok(Math.abs(await at(p) - c) > 60);
   await nap(1500); await p.mouse.move(x, 5); await nap(900); const d = await at(p); await nap(500); assert.notEqual(await at(p), d); assert.ok(await p.evaluate(() => document.querySelector('.belt-run').getBoundingClientRect().right > innerWidth), '右边不留空');
 });
 

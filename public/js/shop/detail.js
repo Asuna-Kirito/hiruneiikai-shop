@@ -1,5 +1,5 @@
 /* 商品详情：每个规格一行，直接加减；有网购链接的给出店铺按钮 */
-import { $, $$, cost, html, icon, put } from '/js/lib/dom.js';
+import { $, $$, cost, html, icon, patch } from '/js/lib/dom.js';
 import { api } from '/js/lib/api.js';
 import { sharp } from '/js/lib/ui.js';
 import { lightbox } from '/js/lib/lightbox.js';
@@ -30,7 +30,7 @@ function also(p) {
 }
 function footer() {
   const n = count();
-  put($('#sfoot'), n ? html`<a class="btn wide" href="#/cart">${icon('bag')}${t('购物车')} <span class="dot">${n}</span></a>` : '');
+  patch($('#sfoot'), n ? html`<a class="btn wide" href="#/cart">${icon('bag')}${t('购物车')} <span class="dot">${n}</span></a>` : '');
 }
 onCart(() => { if (route().a === 'p') footer(); });
 

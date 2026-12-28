@@ -35,7 +35,7 @@ export function backdrop(canvas, { colors = ['#7cc7ff', '#ff9cc3', '#ffd672'], a
   const u = (n) => gl.getUniformLocation(pr, n), U = { r: u('r'), m: u('m'), t: u('t'), s: u('s'), k: u('k'), o: u('o') };
   ['a', 'b', 'c'].forEach((n, i) => gl.uniform3fv(u(n), rgb(colors[i]))); gl.uniform1f(U.k, amount);
   let mx = -9999, my = -9999, x = mx, y = my, last = 0, raf = 0, dead = false, push = 0, off = 0;
-  const dpr = Math.min(devicePixelRatio || 1, innerWidth < 800 ? 1.5 : 1.25);
+  let dpr = Math.min(devicePixelRatio || 1, innerWidth < 800 ? 1.5 : 1.25);
   const size = () => { canvas.width = Math.round(innerWidth * dpr); canvas.height = Math.round(innerHeight * dpr); gl.viewport(0, 0, canvas.width, canvas.height); gl.uniform2f(U.r, canvas.width, canvas.height); gl.uniform1f(U.s, (innerWidth < 800 ? 9 : 11) * dpr); draw(last); };
   function draw(now) {
     if (dead) return;
@@ -43,8 +43,17 @@ export function backdrop(canvas, { colors = ['#7cc7ff', '#ff9cc3', '#ffd672'], a
     push *= .93; off += push; gl.uniform1f(U.o, off);
     gl.uniform2f(U.m, x * dpr, canvas.height - y * dpr); gl.uniform1f(U.t, now / 1000 + 20); gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
-  const tick = (now) => { raf = requestAnimationFrame(tick); if (now - last < 32) return; last = now; draw(now); };
-  const run = () => { cancelAnimationFrame(raf); raf = 0; if (!document.hidden && !calm && !dead) raf = requestAnimationFrame(tick); };
+  /* 画不动就让步：没有显卡的电脑、旧手机上，先降到一半清晰度、每秒 12 帧；还是吃力就定格，不和点按、滚动抢 */
+  let gap = 32, slow = 0;
+  const tick = (now) => {
+    raf = requestAnimationFrame(tick);
+    if (now - last < gap) return;
+    slow = now - last > gap * 2.2 ? slow + 1 : Math.max(0, slow - .5); last = now;
+    if (slow > 24) { slow = 0; if (gap > 32) { still = true; return cancelAnimationFrame(raf); } gap = 80; dpr /= 2; return size(); }
+    draw(now);
+  };
+  let still = false;
+  const run = () => { cancelAnimationFrame(raf); raf = 0; if (!document.hidden && !calm && !dead && !still) raf = requestAnimationFrame(tick); };
   canvas.addEventListener('webglcontextlost', () => { dead = true; canvas.classList.add('flat'); cancelAnimationFrame(raf); });
   if (matchMedia('(hover: hover)').matches) addEventListener('pointermove', (e) => { if (mx < -999) { x = e.clientX; y = e.clientY; } mx = e.clientX; my = e.clientY; }, { passive: true });
   addEventListener('resize', size); document.addEventListener('visibilitychange', run);

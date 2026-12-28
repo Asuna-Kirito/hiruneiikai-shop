@@ -1,5 +1,5 @@
 /* 结算：核对取货地点和商品 → 填称呼、邮箱 → 再确认一次 → 提交。断网、刷新、连点都不会多单 */
-import { $, html, icon, put, raw, yuan } from '/js/lib/dom.js';
+import { $, html, icon, patch, put, raw, yuan } from '/js/lib/dom.js';
 import { store, uid, visitorId } from '/js/lib/store.js';
 import { api } from '/js/lib/api.js';
 import { ask, pic, toast } from '/js/lib/ui.js';
@@ -42,7 +42,7 @@ page('checkout', 'mid', (_, first) => {
 });
 function drawFoot() {
   const e = getEditing();
-  put($('#sfoot'), html`<div class="sum"><small>${t('到场付款')}</small><b class="num">${yuan(total())}</b></div><button class="btn ${lock.busy ? 'busy' : ''}" data-act="submit" ${raw(blocked() || lock.busy ? 'disabled' : '')}>${e ? t('保存修改') : t('确认下单')}</button>`);
+  patch($('#sfoot'), html`<div class="sum"><small>${t('到场付款')}</small><b class="num">${yuan(total())}</b></div><button class="btn ${lock.busy ? 'busy' : ''}" data-act="submit" ${raw(blocked() || lock.busy ? 'disabled' : '')}>${e ? t('保存修改') : t('确认下单')}</button>`);
 }
 const redraw = () => { if (route().a === 'checkout') show(); };
 onQuote(redraw);

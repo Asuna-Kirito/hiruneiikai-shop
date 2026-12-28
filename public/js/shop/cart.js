@@ -1,5 +1,5 @@
 /* 购物车。电脑上是商品右边的一张卡片，和第一排商品对齐，可以收起；手机上是底部一条，点开往上展开。空的时候也在 */
-import { $, html, icon, put, raw, yuan } from '/js/lib/dom.js';
+import { $, html, icon, patch, put, raw, yuan } from '/js/lib/dom.js';
 import { store } from '/js/lib/store.js';
 import { api } from '/js/lib/api.js';
 import { pic, toast } from '/js/lib/ui.js';
@@ -41,9 +41,9 @@ export function drawCart() {
   }
   if (showing && !calm) box.animate([{ transform: 'translateX(60px)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 360, easing: OUT });
   if (!visible) { had = n; return; }
-  put(tab, html`${icon('bag')}<span class="dot">${n}</span>`); tab.setAttribute('aria-label', `${t('购物车')} ${n}`);
+  patch(tab, html`${icon('bag')}<span class="dot">${n}</span>`); tab.setAttribute('aria-label', `${t('购物车')} ${n}`);
   if (!$('.cart-lines', box)) { put(box, html`<div class="cart-grab"></div><div class="cart-top"></div><ul class="cart-lines"></ul><div class="cart-foot"></div>`); pullDown($('.cart-grab', box), box, () => { box.style.transform = ''; go('#/'); }); }
-  put($('.cart-top', box), html`<h2>${e ? t('修改订单') : t('购物车')}${e && html`<small>${e.pickupCode}</small>`}</h2>${e ? html`<button class="btn sm soft" data-act="edit-quit">${t('不改了')}</button>` : html`${n > 0 && html`<button class="ico" data-act="cart-clear" aria-label="${t('清空购物车')}">${icon('trash')}</button>`}<button class="ico" data-act="cart-close" aria-label="${t('收起购物车')}">${icon(wide.matches ? 'right' : 'down')}</button>`}`);
+  patch($('.cart-top', box), html`<h2>${e ? t('修改订单') : t('购物车')}${e && html`<small>${e.pickupCode}</small>`}</h2>${e ? html`<button class="btn sm soft" data-act="edit-quit">${t('不改了')}</button>` : html`${n > 0 && html`<button class="ico" data-act="cart-clear" aria-label="${t('清空购物车')}">${icon('trash')}</button>`}<button class="ico" data-act="cart-close" aria-label="${t('收起购物车')}">${icon(wide.matches ? 'right' : 'down')}</button>`}`);
   // 行的增减才重排；数字由加减组件自己更新，正在输入的框不会被换掉
   const ul = $('.cart-lines', box), ids = ls.map((l) => l.skuId).join();
   if (ul.dataset.ids !== ids || !ls.length) {
@@ -56,7 +56,7 @@ export function drawCart() {
     put($('[data-sub]', li), yuan(l.sub)); const el = $('[data-note]', li); if (el.dataset.s !== String(note)) { el.dataset.s = String(note); put(el, note); }
   });
   drawSteps(ul);
-  put($('.cart-foot', box), html`<button class="bagbox" data-act="cart-toggle" aria-label="${t('购物车')} ${n}" aria-expanded="${String(up)}">${icon('bag')}<span class="dot">${n}</span></button><div class="sum"><small>${t('共 {n} 件', { n })}</small><b class="num">${yuan(total())}</b></div><button class="btn ${lock.busy ? 'busy' : ''}" data-act="checkout" ${raw(!n || blocked() || lock.busy ? 'disabled' : '')}>${paused() ? t('暂停接单') : e ? t('去保存') : t('去结算')}</button>`);
+  patch($('.cart-foot', box), html`<button class="bagbox" data-act="cart-toggle" aria-label="${t('购物车')} ${n}" aria-expanded="${String(up)}">${icon('bag')}<span class="dot">${n}</span></button><div class="sum"><small>${t('共 {n} 件', { n })}</small><b class="num">${yuan(total())}</b></div><button class="btn ${lock.busy ? 'busy' : ''}" data-act="checkout" ${raw(!n || blocked() || lock.busy ? 'disabled' : '')}>${paused() ? t('暂停接单') : e ? t('去保存') : t('去结算')}</button>`);
   if (had >= 0 && n !== had) bump($('.bagbox .dot', box));
   had = n;
 }

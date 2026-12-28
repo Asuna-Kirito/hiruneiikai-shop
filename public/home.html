@@ -2,11 +2,11 @@
 <html lang="{{lang}}">
 <head>
 <meta charset="utf-8">
-<style>@view-transition { navigation: auto; }</style><!-- 必须内联：放外部样式里，首次计算样式时常常还没到，换页动画会被中止并报错 -->
+<style>@supports not (-webkit-hyphens: none) { @view-transition { navigation: auto; } }</style><!-- 必须内联：放外部样式里，首次计算样式时常常还没到，换页动画会被中止并报错。苹果的内核跑这个会整页崩溃，所以排除 -->
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#ffffff">
 <meta name="format-detection" content="telephone=no">
-<link rel="icon" href="/img/icon.svg" type="image/svg+xml">
+<link rel="icon" href="/img/icon-64.png" type="image/png" sizes="64x64"><link rel="apple-touch-icon" href="/img/icon-180.png">
 <link rel="preload" href="/fonts/smiley-core.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/fonts/chakra-petch-latin-700-italic.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/css/fonts.css"><link rel="stylesheet" href="/css/base.css"><link rel="stylesheet" href="/css/chrome.css"><link rel="stylesheet" href="/css/home.css">

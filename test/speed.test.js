@@ -41,3 +41,7 @@ test('网站运行要用的目录，打包和部署脚本都带上了', () => {
   const pack = readFileSync(root + '/tools/pack.js', 'utf8'), code = /^CODE="([^"]+)"/m.exec(readFileSync(root + '/deploy.sh', 'utf8'))[1].split(' ');
   for (const d of ['server.js', 'src', 'build', 'public', 'private', 'tools']) { assert.ok(pack.includes(`'${d}'`), '打包漏了 ' + d); assert.ok(code.includes(d), '部署漏了 ' + d); }
 });
+test('标签页图标是社团标志，每个页面都有，文件拿得到', async (t) => {
+  const { guest, admin } = await boot(t); for (const [who, u] of [[guest, '/'], [guest, '/shop'], [guest, '/admin'], [admin, '/admin']]) assert.match((await who('GET', u)).text, /rel="icon" href="\/img\/icon-64\.png"[^]*rel="apple-touch-icon"/);
+  for (const f of ['icon-64.png', 'icon-180.png']) { const r = await guest('GET', '/img/' + f); assert.equal(r.status, 200); assert.equal(r.headers.get('content-type'), 'image/png'); }
+});

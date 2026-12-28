@@ -1,5 +1,5 @@
 /* 两个页面共用：站点配置、字标、顶栏、语言、页脚、说明页、反馈 */
-import { $, html, icon, put, raw } from '/js/lib/dom.js';
+import { $, html, icon, patch, put, raw } from '/js/lib/dom.js';
 import { api } from '/js/lib/api.js';
 import { store } from '/js/lib/store.js';
 import { busy, toast } from '/js/lib/ui.js';
@@ -26,8 +26,8 @@ export const hd = (title, en, extra = '') => html`<div class="hd"><em aria-hidde
 
 export function chrome(cur) {
   const s = conf.site, on = (k) => raw(k === cur ? 'aria-current="page"' : '');
-  put($('#brand'), mark());
-  put($('#nav'), html`<a href="/" ${on('home')}>${icon('home')}${t('主页')}</a><a href="/shop#/" ${on('shop')}>${icon('grid')}${t('商店')}</a>
+  patch($('#brand'), mark());
+  patch($('#nav'), html`<a href="/" ${on('home')}>${icon('home')}${t('主页')}</a><a href="/shop#/" ${on('shop')}>${icon('grid')}${t('商店')}</a>
     <span class="lang"><button aria-haspopup="true" aria-expanded="false" aria-label="${t('语言')}" data-lang-open>${icon('globe')}<span>${{ 'zh-CN': '简', 'zh-TW': '繁', en: 'EN', ja: '日' }[lang]}</span></button><span class="lang-menu" hidden>${Object.entries(LANGS).map(([k, n]) => html`<button data-lang="${k}" lang="${k}" ${raw(k === lang ? 'aria-current="true"' : '')}>${n}</button>`)}</span></span>`);
   const n = $('#notice'), text = [s.acceptingOrders ? '' : t('暂停接单'), tx(s.notice)].filter(Boolean).join('　');
   n.hidden = !text; n.textContent = text;
@@ -37,7 +37,7 @@ export function chrome(cur) {
 function footer() {
   const s = conf.site, year = new Date().getFullYear(), el = $('#foot');
   if (!el) return;
-  put(el, html`${el.dataset.kind === 'home' && mark()}<div class="legal"><p>© ${year} ${tx(s.name)} ${s.circleName}</p>${s.copyright && html`<p>${tx(s.copyright)}</p>`}</div>
+  patch(el, html`${el.dataset.kind === 'home' && mark()}<div class="legal"><p>© ${year} ${tx(s.name)} ${s.circleName}</p>${s.copyright && html`<p>${tx(s.copyright)}</p>`}</div>
     <nav aria-label="${t('页脚')}">${s.pages.map((p) => html`<button data-page="${p.id}">${tx(p.title)}</button>`)}<button data-feedback>${t('反馈问题')}</button>${s.icp && html`<a href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer">${s.icp}</a>`}${s.police && html`<a href="https://beian.mps.gov.cn/" target="_blank" rel="noopener noreferrer">${s.police}</a>`}</nav>`);
 }
 

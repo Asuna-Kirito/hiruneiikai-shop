@@ -64,7 +64,7 @@ export function confetti(x, y, n = 90) {
   c.className = 'fx'; topLayer().append(c);
   const fire = create(c, { resize: true, useWorker: false }), tri = shapeFromPath({ path: 'M0 10L5 0L10 10Z' }); // 不开 worker：安全策略不允许 blob 脚本
   const o = { ticks: 170, gravity: 1.05, decay: .92, colors: COLORS, disableForReducedMotion: true, origin: { x: x / innerWidth, y: y / innerHeight }, shapes: [tri, 'circle', 'square'] };
-  Promise.all([fire({ ...o, particleCount: n * .45, spread: 70, startVelocity: 42, scalar: 1.15 }), fire({ ...o, particleCount: n * .35, spread: 115, startVelocity: 30, scalar: .85 }), fire({ ...o, particleCount: n * .2, spread: 150, startVelocity: 20, scalar: 1.4, decay: .9 })]).then(() => c.remove());
+  Promise.all([fire({ ...o, particleCount: n * .45, spread: 70, startVelocity: 42, scalar: 1.15 }), fire({ ...o, particleCount: n * .35, spread: 115, startVelocity: 30, scalar: .85 }), fire({ ...o, particleCount: n * .2, spread: 150, startVelocity: 20, scalar: 1.4, decay: .9 })]).then(() => c.remove()); setTimeout(() => { fire.reset(); c.remove(); }, 4500); // 慢的手机上按帧算会拖很久，到点就收
 }
 
 /* 撕票的裂口：每一片都是整张票的复制品，用多边形裁出自己那块，所以撕开后上面的字还在 */

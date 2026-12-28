@@ -49,9 +49,10 @@ input::placeholder { color: #6c77a6; }
 .spec::before { content: ''; position: absolute; z-index: -1; inset: 4px -4px; background: var(--gold); clip-path: polygon(9px 0, 100% 0, calc(100% - 9px) 100%, 0 100%); }
 .spec { padding: 0 12px 0 16px; gap: 6px; }
 /* 选规格：正好盖住图片那一块，名字和价格不受影响 */
-.specs { position: absolute; z-index: 3; inset: 8px 8px auto; aspect-ratio: 1; padding: 4px 10px; overflow-y: auto; overscroll-behavior: contain; background: #fff; box-shadow: inset 0 0 0 2px var(--line); animation: specs .32s var(--out); }
+.specs { position: absolute; z-index: 3; inset: 8px 8px auto; height: 0; padding-bottom: calc(100% - 16px); background: #fff; box-shadow: inset 0 0 0 2px var(--line); animation: specs .32s var(--out); }
 .tile:has(.specs) .flag, .tile:has(.specs) .fav { visibility: hidden; }
 @keyframes specs { from { clip-path: inset(100% 0 0); } to { clip-path: inset(0); } }
+.specs ul { position: absolute; inset: 0; padding: 4px 10px; overflow-y: auto; overscroll-behavior: contain; } /* 正方形用内边距撑：绝对定位加 aspect-ratio 在 iPhone 上会被内容撑高，压住名字和价格 */
 .specs li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2px 8px; padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
 .specs li > span { overflow-wrap: anywhere; } .specs .num { font-size: 15px; margin-left: 8px; }
 .buys { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 2px 4px; }

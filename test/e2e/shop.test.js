@@ -43,7 +43,7 @@ test('狂点加减：封顶不超、不会选中文字、焦点不丢', async (t
   assert.deepEqual(await s.cart(), [20], '默认每种最多 20');
   await inc.dblclick(); await p.locator('#list .tile h3').first().dblclick({ position: { x: 5, y: 5 } }).catch(() => {});
   assert.equal(await p.evaluate(() => String(getSelection())), '');
-  assert.equal(await p.evaluate(() => getComputedStyle(document.querySelector('.tile h3')).userSelect), 'none');
+  assert.equal(await p.evaluate(() => getComputedStyle(document.body).webkitUserSelect), 'none');
 });
 
 test('多规格：点“选规格”就地加减，按钮上显示总数；库存和限购都拦得住', async (t) => {
@@ -126,7 +126,7 @@ test('头部铺满整屏宽，往下滚时吸住', async (t) => {
 
 test('看图：放大、切换、返回键只关图；详情里滑图不被别的商品卖出打断', async (t) => {
   const s = await boot(t), p = s.page;
-  const a = await s.product({ images: ['/img/halo.svg', '/img/icon.svg', '/img/logo.svg'] }), b = await s.product({ name: '别的', skus: [{ specName: '默认', price: 100, stock: 9 }] });
+  const a = await s.product({ images: ['/img/halo.svg', '/img/halo-soft.svg', '/img/logo.svg'] }), b = await s.product({ name: '别的', skus: [{ specName: '默认', price: 100, stock: 9 }] });
   await s.shop('#/p/' + a.id); await p.waitForSelector('.shots img');
   await p.evaluate(() => { const x = document.querySelector('.shots'); x.scrollTo({ left: x.clientWidth, behavior: 'instant' }); x.dataset.same = 1; }); await nap(100);
   await fetch(s.base + '/api/orders', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ eventId: s.E, email: 'a@b.com', idempotencyKey: crypto.randomUUID(), items: [{ skuId: b.skus[0].id, qty: 1, price: 100 }] }) });
@@ -193,4 +193,12 @@ test('背景铺满整屏，底部不缺一截', async (t) => {
   const s = await boot(t, { context: DESK }), p = s.page; for (let i = 0; i < 9; i++) await s.product({ name: 'x' + i }); await s.shop(); await nap(600);
   const png = (await p.screenshot()).toString('base64'), rows = await p.evaluate(async (d) => { const i = new Image(); i.src = 'data:image/png;base64,' + d; await i.decode(); const c = Object.assign(document.createElement('canvas'), { width: i.width, height: i.height }), g = c.getContext('2d'); g.drawImage(i, 0, 0); let n = 0; for (let y = i.height - 1; y > 0; y--) { const q = g.getImageData(1040, y, 340, 1).data, v = new Set(); for (let x = 0; x < q.length; x += 4) v.add(q[x] << 16 | q[x + 1] << 8 | q[x + 2]); if (v.size > 3) break; n++; } return n; }, png);
   assert.ok(rows < 12, `底部有 ${rows} 行空白`);
+});
+
+test('手指按下到松开之间刚好刷新了数据，这一下点击不丢（iPhone 会因为按钮被重画而丢掉）', async (t) => {
+  const s = await boot(t), p = s.page, x = await s.product({ name: '甲' }); await s.shop(); await s.add(); await nap(600);
+  const press = async (q, change) => { const b = await p.locator(q).boundingBox(); await p.mouse.move(b.x + b.width / 2, b.y + b.height / 2); await p.mouse.down(); const el = await p.locator(q).elementHandle(); await change(); assert.ok(await el.evaluate((e) => e.isConnected), q + ' 被换掉了'); await p.mouse.up(); };
+  await press('.quick [data-act=inc]', async () => { await s.admin('PUT', '/products/' + x.id, { ...x, skus: [{ ...x.skus[0], stock: { [s.E]: 30 } }] }); await nap(1500); }); await p.waitForFunction(() => document.querySelector('.quick input').value === '2'); await nap(500);
+  await press('[data-act=checkout]', async () => { await s.admin('PUT', '/products/' + x.id, { ...x, skus: [{ ...x.skus[0], price: 1300 }] }); await p.waitForSelector('.cart-foot .num:has-text("26")'); }); await p.waitForSelector('#email'); await nap(1200);
+  await p.fill('#email', 'a@b.com'); await press('[data-act=submit]', async () => { await s.admin('PUT', '/products/' + x.id, { ...x, skus: [{ ...x.skus[0], price: 1400 }] }); await p.waitForSelector('#sfoot .num:has-text("28")'); }); await p.waitForSelector('.ask');
 });

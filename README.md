@@ -24,6 +24,7 @@ node server.js
 ```
 npm test          # 单元测试 + 接口测试
 npm run test:e2e  # 真浏览器测试，用本机的 Edge
+# 换成 iPhone 用的 Safari 内核再测：先 npx playwright-core install webkit，再设环境变量 E2E_ENGINE=webkit 运行上一条
 npm run build     # 打包前端。改过 public/ 或 private/ 里的文件后要重新运行，再重启网站
 npm run backup    # 热备份数据库和图片到 backups/
 ```

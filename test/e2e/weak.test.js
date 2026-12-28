@@ -1,7 +1,7 @@
 /* 展会现场：弱网、断网、多人同时操作 */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { boot, day, DESK, nap, PASS, PHONE } from './helpers.js';
+import { boot, day, DESK, nap, PASS, PHONE, SAFARI } from './helpers.js';
 
 const net = async (page, ms, kb) => { const c = await page.context().newCDPSession(page); await c.send('Network.enable'); await c.send('Network.emulateNetworkConditions', { offline: false, latency: ms, downloadThroughput: kb * 1024, uploadThroughput: kb * 300 }); return c; };
 /** 等离线缓存装好、把这次用到的都存下 */
@@ -26,7 +26,7 @@ test('缓存有上限：图片再多也不会一直占地方；网址带的参�
   const q = await (await s.context()).newPage(); await q.goto(s.base + '/shop'); await q.waitForSelector('.shows'); await cached(q); await s.admin('PUT', '/events/' + s.E, { name: '现场', status: 'off', accepting: true }); await q.goto(s.base + '/shop'); await q.waitForSelector('#place:has-text("第二场")');
 });
 
-test('弱网：先出文字和小图，动画最后；页面不乱跳；下单照样成功', async (t) => {
+test('弱网：先出文字和小图，动画最后；页面不乱跳；下单照样成功', { skip: SAFARI }, async (t) => {
   const s = await boot(t), p = s.page, img = await image(s); for (let i = 0; i < 6; i++) await s.product({ name: '图' + i, images: [img] }); await net(p, 700, 50); const got = []; p.on('request', (r) => got.push(r.url()));
   await p.addInitScript(() => { window.shift = 0; new PerformanceObserver((l) => l.getEntries().forEach((e) => { if (!e.hadRecentInput) { window.shift += e.value; (window.moves ||= []).push(e.value.toFixed(3) + ' ' + e.sources.map((x) => (x.node?.id || x.node?.className || x.node?.nodeName) + ' ' + [x.previousRect.y, x.previousRect.height, x.currentRect.y, x.currentRect.height].map(Math.round)).join(' | ')); } })).observe({ type: 'layout-shift', buffered: true }); });
   const t0 = Date.now(); p.goto(s.base + '/shop').catch(() => {}); await p.waitForSelector('#list .step .add'); const ms = Date.now() - t0; assert.ok(ms < 6000, `${ms} 毫秒才能操作`); await p.waitForFunction(() => document.querySelector('#list img').naturalWidth > 0); assert.ok(got.some((u) => u.includes('/uploads/xs/')) && !got.some((u) => u.includes('/uploads/s/')), '网慢用小图'); assert.ok(got.findIndex((u) => u.includes('/a/anim')) === -1 || got.findIndex((u) => u.includes('/a/anim')) > got.findIndex((u) => u.includes('/uploads/')), '动画排在图片后面');
@@ -64,5 +64,5 @@ test('一整天的展会：三台设备下单、两个店员抢着核销、管�
 test('三个平台的网购：淘宝、拼多多、BOOTH 都能跳；微信里改成复制链接', async (t) => {
   const s = await boot(t, { context: DESK }), L = { taobao: 'https://item.taobao.com/item.htm?id=1', pdd: 'https://mobile.yangkeduo.com/goods.html?goods_id=1', booth: 'https://a.booth.pm/items/1' }; await s.product({ links: L }); const p = s.page; await s.ctx.route(/taobao|yangkeduo|booth\.pm/, (r) => r.fulfill({ body: 'ok' })); await p.goto(s.base + '/shop/online'); await p.waitForSelector('.buy');
   for (const [k, u] of Object.entries(L)) { const [w] = await Promise.all([s.ctx.waitForEvent('page'), p.click('.buy.' + k)]); await w.waitForLoadState(); assert.equal(w.url(), u); assert.equal(await w.evaluate(() => window.opener), null); await w.close(); await p.waitForSelector('.leave', { state: 'detached' }); }
-  const c = await s.context({ ...PHONE, userAgent: 'Mozilla/5.0 (Linux; Android 15) MicroMessenger/8.0', permissions: ['clipboard-read', 'clipboard-write'] }), w = await c.newPage(); await w.goto(s.base + '/shop/online'); await w.click('.buy.taobao'); await w.waitForSelector('.toast:has-text("链接已复制")'); assert.equal(await w.evaluate(() => navigator.clipboard.readText()), L.taobao);
+  const c = await s.context({ ...PHONE, userAgent: 'Mozilla/5.0 (Linux; Android 15) MicroMessenger/8.0', permissions: SAFARI ? [] : ['clipboard-read', 'clipboard-write'] }), w = await c.newPage(); await w.goto(s.base + '/shop/online'); await w.click('.buy.taobao'); await w.waitForSelector('.toast:has-text("链接已复制")'); if (!SAFARI) assert.equal(await w.evaluate(() => navigator.clipboard.readText()), L.taobao);
 });

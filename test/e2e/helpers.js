@@ -1,14 +1,17 @@
-/* 端到端测试公用：真浏览器 + 全新的服务。用本机已装的 Edge，换浏览器设 E2E_CHANNEL=chrome */
+/* 端到端测试公用：真浏览器 + 全新的服务。用本机已装的 Edge，换浏览器设 E2E_CHANNEL=chrome；
+   测苹果的内核：npx playwright-core install webkit，再设 E2E_ENGINE=webkit */
 import { after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { chromium } from 'playwright-core';
+import { chromium, webkit } from 'playwright-core';
 import { createApp } from '../../src/app.js';
 
 let browser;
-before(async () => { browser = await chromium.launch({ channel: process.env.E2E_CHANNEL || 'msedge' }); });
+/** 苹果的内核。模拟限速、真实触摸要用 Chromium 的调试接口，那几项在它上面跳过 */
+export const SAFARI = process.env.E2E_ENGINE === 'webkit';
+before(async () => { browser = SAFARI ? await webkit.launch() : await chromium.launch({ channel: process.env.E2E_CHANNEL || 'msedge' }); });
 after(() => browser.close());
 export const PASS = 'test-pass-9';
 export const PHONE = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, locale: 'zh-CN' }, DESK = { viewport: { width: 1400, height: 900 }, locale: 'zh-CN' };

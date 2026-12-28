@@ -5,7 +5,7 @@ import { calm, gsap, paper } from '/js/lib/motion.js';
 
 const NEED = 320; // 滚轮一格约 100，大约三四格才翻
 export function createDeck(root, dots, onChange = () => {}, plain = false) {
-  let at = 0, pull = 0, lock = false, quiet = 0, last = 0, relax = 0;
+  let want = -1, at = 0, pull = 0, lock = false, quiet = 0, last = 0, relax = 0;
   const pages = () => [...root.children];
   const flow = plain || calm || !gsap;
   root.classList.toggle('flow', flow);
@@ -31,14 +31,15 @@ export function createDeck(root, dots, onChange = () => {}, plain = false) {
   function go(i, instant = false) {
     const list = pages(), to = Math.max(0, Math.min(list.length - 1, i));
     if (flow) return list[to]?.scrollIntoView();
-    if (to === at || lock) return back();
+    if (lock) { want = to; return; } // 正在翻：记下来，翻完接着去
+    if (to === at) return back();
     const a = list[at], b = list[to], dir = Math.sign(to - at);
     pull = 0; meter(0); at = to; scroller(b).scrollTop = dir > 0 ? 0 : scroller(b).scrollHeight;
     if (instant) return settle();
     lock = true; quiet = 1; paper?.kick(dir * .35);
     b.classList.add('in'); drawDots(); onChange(at, b);
     gsap.killTweensOf([a, b]);
-    gsap.timeline({ onComplete() { lock = false; settle(); } })
+    gsap.timeline({ onComplete() { lock = false; settle(); if (want >= 0) { const w = want; want = -1; if (w !== at) go(w); } } })
       .set(b, { autoAlpha: 1, zIndex: 2 }).set(a, { zIndex: 1 })
       .fromTo(b, { yPercent: dir * 100, y: 0 }, { yPercent: 0, duration: .85, ease: 'expo.inOut' }, 0)
       .to(a, { yPercent: dir * -32, y: 0, opacity: 0, duration: .85, ease: 'expo.inOut' }, 0)

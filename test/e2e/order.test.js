@@ -3,6 +3,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { boot, DESK, nap, PHONE } from './helpers.js';
 
+/* 要拦请求的几项不开离线缓存：苹果内核下，经过它的请求测试工具拦不到 */
+const NOSW = { ...PHONE, serviceWorkers: 'block' };
 test('完整流程：加购 → 核对 → 出票 → 刷新还在 → 摊主取货后票变样', async (t) => {
   const s = await boot(t), p = s.page;
   await s.product(); await s.shop(); await s.add();
@@ -44,13 +46,13 @@ test('疯狂连点下单：只有一单', async (t) => {
 });
 
 test('服务器收到了但手机没收到回应，接着刷新：自动找回，不会多单', async (t) => {
-  const s = await boot(t), p = s.page; await s.product(); await s.shop(); await s.add();
-  await p.route('**/api/orders', async (r) => { await r.fetch(); await r.abort(); }); await s.checkout(); await s.confirm(); await nap(300); await p.unroute('**/api/orders'); await p.reload();
+  const s = await boot(t, { context: NOSW }), p = s.page; await s.product(); await s.shop(); await s.add();
+  await p.route('**/api/orders', async (r) => { await r.fetch(); await r.abort(); }); await s.checkout(); await s.confirm(); while (!(await s.orders()).length) await nap(50); await nap(200); await p.unroute('**/api/orders'); await p.reload();
   const c = await s.ticket(), list = await s.orders(); assert.deepEqual([list.length, list[0].pickupCode, await s.cart()], [1, c, []]);
 });
 
 test('时断时续自动重发；一直不通保留购物车，再点一次成功', async (t) => {
-  const s = await boot(t), p = s.page; await s.product(); await s.shop();
+  const s = await boot(t, { context: NOSW }), p = s.page; await s.product(); await s.shop();
   let n = 0; await p.route('**/api/orders', (r) => (n++ < 2 ? r.abort() : r.continue())); await s.buy(); assert.equal((await s.orders()).length, 1);
   await p.keyboard.press('Escape'); await s.closed(); await p.unroute('**/api/orders'); await p.route('**/api/orders', (r) => r.abort());
   await s.add(); await s.checkout(p, ''); await s.confirm(); await p.waitForSelector('text=不会重复下单', { timeout: 9000 }); assert.deepEqual(await s.cart(), [1]);
@@ -65,7 +67,7 @@ test('离线有提示；服务器重启后自动重连并拿到新价格', async
 });
 
 test('改价：先提示，点“再看看”不下单，确认后按新价成交', async (t) => {
-  const s = await boot(t), p = s.page, x = await s.product(); await s.shop(); await s.add(); await p.click('.cart [data-act=checkout]'); await p.fill('#email', 'a@b.com');
+  const s = await boot(t, { context: NOSW }), p = s.page, x = await s.product(); await s.shop(); await s.add(); await p.click('.cart [data-act=checkout]'); await p.fill('#email', 'a@b.com');
   await p.route('**/api/{quote,catalog}', (r) => r.abort()); await s.admin('PUT', '/products/' + x.id, { ...x, skus: [{ ...x.skus[0], price: 1200 }] });
   await p.click('[data-act=submit]'); await s.confirm(); await p.waitForSelector('.ask:has-text("价格变了")'); await p.click('.ask [value=no]'); await nap(200); assert.equal((await s.orders()).length, 0);
   await p.click('[data-act=submit]'); await s.confirm(); await p.waitForSelector('.ask:has-text("价格变了")'); await s.confirm(); await s.ticket(); assert.equal((await s.orders())[0].totalAmount, 1200);

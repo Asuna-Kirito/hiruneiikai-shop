@@ -1,5 +1,5 @@
 /* 商店主体：取货/网购切换、选展会、分类搜索排序、商品格、页码 */
-import { $, $$, cost, html, icon, put, raw } from '/js/lib/dom.js';
+import { $, $$, cost, html, icon, patch, patchSelf, put, raw } from '/js/lib/dom.js';
 import { store } from '/js/lib/store.js';
 import { swap } from '/js/lib/motion.js';
 import { conf, hd } from '/js/lib/site.js';
@@ -32,7 +32,7 @@ export function drawHead() {
 function drawChips() {
   const el = $('#chips'), cats = [...new Set((S.products || []).filter(inMode).map((p) => p.category).filter(Boolean))];
   if (S.cat && S.cat !== FAV && S.products && !cats.includes(S.cat)) S.cat = '';
-  if (el) put(el, html`${['', ...cats].map((c) => html`<button class="chip" data-act="cat" data-c="${c}" aria-pressed="${String(c === S.cat)}">${c ? tx(c) : t('全部')}</button>`)}<button class="chip" data-act="cat" data-c="${FAV}" aria-pressed="${String(S.cat === FAV)}">${icon('heart')}${t('喜欢')}</button>`);
+  if (el) patch(el, html`${['', ...cats].map((c) => html`<button class="chip" data-act="cat" data-c="${c}" aria-pressed="${String(c === S.cat)}">${c ? tx(c) : t('全部')}</button>`)}<button class="chip" data-act="cat" data-c="${FAV}" aria-pressed="${String(S.cat === FAV)}">${icon('heart')}${t('喜欢')}</button>`);
 }
 
 /* ---------- 选展会 ---------- */
@@ -51,7 +51,7 @@ function extra(p, fav) {
   if (S.mode === 'online') return html`${like}<div class="buys">${linksOf(p).map((l) => html`<button class="buy ${l.kind}" data-leave="${l.url}" data-name="${l.name}" data-kind="${l.kind}">${l.name}</button>`)}</div>`;
   if (soldOut(p, S.event)) return like;
   if (p.skus.length === 1) return html`${like}<div class="quick">${step(p.skus[0].id, tx(p.name))}</div>`;
-  return html`${like}<div class="quick"><button class="spec" data-act="spec" data-id="${p.id}" aria-expanded="${String(openSpec === p.id)}"></button></div>${openSpec === p.id && html`<div class="specs">${specs(p)}</div>`}`;
+  return html`${like}<div class="quick"><button class="spec" data-act="spec" data-id="${p.id}" data-keep="${p.id}" aria-expanded="${String(openSpec === p.id)}"></button></div>${openSpec === p.id && html`<div class="specs">${specs(p)}</div>`}`;
 }
 const specs = (p) => html`<ul>${p.skus.map((s) => html`<li><span>${tx(s.specName)}<b class="num">${cost(s.price)}</b></span>${step(s.id, `${tx(p.name)} ${tx(s.specName)}`)}</li>`)}</ul>`;
 const card = (p, fav = new Set(getFav())) => tile(p, { out: S.mode === 'pickup' && soldOut(p, S.event), extra: extra(p, fav), href: '#/p/' + p.id });
@@ -90,14 +90,14 @@ export function drawList(dir = 1) {
   const now = hit.slice((S.page - 1) * SIZE, S.page * SIZE), key = [S.mode, S.event, S.cat, S.sort, S.page].join();
   if (!now.some((p) => p.id === openSpec)) openSpec = 0;
   const some = S.products.some(inMode);
-  put(view, now.length ? html`<div class="grid" id="list">${now.map((p) => card(p, fav))}</div>${pager(pages)}`
+  (shown === key ? patch : put)(view, now.length ? html`<div class="grid" id="list">${now.map((p) => card(p, fav))}</div>${pager(pages)}`
     : empty(!some ? (S.mode === 'online' ? t('网店还没上架') : t('这场还没上架')) : S.cat === FAV && !S.q ? t('还没有喜欢的') : t('没有找到'), !some ? '' : html`<button class="btn soft" data-act="clear">${t('清空条件')}</button>`));
   drawSteps(view); drawSpecs();
   if (shown !== key) { shown = key; swap(view, dir); }
 }
 /** 只换受影响的几格，别处不动 */
 export function redraw(products) {
-  for (const p of products) for (const t of $$(`#list .tile[data-pid="${p.id}"]`)) { const n = document.createElement('div'); put(n, card(p)); t.replaceWith(n.firstElementChild); }
+  for (const p of products) for (const t of $$(`#list .tile[data-pid="${p.id}"]`)) patchSelf(t, card(p));
   drawSteps(view); drawSpecs();
 }
 const toTop = () => { const y = view.getBoundingClientRect().top + scrollY - $('#shead').offsetHeight - 80; if (scrollY > y) scrollTo({ top: Math.max(0, y), behavior: 'instant' }); };
