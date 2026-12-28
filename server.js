@@ -18,7 +18,7 @@ if (!process.env.ADMIN_PASSWORD) {
 const { PORT = '3000', HOST = '0.0.0.0', DATA_DIR = './data', ADMIN_USER = 'admin', ADMIN_PASSWORD, TRUST_PROXY, IMG_HOST = '' } = process.env;
 const app = createApp({
   dataDir: path.resolve(root, DATA_DIR), adminUser: ADMIN_USER, adminPassword: ADMIN_PASSWORD, trustProxy: TRUST_PROXY === '1', imgHost: IMG_HOST.replace(/\/$/, ''),
-  withSeed: process.env.NODE_ENV !== 'production', // 正式环境从空的开始，不带示例商品
+  withSeed: false, // 从空的开始。要示例内容运行 node tools/demo.js
 });
 app.server.on('error', (e) => {
   console.error(e.code === 'EADDRINUSE' ? `端口 ${PORT} 已被别的程序占用，请在 .env 里把 PORT 改成别的数字（例如 3100）再启动。` : e);
