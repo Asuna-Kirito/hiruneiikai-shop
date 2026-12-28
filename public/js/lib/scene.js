@@ -44,9 +44,10 @@ const GLOW = 'precision mediump float;varying vec4 c;void main(){float e=length(
 const OWN = { a: '/img/scene/a.webp', small: '/img/scene/a-m.webp', b: '/img/scene/b.webp', depth: '/img/scene/depth.webp', face: [.45, .26, .205, .30], crop: [.14375, 0, .625, 1], ratio: 1600 / 750 };
 const NIGHT = [.13, .17, .36], PLUM = [.20, .08, .20], DAWN = [1, .985, .992], SKY = [.176, .235, .42];
 /* 每一页镜头停在哪：x y 是画面中心在画里的位置，z 放大几倍，w c 是蒙多少、什么颜色，smile 是换成张嘴笑。
+   at 是把 x 那一点放在屏幕横向的什么位置（不写就在正中），窗口宽窄变了脸也不会被裁掉。
    竖屏的 t b 是画占屏幕从上到下的哪一段，其余部分是 base 的颜色 */
 const WIDE = {
-  hero: { x: 0, y: .5, z: 1, w: 0 }, news: { x: .17, y: .2, z: 1.75, w: .06, c: NIGHT }, goods: { x: .9, y: .42, z: 1.9, w: .5, c: PLUM },
+  hero: { x: .553, y: .5, z: 1, w: 0, at: .64 }, news: { x: .17, y: .2, z: 1.75, w: .06, c: NIGHT }, goods: { x: .9, y: .42, z: 1.9, w: .5, c: PLUM },
   follow: { x: .16, y: .75, z: 1.5, w: .9, c: DAWN }, page: { x: .7, y: .6, z: 1.6, w: .92, c: DAWN },
 };
 const TALL = {
@@ -85,7 +86,7 @@ export function scene(canvas) {
   /** 某一页的完整镜头参数 */
   function aim(name) {
     const set = tall() ? TALL : WIDE, v = { t: 0, b: 1, base: NIGHT, c: NIGHT, ...(set[name] || set.page) };
-    if (focus !== null && name === 'hero') Object.assign(v, { x: tall() ? focus : Math.max(0, focus - .16), t: 0 }); // 后台自己传的图：铺满，横向位置由后台定
+    if (focus !== null && name === 'hero') Object.assign(v, { x: focus, at: tall() ? .5 : .64, t: 0 }); // 后台自己传的图：铺满，横向位置由后台定
     return v;
   }
   /** 画比框宽时横向只看得到一段，x 决定看哪一段 */
@@ -93,8 +94,9 @@ export function scene(canvas) {
     const fr = innerWidth / (innerHeight * (c.b - c.t)), z = c.z * breathe;
     let vw = fr / ratio, vh = 1; if (vw > 1) { vh = 1 / vw; vw = 1; }
     vw /= z; vh /= z;
+    const cx = c.x - ((c.at ?? .5) - .5) * vw;
     const [lo, , wide] = own && small ? OWN.crop : [0, 0, 1]; // 手机版只截了一段，别取到外面去
-    return [Math.max(lo + vw / 2, Math.min(lo + wide - vw / 2, c.x)), Math.max(vh / 2, Math.min(1 - vh / 2, c.y)), vw, vh];
+    return [Math.max(lo + vw / 2, Math.min(lo + wide - vw / 2, cx)), Math.max(vh / 2, Math.min(1 - vh / 2, c.y)), vw, vh];
   }
   const ease = (v) => (v < .5 ? 2 * v * v : 1 - (-2 * v + 2) ** 2 / 2);
   /** 把一幕的参数交给着色器。z 是额外放大：新的一幕从略近处退回来，旧的往前推 */
