@@ -1,0 +1,8 @@
+body { display: grid; place-items: center; min-height: 100vh; min-height: 100dvh; padding: 20px; background: linear-gradient(#4ba6f3, #a8dcff 60%, #ffe9f1); }
+.bank { position: fixed; }
+form { position: relative; width: min(100%, 390px); padding: 34px 30px 26px; background: #fff; border-top: 5px solid var(--pink); clip-path: polygon(0 0, 100% 0, 100% calc(100% - 26px), calc(100% - 26px) 100%, 0 100%); }
+form > img { width: 160px; margin: 0 auto 10px; } h1 { font: 400 30px/1.2 var(--art); text-align: center; } form > p:not(.err) { margin-top: 8px; text-align: center; color: var(--mute); font-size: 14px; }
+input { display: block; width: 100%; min-height: 52px; margin-top: 12px; padding: 0 16px; border: 2px solid var(--line); border-radius: 0; background: #fff; font-size: 16px; }
+input:focus { outline: 0; border-color: var(--blue); } input::placeholder { color: #6c77a6; }
+.btn { width: 100%; margin-top: 8px; } .err { margin-top: 12px; text-align: center; } .err.ok { color: #1c6b4a; }
+.lost { display: block; min-height: 44px; margin: 8px auto 0; font-size: 14px; color: var(--mute); }

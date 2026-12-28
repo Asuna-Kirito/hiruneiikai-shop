@@ -1,0 +1,32 @@
+/* 数据：走势、排行、各场对比、库存预警、服务器状态 */
+import { $, html, put, when, yuan } from '/js/lib/dom.js';
+import { api, can, ctx, DAY, dayText, eventBox, fail, loadEvents, rangeBox, span, view } from '/admin/js/core.js';
+import { chart } from '/admin/js/chart.js';
+
+const f = { range: 'week', from: '', to: '', event: '' };
+let seq = 0;
+export async function pageStats(quiet) {
+  if (quiet !== true) {
+    if (!ctx.events.length) await loadEvents().catch(() => {});
+    put(view, html`<div class="head"><h1>数据</h1><div class="filters" id="sf"></div></div><div id="sb"></div>`);
+    const bar = () => put($('#sf'), html`${ctx.events.length > 1 && eventBox(f.event)}${rangeBox(f, ['today', 'yest', 'week', 'month', 'all', 'pick'])}`);
+    bar();
+    $('#sf').onchange = (e) => { const k = e.target.dataset.r; if (k) { f[k] = e.target.value; if (k === 'range') bar(); pageStats(true); } };
+  }
+  const my = ++seq, now = Date.now(), [from, to] = span(f);
+  let d, sys, log = [];
+  try { [d, sys, log] = await Promise.all([api('GET', `/api/admin/stats?from=${from || now - 1095 * DAY}&to=${to || now}&event=${f.event}`), api('GET', '/api/admin/system'), can('super') ? api('GET', '/api/admin/audit').then((r) => r.audit) : null]); } catch (e) { return fail(e); }
+  if (my !== seq || !$('#sb')) return;
+  const num = (n, v) => html`<div><span>${n}</span><b>${v}</b></div>`, rank = (l, key) => { const max = l[0]?.[key] || 1; return html`<ul class="rank">${l.map((x) => html`<li><span>${x.name || '–'}</span><span class="num">${x[key]} ${key === 'qty' ? '件' : '笔'}　${yuan(x.amount)}</span><i style="--w:${(x[key] / max * 100).toFixed(1)}%"></i></li>`)}</ul>`; };
+  const mb = (n) => (n > 1e9 ? (n / 1e9).toFixed(1) + ' GB' : Math.round(n / 1e6) + ' MB'), hrs = (s) => (s > 86400 ? Math.floor(s / 86400) + ' 天' : Math.floor(s / 3600) + ' 小时');
+  const line = (k, v, bad) => html`<li><span>${k}</span><span class="${bad ? 'bad' : ''}">${v}</span></li>`, nil = html`<p class="mute">暂无</p>`;
+  put($('#sb'), html`<div class="nums">${num('订单', d.orders)}${num('金额', yuan(d.amount))}${num('客单价', yuan(d.average))}${num('已取', d.picked)}${num('待取', d.pending)}${num('取消', d.cancelled)}${num('平均取货', d.waitMs ? (d.waitMs < 36e5 ? Math.round(d.waitMs / 6e4) + ' 分' : d.waitMs < DAY ? (d.waitMs / 36e5).toFixed(1) + ' 时' : (d.waitMs / DAY).toFixed(1) + ' 天') : '–')}</div>
+    <div class="duo"><section><h2>订单数</h2><div class="plot" id="p1"></div></section><section><h2>金额</h2><div class="plot" id="p2"></div></section></div>
+    <div class="duo"><section><h2>卖得最好</h2>${d.top.length ? rank(d.top, 'qty') : nil}</section>${d.places.length > 1 && html`<section><h2>各场对比</h2>${rank(d.places, 'orders')}</section>`}
+      <section><h2>快没货了</h2>${d.low.length ? html`<ul class="kvs">${d.low.map((x) => html`<li><a href="#/products/${x.id}">${x.name} ${x.spec}<small>${x.event}</small></a><span class="${x.stock ? '' : 'bad'}">${x.stock ? '剩 ' + x.stock : '售罄'}</span></li>`)}</ul>` : html`<p class="mute">库存充足</p>`}</section>
+      <section><h2>服务器</h2><ul class="kvs">${line('状态', sys.healthy ? '正常' : '数据库写入失败', !sys.healthy)}${line('已运行', hrs(sys.uptime))}${line('在线访客', sys.online)}${line('响应延迟', sys.lagMs + ' ms', sys.lagMs > 200)}${line('内存', mb(sys.memory))}${line('数据库', `${mb(sys.dbSize)}，${sys.orders} 笔`)}${line('磁盘剩余', sys.diskFree == null ? '–' : mb(sys.diskFree), sys.diskFree < 1e9)}${line('最近备份', sys.backup ? sys.backup.slice(0, 10) : '还没有', !sys.backup)}${sys.mail && line('待发邮件', sys.mail.waiting + (sys.mail.lastError ? '，' + sys.mail.lastError : ''), !!sys.mail.lastError)}</ul></section></div>
+    ${log && html`<section class="box"><h2>操作记录</h2>${log.length ? html`<ul class="kvs log">${log.slice(0, 60).map((x) => html`<li><span>${when(x.at).slice(5)}　${x.who || '–'}</span><span>${x.action} ${x.detail}</span></li>`)}</ul>` : nil}</section>`}
+    <details><summary>查看明细表</summary><table><tr><th>时间</th><th>订单</th><th>金额</th></tr>${d.series.map((x) => html`<tr><td>${d.hourly ? when(x.at) : dayText(x.at)}</td><td>${x.orders}</td><td>${yuan(x.amount)}</td></tr>`)}</table></details>`);
+  chart($('#p1'), d, 'orders', (v) => v + ' 笔');
+  chart($('#p2'), d, 'amount', yuan);
+}

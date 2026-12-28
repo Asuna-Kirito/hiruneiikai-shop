@@ -14,16 +14,16 @@ let openSpec = 0, city = '', shown = ''; // shown：上次画的是哪一批，�
 
 /* ---------- 头部 ---------- */
 export function drawHead() {
-  const e = event(), edit = getEditing(), multi = S.events.length > 1 && !edit;
+  const e = event(), edit = getEditing(), multi = S.events.length > 1 && !edit, choosing = S.mode === 'pickup' && S.products && !e; // 还没选展会时，分类和搜索没有意义
   if (!$('.hd', $('#band'))) { put($('#band'), html`${hd('商店', 'SHOP')}<a class="btn mine-open" href="#/orders">${icon('slip')}我的订单</a>`); $('.hd', $('#band')).classList.add('in'); }
   const el = document.activeElement?.id === 'q' ? document.activeElement : null;
   if (el) return drawChips();
   put($('#tools'), html`<div class="seg" role="tablist">${[['pickup', '现场取货'], ['online', '网购']].map(([k, n]) => html`<button role="tab" data-act="mode" data-m="${k}" aria-selected="${String(S.mode === k)}" ${raw(edit && k !== 'pickup' ? 'disabled' : '')}>${n}</button>`)}</div>
     ${S.mode === 'pickup' && e && html`<${raw(multi ? 'button data-act="events"' : 'div')} class="place">${icon('pin')}<span><b>${e.name}</b><small>${[eventDays(e), eventPlace(e)].filter(Boolean).join('　')}</small></span>${multi && html`<em>换一场</em>`}</${raw(multi ? 'button' : 'div')}>`}
-    <div class="chips" id="chips"></div>
+    ${choosing ? '' : html`<div class="chips" id="chips"></div>
     <label class="find">${icon('search')}<input id="q" type="search" value="${S.q}" placeholder="搜索" aria-label="搜索" enterkeyhint="search" autocomplete="off"></label>
-    <select class="sort" id="sort" aria-label="排序">${Object.entries(SORTS).map(([k, v]) => html`<option value="${k}" ${raw(k === S.sort ? 'selected' : '')}>${v}</option>`)}</select>`);
-  drawChips();
+    <select class="sort" id="sort" aria-label="排序">${Object.entries(SORTS).map(([k, v]) => html`<option value="${k}" ${raw(k === S.sort ? 'selected' : '')}>${v}</option>`)}</select>`}`);
+  if (!choosing) drawChips();
 }
 function drawChips() {
   const cats = [...new Set((S.products || []).filter(inMode).map((p) => p.category).filter(Boolean))];

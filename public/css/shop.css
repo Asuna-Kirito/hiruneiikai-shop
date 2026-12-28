@@ -8,9 +8,9 @@ input::placeholder { color: #6c77a6; }
 .shead { position: relative; z-index: 12; }
 .band { position: relative; display: flex; align-items: flex-end; padding: 0 var(--pad); overflow: hidden; background: linear-gradient(100deg, rgb(126 200 252 / .92), rgb(196 214 255 / .9) 55%, rgb(255 205 226 / .92)); }
 .band .hd { flex: 1; min-height: 104px; margin: 0; padding-bottom: 14px; }
-.band .hd em { bottom: 0; line-height: 104px; font-size: 112px; }
+.band .hd em { left: calc(var(--pad) * -1); margin: 0; bottom: 0; line-height: 104px; font-size: 112px; }
 .mine-open { position: relative; margin-bottom: 18px; background: #fff; }
-.tools { display: flex; align-items: center; gap: 10px 14px; padding: 10px var(--pad); background: rgb(255 255 255 / .96); border-bottom: 2px solid var(--line); }
+.tools { display: flex; align-items: center; gap: 10px 14px; padding: 10px var(--pad); background: #fff; border-bottom: 2px solid var(--line); }
 .seg { display: flex; flex: none; background: #e6f1fe; clip-path: var(--cut); }
 .seg button { min-height: 48px; padding: 0 24px; font: 400 18px/1 var(--art); color: var(--mute); transition: background .25s; }
 .seg [aria-selected=true] { background: var(--ink); color: #fff; clip-path: var(--cut); }
@@ -34,7 +34,8 @@ input::placeholder { color: #6c77a6; }
   .tools { position: sticky; z-index: 12; top: calc(62px + env(safe-area-inset-top)); }
 }
 @media (max-width: 640px) {
-  .tools { display: grid; grid-template-columns: 1fr auto; gap: 8px; } .seg { grid-column: 1 / -1; } .seg button { flex: 1; min-height: 44px; }
+  /* 滚动时搜索和切换先滚走，只吸住场次和分类 */
+  .tools { display: grid; grid-template-columns: 1fr auto; gap: 8px; top: calc(-44px + env(safe-area-inset-top)); } .find, .sort { order: -2; } .seg { order: -1; grid-column: 1 / -1; } .seg button { flex: 1; min-height: 44px; }
   .place { grid-column: 1 / -1; } .place span { flex: 1; } .place small { max-width: none; }
   .chips { grid-column: 1 / -1; order: 0; margin-inline: calc(var(--pad) * -1); padding-inline: var(--pad); }
   .find { width: 100%; } .find input, .sort { min-height: 44px; } .find .i { top: 11px; }
@@ -44,23 +45,23 @@ input::placeholder { color: #6c77a6; }
 /* ---------- 商品格 ---------- */
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, max(210px, 15vw)), 1fr)); gap: 22px 18px; }
 @media (max-width: 640px) { .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 12px; } main { padding-top: 16px; } }
-.tile .num { min-height: 30px; }
+#list .tile { padding-bottom: 6px; } #list .tile > a > .num { display: block; min-height: 46px; line-height: 46px; } /* 名字独占一行，价格和加减框同一行 */
 .fav { position: absolute; z-index: 2; right: 8px; top: 8px; display: grid; place-items: center; width: 44px; height: 44px; }
 .fav .i { width: 22px; height: 22px; fill: #fff; stroke-width: 1.8; }
 .fav[aria-pressed=true] { color: var(--rose); } .fav[aria-pressed=true] .i { fill: var(--rose); animation: bump .4s var(--pop); }
 @keyframes bump { 35% { transform: scale(1.45); } }
-.quick { position: absolute; z-index: 2; right: 12px; bottom: 10px; }
+.quick { position: absolute; z-index: 2; right: 12px; bottom: 7px; }
 .spec { position: relative; display: flex; align-items: center; min-height: 44px; font: 400 16px/36px var(--art); }
 .spec::before { content: ''; position: absolute; z-index: -1; inset: 4px -4px; background: var(--gold); clip-path: polygon(9px 0, 100% 0, calc(100% - 9px) 100%, 0 100%); }
 .spec { padding: 0 12px 0 16px; gap: 6px; }
-.specs { position: absolute; z-index: 3; inset: 0 0 58px; padding: 10px 12px 0; overflow-y: auto; background: rgb(255 255 255 / .97); animation: specs .32s var(--out); }
+.specs { position: absolute; z-index: 3; inset: 0 0 58px; padding: 10px 12px 0; overflow-y: auto; background: #fff; animation: specs .32s var(--out); }
 @keyframes specs { from { clip-path: inset(100% 0 0); } to { clip-path: inset(0); } }
 .specs li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2px 8px; padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
 .specs li > span { overflow-wrap: anywhere; } .specs .num { font-size: 15px; margin-left: 8px; } .specs > .ico { position: sticky; float: right; bottom: 0; display: none; }
 .buys { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 2px 4px; }
 .buy { flex: 1 1 auto; min-height: 44px; padding: 0 12px; font: 400 16px/1 var(--art); background: #e3edfb; clip-path: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%); transition: transform .25s var(--pop); }
 .buy:active { transform: scale(.94); } .taobao.buy, .link.taobao { background: #ffd9a8; } .pdd.buy, .link.pdd { background: #ffc3cf; } .booth.buy, .link.booth { background: #ffd0d0; }
-@media (max-width: 640px) { .is-shop .tile { padding-bottom: 60px; } .tile:has(.buys) { padding-bottom: 10px; } .quick { left: 8px; right: 8px; bottom: 6px; display: flex; justify-content: flex-end; } .is-shop .tile .num { min-height: 0; } }
+@media (max-width: 640px) { #list .tile { padding-bottom: 54px; } #list .tile:has(.buys) { padding-bottom: 8px; } .quick { left: 8px; right: 8px; bottom: 6px; display: flex; justify-content: flex-end; } #list .tile > a > .num { min-height: 0; line-height: 1.4; } }
 
 /* ---------- 加减数量 ---------- */
 .step { display: inline-flex; align-items: center; min-height: 44px; }

@@ -18,7 +18,7 @@ export function publicRoutes({ r, orders, settings, users, feedback, limiter, ma
   /** 凡是猜中了就能看到别人订单的接口都要走这里：只统计错的次数。
       one 是“同一来源 + 同一目标”，另有同一来源、全站两道总闸；会场几百人共用一个出口 IP，所以总闸放得宽 */
   const guarded = (ip, target, fn) => {
-    const keys = [[`miss:${ip}:${String(target ?? '').trim().toUpperCase().slice(0, 100)}`, 10, 10 * MIN], ['miss:' + ip, 300, 10 * MIN], ['miss-all', 5000, 10 * MIN]];
+    const keys = [[`miss:${ip}:${(typeof target === 'string' ? target : '').trim().toUpperCase().slice(0, 100)}`, 10, 10 * MIN], ['miss:' + ip, 300, 10 * MIN], ['miss-all', 5000, 10 * MIN]];
     for (const [k, n, ms] of keys) limiter.check(k, n, ms);
     try { return fn(); } catch (e) {
       if (e.code === 'ORDER_NOT_FOUND') for (const [k, , ms] of keys) limiter.hit(k, ms);
@@ -72,7 +72,7 @@ export function publicRoutes({ r, orders, settings, users, feedback, limiter, ma
   /* ---------- 找回：订单号或邮箱，二选一 ---------- */
   r.add('POST', '/api/orders/lookup', async ({ req, ip }) => { const b = await readJson(req); return { order: guarded(ip, b.orderNo, () => orders.lookup(b.orderNo)) }; });
   r.add('POST', '/api/orders/find', async ({ req, ip }) => {
-    const { q } = await readJson(req), s = String(q ?? '').trim();
+    const { q } = await readJson(req), s = typeof q === 'string' ? q.trim().slice(0, 200) : '';
     if (!s.includes('@')) {
       const no = s.toUpperCase().replace(/[\s—–－_-]/g, '');
       if (!ORDER_NO.test(no.slice(0, 6) + '-' + no.slice(6))) throw new HttpError(400, 'BAD_REQUEST', /^\d{4}$/.test(no) ? '这是取件码，要填订单号或邮箱' : '订单号是 6 位数字加 6 位字母数字，例如 260101-7K3M9Q');

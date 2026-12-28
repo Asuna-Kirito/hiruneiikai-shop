@@ -7,7 +7,7 @@ import { decorate } from '/js/lib/motion.js';
 import { chrome, refreshSite } from '/js/lib/site.js';
 import { patchStock } from '/js/lib/goods.js';
 import '/js/lib/follow.js';
-import { active, changed, event, getEditing, S, setEvent } from '/js/shop/state.js';
+import { active, changed, event, getEditing, product, S, setEvent } from '/js/shop/state.js';
 import { close, isAt, lock, onRoute, route, show } from '/js/shop/sheet.js';
 import { stepActs } from '/js/shop/steps.js';
 import { drawList, listActs, redraw } from '/js/shop/list.js';
@@ -25,7 +25,7 @@ async function load() {
   try {
     const next = await api('GET', '/api/catalog'), key = JSON.stringify(next), first = !S.products;
     S.failed = null;
-    if (key === shown) return;
+    if (key === shown) { if (route().a === 'p' && !product(Number(route().b))) { forget(); show(); } return; } // 正在看一件列表里没有的，它可能又变了
     const id = route().a === 'p' ? Number(route().b) : 0, pick = (l) => JSON.stringify((l || []).find((x) => x.id === id)), same = !first && id > 0 && pick(S.products) === pick(next.products);
     shown = key; Object.assign(S, next); forget();
     const edit = getEditing();

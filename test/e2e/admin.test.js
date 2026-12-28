@@ -1,0 +1,65 @@
+/* 后台 */
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { boot, day, nap, PASS } from './helpers.js';
+
+const buy = (s, sku, over = {}) => fetch(s.base + '/api/orders', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ eventId: s.E, email: 'a@b.com', idempotencyKey: crypto.randomUUID(), items: [{ skuId: sku, qty: 1, price: 1000 }], ...over }) }).then((r) => r.json()).then((r) => r.order);
+
+test('输入取件码直达并取货，可撤回；新单实时出现，手放在卡片上时不挪位', async (t) => {
+  const s = await boot(t), x = await s.product(), o = await buy(s, x.skus[0].id), p = await s.adminPage();
+  await p.fill('#q', o.pickupCode); await p.click('[data-act=o-pickup]'); await p.waitForSelector('.toast:has-text("已取货")'); await p.click('.toast button'); await p.waitForSelector('.card.pending');
+  await p.hover('.card'); await buy(s, x.skus[0].id); await p.waitForSelector('.pill'); assert.equal(await p.locator('.card').count(), 1); await p.mouse.move(640, 5); await p.waitForFunction(() => document.querySelectorAll('.card').length === 2);
+});
+
+test('新建商品：填错有提示，填到一半刷新能恢复，存好前台马上有', async (t) => {
+  const s = await boot(t, { noEvent: true }); await s.event({ name: '甲场' }); await s.event({ name: '乙场' }); const p = await s.adminPage('#/products/new'); await p.waitForSelector('dialog.panel');
+  const save = () => p.click('[data-k=save]'); await save(); await p.waitForSelector('.toast:has-text("名称")'); await p.fill('[name=name]', '新立牌'); await p.fill('[data-n=price]', '12.345'); await save(); await p.waitForSelector('.toast:has-text("两位小数")');
+  await p.fill('[data-n=price]', '12.5'); await p.click('.spot:has-text("乙场") label.check'); await p.fill('.stocks input', '8'); await p.fill('[name=taobao]', '看看这个 https://m.tb.cn/h.abc 「立牌」');
+  await p.reload(); await p.waitForSelector('dialog.panel'); assert.deepEqual([await p.inputValue('[name=name]'), await p.inputValue('.stocks input')], ['新立牌', '8']);
+  await save(); await p.waitForSelector('dialog.panel', { state: 'detached' }); const { products, events } = await (await fetch(s.base + '/api/catalog')).json(), e = events.find((y) => y.name === '乙场').id;
+  assert.deepEqual([products[0].links.taobao, products[0].skus[0].price, products[0].at], ['https://m.tb.cn/h.abc', 1250, { [e]: { [products[0].skus[0].id]: 8 } }]);
+});
+
+test('编辑商品时卖掉的库存不会被写回去；拖动排序后前台跟着变', async (t) => {
+  const s = await boot(t), x = await s.product({ skus: [{ specName: '默认', price: 1000, stock: 5 }] }); await s.product({ name: '第二个', sort: 9 }); const p = await s.adminPage('#/products/' + x.id); await p.waitForSelector('dialog.panel .stocks');
+  await buy(s, x.skus[0].id); await p.fill('[name=description]', '新介绍'); await p.click('[data-k=save]'); await p.waitForSelector('dialog.panel', { state: 'detached' }); assert.equal((await s.admin('GET', '/products')).products.find((y) => y.id === x.id).at[s.E][x.skus[0].id], 4);
+  const g = p.locator('.row .grip'); await g.first().focus(); await p.keyboard.press('ArrowDown'); await nap(400); assert.equal((await (await fetch(s.base + '/api/catalog')).json()).products[0].id, x.id);
+});
+
+test('新建展会 → 勾商品 → 前台马上能选；暂停接单、改日期都即时生效', async (t) => {
+  const s = await boot(t, { noEvent: true }); await s.product({ name: '甲' }); await s.product({ name: '乙' }); const p = await s.adminPage('#/events/new'); await p.waitForSelector('dialog.panel');
+  await p.fill('[name=name]', '春季展'); await p.fill('[name=city]', '成都'); await p.fill('[name=startsOn]', day(5)); await p.fill('[name=endsOn]', day(2)); await p.click('[data-k=save]'); await p.waitForSelector('.toast:has-text("早于")'); await p.fill('[name=endsOn]', day(6)); await p.click('[data-k=save]');
+  await p.waitForSelector('#gl .spot'); await p.click('.spot:has-text("甲") label.check'); await p.fill('.stocks input', '3'); await p.click('[data-k=save]'); await p.waitForSelector('dialog.panel', { state: 'detached' }); await p.waitForSelector('.venue:has-text("春季展")');
+  await s.shop(); assert.match(await s.page.textContent('.place'), /春季展/); assert.equal(await s.page.locator('#list .tile').count(), 1); await s.add(); await p.click('.venue .sw'); await s.page.waitForSelector('.cart .btn:has-text("暂停接单")');
+});
+
+test('账号：新建取货员、复制链接设密码、登录后只看得到订单', async (t) => {
+  const s = await boot(t), x = await s.product(); await buy(s, x.skus[0].id); const p = await s.adminPage('#/users/new'); await p.waitForSelector('dialog.panel .roles');
+  await p.click('.roles label:has-text("取货员")'); await p.fill('[name=username]', 'xiaomei'); await p.click('[data-k=save]'); const link = await p.locator('.ask .link-url').textContent(); await p.click('.ask [value=no]');
+  const q = await (await s.context()).newPage(); await q.goto(link); await q.waitForSelector('text=xiaomei'); await q.fill('[name=password]', 'strong-pass-1'); await q.fill('[name=again]', 'other'); await q.click('.btn'); await q.waitForSelector('.err:has-text("不一样")').catch(async () => { await q.fill('[name=again]', 'other-pass-1'); await q.click('.btn'); await q.waitForSelector('.err:has-text("不一样")'); }); await q.fill('[name=again]', 'strong-pass-1'); await q.click('.btn');
+  await q.waitForSelector('#f [name=password]'); await q.fill('[name=user]', 'xiaomei'); await q.fill('[name=password]', 'strong-pass-1'); await q.click('#f .btn'); await q.waitForSelector('.card'); assert.deepEqual(await q.locator('#menu a').allTextContents().then((l) => l.map((y) => y.replace(/\d+/, ''))), ['订单', '我的']);
+  assert.equal(await q.locator('[data-act=o-cancel]').count(), 0); await q.goto(s.base + '/admin#/users'); await q.waitForSelector('.codebox'); await q.goto(link); await q.waitForSelector('text=过期'); await p.waitForSelector('.people .box:has-text("xiaomei")');
+});
+
+test('登录：错了有提示，猜多了说要等多久；忘记密码没开通邮件时讲清楚怎么办', async (t) => {
+  const s = await boot(t), p = s.page; await p.goto(s.base + '/admin'); await p.fill('[name=user]', 'admin');
+  for (let i = 0; i < 11; i++) { await p.fill('#f [name=password]', 'x' + i); await p.click('#f .btn'); await p.waitForFunction(() => !document.querySelector('#f .btn').disabled); } assert.match(await p.textContent('#f .err'), /分钟后/);
+  await p.click('#lost'); await p.fill('[name=email]', 'a@b.com'); await p.click('#g .btn'); await p.waitForSelector('#g .err:has-text("超级管理员")'); assert.ok(PASS);
+});
+
+test('主页编辑：预览实时变，刷新不丢，发布后生效；说明页、链接能改', async (t) => {
+  const s = await boot(t), p = await s.adminPage('#/home'); await p.waitForSelector('#pv'); const f = p.frameLocator('#pv'); await f.locator('#intro').waitFor(); await p.fill('[name=intro]', '改过的介绍'); await f.locator('#intro:has-text("改过的介绍")').waitFor(); p.on('dialog', (d) => d.accept());
+  await p.reload(); await p.waitForSelector('.savebar:not([hidden])'); assert.equal(await p.inputValue('[name=intro]'), '改过的介绍'); await p.click('[data-act=pg-open]'); await p.fill('[data-p=title]', '怎么买'); await p.click('[data-act=ln-add]'); await p.fill('[data-l=name]', 'B 站'); await p.fill('[data-l=url]', 'https://space.bilibili.com/1');
+  await p.click('[data-act=s-save]'); await p.waitForSelector('.toast:has-text("已发布")'); const { site } = await (await fetch(s.base + '/api/site')).json(); assert.deepEqual([site.intro, site.pages[0].title, site.links], ['改过的介绍', '怎么买', [{ name: 'B 站', url: 'https://space.bilibili.com/1' }]]);
+});
+
+test('每一页在电脑和手机上都打得开、不横向溢出；登录失效回登录页', async (t) => {
+  const s = await boot(t), x = await s.product({ links: { taobao: 'https://item.taobao.com/1' } }); await buy(s, x.skus[0].id); await fetch(s.base + '/api/feedback', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"kind":"bug","body":"坏了"}' });
+  for (const o of [{ viewport: { width: 1280, height: 850 } }, { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }]) {
+    const p = await s.adminPage('', o); for (const [h, sel] of [['orders', '.card'], ['products', '.row'], ['events', '.venue'], ['stats', '.nums'], ['home', '.savebar'], ['media', '.drop'], ['feedback', '.fbs .box'], ['settings/follow', '.with-qr'], ['settings/rules', '[name=maxQty]'], ['settings/booth', 'canvas'], ['settings/mail', '[name=host]'], ['users', '.people .box'], ['me', '.kvs'], ['products/' + x.id, 'dialog.panel'], ['events/' + s.E, 'dialog.panel']]) {
+      await p.evaluate((y) => { location.hash = '#/' + y; }, h); await p.waitForSelector(sel, { state: 'attached' }); await nap(150); assert.ok(await p.evaluate(() => document.documentElement.scrollWidth - innerWidth) <= 0, `${o.viewport.width} ${h}`);
+    }
+    if (o.isMobile) { await p.keyboard.press('Escape'); await nap(200); await p.click('[data-act=more]'); await p.click('.menu a:has-text("反馈")'); await p.waitForSelector('h1:has-text("反馈")'); }
+  }
+  const p = await s.adminPage(); s.app.db.run('DELETE FROM sessions'); await p.evaluate(() => { location.hash = '#/events'; }); await p.waitForSelector('#f [name=password]');
+});

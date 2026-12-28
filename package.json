@@ -14,8 +14,8 @@
   },
   "scripts": {
     "start": "node server.js",
-    "test": "node --test test/api.test.js",
-    "test:e2e": "node --test test/e2e.test.js",
+    "test": "node --test test/*.test.js",
+    "test:e2e": "node --test --test-concurrency=2 --test-timeout=90000 test/e2e/*.test.js",
     "backup": "node tools/backup.js",
     "pack": "node tools/pack.js"
   }

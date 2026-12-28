@@ -1,0 +1,77 @@
+/* 设置：关注链接、下单规则、摊位码、邮箱服务 */
+import { $, $$, html, icon, put, raw } from '/js/lib/dom.js';
+import { ask, busy, copy, toast } from '/js/lib/ui.js';
+import { api, can, ctx, fail, field, input, loadEvents, opts, route, sw, view } from '/admin/js/core.js';
+import { pics } from '/admin/js/pics.js';
+import { qrcode } from '/vendor/qrcode.js';
+
+const TABS = { follow: '关注', rules: '下单规则', booth: '摊位码', mail: '邮箱服务' };
+let set = null;
+export async function pageSettings(b) {
+  const at = Object.hasOwn(TABS, b) && (b !== 'mail' || can('super')) ? b : 'follow';
+  try { [set] = await Promise.all([api('GET', '/api/admin/settings'), loadEvents()]); } catch (e) { return fail(e); }
+  if (route().a !== 'settings') return;
+  put(view, html`<div class="head"><h1>设置</h1></div><div class="seg tabs-in">${Object.entries(TABS).filter(([k]) => k !== 'mail' || can('super')).map(([k, n]) => html`<a href="#/settings/${k}" ${raw(k === at ? 'aria-current="page"' : '')}>${n}</a>`)}</div><div id="st"></div>`);
+  ({ follow, rules, booth, mail })[at]($('#st'));
+}
+/** 表单通用：收集 name → 值，提交时存 */
+const form = (el, h, save) => { put(el, html`<form>${h}<button class="btn save">保存</button></form>`); const f = $('form', el); f.onsubmit = (e) => { e.preventDefault(); busy($('.save', f), () => save(f).then((ok) => { if (ok !== false) toast('已保存'); }).catch(fail)); }; return f; };
+
+function follow(el) {
+  const f = set.follow, qr = {};
+  const shop = (k, n) => html`<section class="box"><h2>${n}店</h2><div class="with-qr"><div class="fit" data-f="${k}"></div>${field('店铺链接', input(k + 'Url', f[k].url, 'inputmode="url" autocomplete="off" placeholder="整段粘贴分享文字也行"'), '左边的二维码不传也可以，会按链接自动生成')}</div></section>`;
+  const form0 = form(el, html`${shop('taobao', '淘宝')}${shop('pdd', '拼多多')}<section class="box"><h2>QQ 群</h2><div class="with-qr"><div class="fit" data-f="qq"></div><div>${field('群号', input('no', f.qq.no, 'inputmode="numeric" maxlength="12"'))}${field('加群链接', input('qqUrl', f.qq.url, 'inputmode="url" autocomplete="off" placeholder="选填，群资料里点分享可以拿到"'))}</div></div>
+    ${field('进群问题', input('question', f.qq.question, 'maxlength="60" placeholder="例如 星野最喜欢做的事是？"'), '答对才看得到群号。留空就直接显示')}${field('答案', input('answers', f.qq.answers.join('，'), 'maxlength="300" placeholder="睡觉，午睡"'), '可以写好几个，用逗号隔开，对一个就行。不分大小写')}</section>`,
+  async (x) => {
+    const v = (n) => x[n].value.trim();
+    set.follow = (await api('PUT', '/api/admin/follow', { taobao: { url: v('taobaoUrl'), qr: qr.taobao[0] || '' }, pdd: { url: v('pddUrl'), qr: qr.pdd[0] || '' }, qq: { no: v('no'), url: v('qqUrl'), qr: qr.qq[0] || '', question: v('question'), answers: v('answers').split(/[,，、\n]/).map((s) => s.trim()).filter(Boolean) } })).follow;
+  });
+  $$('[data-f]', form0).forEach((b) => pics(b, (qr[b.dataset.f] = f[b.dataset.f].qr ? [f[b.dataset.f].qr] : []), 1, () => {}));
+}
+const whole = (x, n, name) => { const s = x[n].value.trim(); if (!/^\d+$/.test(s)) { x[n].focus(); throw new Error(`${name}填整数`); } return Number(s); };
+const putRules = async (over) => { set.rules = (await api('PUT', '/api/admin/rules', { ...set.rules, ...over })).rules; };
+function rules(el) {
+  const r = set.rules, n = (k, label, tip) => field(label, input(k, r[k], 'inputmode="numeric" maxlength="5"'), tip);
+  form(el, html`<section class="box"><h2>数量</h2><div class="two">${n('maxQty', '每种商品每单最多几件', '单独设了限购的商品按它自己的')}${n('maxPending', '每人最多几笔没取的订单', '取了货或取消后能再下')}</div></section>
+    <section class="box"><h2>保留</h2><div class="two">${n('expireHours', '订单保留几小时', '只管没填日期的展会；填了日期的，保留到展会结束。0 为一直保留')}${n('keepDays', '订单记录存几天', '1095 天是三年，到期自动删除')}</div></section>
+    <section class="box"><h2>提醒和防刷</h2><div class="two">${n('lowStock', '库存剩几件时提醒', '显示在「数据」里')}${n('maxPerIp', '同一网络最多几笔没取的订单', '会场 WiFi 人多就调大')}</div></section>`,
+  (x) => putRules({ maxQty: whole(x, 'maxQty', '件数'), maxPending: whole(x, 'maxPending', '笔数'), expireHours: whole(x, 'expireHours', '小时数'), keepDays: whole(x, 'keepDays', '天数'), lowStock: whole(x, 'lowStock', '件数'), maxPerIp: whole(x, 'maxPerIp', '笔数') }));
+}
+let ev = '';
+function booth(el) {
+  const r = set.rules, evs = ctx.events.filter((e) => !e.ended);
+  if (!evs.some((e) => String(e.id) === ev)) ev = String(evs[0]?.id || '');
+  const q = new URLSearchParams({ ...(ev ? { e: ev } : {}), ...(r.boothOn ? { k: r.boothKey } : {}) }), url = `${location.origin}/shop${q.size ? '?' + q : ''}`;
+  put(el, html`<section class="box"><h2>打印出来贴在摊位上</h2><p class="hint">顾客扫了直接进这一场。</p>${evs.length > 1 && field('哪一场', html`<select id="bev">${opts(evs.map((e) => [e.id, e.name]), ev)}</select>`)}<div class="qrbox"><div><p class="mute sel link-url">${url}</p><div class="add"><button class="btn sm" data-q="save">${icon('save')}存图</button><button class="btn soft sm" data-q="copy">${icon('copy')}链接</button></div></div></div></section>
+    <section class="box"><h2>防止乱下单</h2>${sw('boothOn', r.boothOn, '只有扫码的人能下单')}<p class="hint">打开后，没扫过码的人只能看不能下单。遇到有人恶意占库存时用，展前预订要关掉。</p>${r.boothOn && html`<button class="btn warn sm" data-q="new">换一个新码</button>`}</section>`);
+  const code = qrcode(0, 'M'); code.addData(url); code.make();
+  const n = code.getModuleCount(), k = 16, c = Object.assign(document.createElement('canvas'), { width: (n + 8) * k, height: (n + 8) * k }), g = c.getContext('2d');
+  g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.fillStyle = '#27336f';
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (code.isDark(y, x)) g.fillRect((x + 4) * k, (y + 4) * k, k, k);
+  $('.qrbox', el).prepend(c);
+  if ($('#bev')) $('#bev').onchange = (e) => { ev = e.target.value; booth(el); };
+  $('[name=boothOn]', el).onchange = async (e) => { try { await putRules({ boothOn: e.target.checked }); toast('已保存'); } catch (x) { fail(x); } booth(el); };
+  el.onclick = async (e) => {
+    const b = e.target.closest('[data-q]')?.dataset.q;
+    if (b === 'copy') copy(url);
+    if (b === 'save') c.toBlob((x) => { const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(x), download: `摊位二维码 ${evs.find((y) => String(y.id) === ev)?.name || ''}.png` }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); });
+    if (b === 'new' && await ask({ title: '换新码？', body: '旧二维码立刻不能下单，要重新打印', ok: '换新', danger: true })) { try { await putRules({ renewKey: true }); toast('已换新'); } catch (x) { fail(x); } booth(el); }
+  };
+}
+const HOSTS = { 'qq.com': 'smtp.qq.com', 'foxmail.com': 'smtp.qq.com', '163.com': 'smtp.163.com', '126.com': 'smtp.126.com', 'gmail.com': 'smtp.gmail.com' };
+async function mail(el) {
+  let r;
+  try { r = await api('GET', '/api/admin/mail'); } catch (e) { return fail(e); }
+  const m = r.mail, s = r.status;
+  const f = form(el, html`<section class="box"><h2>邮箱服务</h2>${sw('on', m.on, '开启')}<p class="hint">没开也不影响下单。开了以后：下单自动发取件码到顾客邮箱，用邮箱找回订单要先收验证码，后台账号能自己重设密码。</p>${s.lastError && html`<p class="warnbox">最近一封没发出去：${s.lastError}</p>`}
+      <div class="two">${field('发件地址', input('from', m.from, 'type="email" placeholder="shop@你的域名"'))}${field('网站地址', input('siteUrl', m.siteUrl || location.origin, 'inputmode="url"'), '邮件里的链接用它开头')}</div>
+      <div class="two">${field('SMTP 服务器', input('host', m.host, 'autocomplete="off" placeholder="smtp.example.com"'))}${field('端口', input('port', m.port, 'inputmode="numeric" maxlength="5"'), '一般是 465')}</div>
+      <div class="two">${field('登录账号', input('user', m.user, 'autocomplete="off"'), '通常就是发件地址')}${field('密码或授权码', input('pass', '', `type="password" autocomplete="new-password" placeholder="${m.hasPass ? '已保存，不改就留空' : ''}"`), 'QQ、163 邮箱要填授权码，不是登录密码')}</div></section>`,
+  async (x) => { await api('PUT', '/api/admin/mail', { on: x.on.checked, host: x.host.value.trim(), port: whole(x, 'port', '端口'), user: x.user.value.trim(), pass: x.pass.value, from: x.from.value.trim(), siteUrl: x.siteUrl.value }); await mail(el); });
+  f.from.onchange = () => { const d = f.from.value.split('@')[1]; if (HOSTS[d] && !f.host.value) f.host.value = HOSTS[d]; if (!f.user.value) f.user.value = f.from.value; };
+  const box = document.createElement('section');
+  box.className = 'box';
+  put(box, html`<h2>试发一封</h2><p class="hint">先保存上面的设置，再点发送。</p><form class="codes">${input('to', ctx.me.email, 'type="email" required aria-label="收件地址" placeholder="你自己的邮箱"')}<button class="btn sm">发送</button></form>`);
+  el.append(box);
+  $('form', box).onsubmit = (e) => { e.preventDefault(); busy($('.btn', box), () => api('POST', '/api/admin/mail/test', { to: e.target.to.value }).then(() => toast('发出去了，看看收件箱')).catch(fail)); };
+}
