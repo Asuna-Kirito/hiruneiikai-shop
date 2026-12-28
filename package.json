@@ -1,0 +1,16 @@
+{
+  "name": "circle-stall-shop",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "社团宣传主页 + 摊位扫码下单，零 npm 依赖",
+  "engines": { "node": ">=22.13" },
+  "devDependencies": { "playwright-core": "^1.66.0" },
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test test/api.test.js",
+    "test:e2e": "node --test test/e2e.test.js",
+    "backup": "node tools/backup.js",
+    "pack": "node tools/pack.js"
+  }
+}

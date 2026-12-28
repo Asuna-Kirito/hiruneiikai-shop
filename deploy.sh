@@ -1,0 +1,343 @@
+#!/usr/bin/env bash
+# 一键部署 / 更新。在解压后的项目目录里运行：
+#
+#   sudo bash deploy.sh                                   先用 IP 访问
+#   sudo bash deploy.sh --domain a.com --email me@a.com   绑域名并自动申请 HTTPS
+#   sudo bash deploy.sh --cdn                             前面套了 Cloudflare，还原访客真实 IP
+#
+# 更新：传新包，再运行同一条命令。数据和密码保留；新版起不来会自动退回旧版。
+# 日常：sudo bash deploy.sh status | logs | restart | backup | password | uninstall
+set -Eeuo pipefail
+umask 022
+export LC_ALL=C PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+
+APP=shop
+DIR=/opt/shop
+RUN_USER=shop
+PORT=3000
+NODE_MIN=22.13.0
+NODE_LINE=v24.x
+SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+CMD=install DOMAIN="" EMAIL="" CDN=0
+
+say()  { printf '\033[1;36m==>\033[0m %s\n' "$*"; }
+warn() { printf '\033[1;33m[!]\033[0m %s\n' "$*"; }
+die()  { printf '\033[1;31m[x]\033[0m %s\n' "$*" >&2; exit 1; }
+have() { command -v "$1" >/dev/null 2>&1; }
+trap 'die "第 $LINENO 行出错：$BASH_COMMAND。把上面的输出发给我排查"' ERR
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    install|status|logs|restart|backup|password|uninstall) CMD="$1" ;;
+    --domain) DOMAIN="${2:?--domain 后面要写域名}"; shift ;;
+    --email)  EMAIL="${2:?--email 后面要写邮箱}"; shift ;;
+    --cdn)    CDN=1 ;;
+    -h|--help) sed -n '2,11p' "$0"; exit 0 ;;
+    *) die "不认识的参数：$1（--help 看用法）" ;;
+  esac
+  shift
+done
+[ "$(id -u)" = 0 ] || die "要用 root 运行：sudo bash deploy.sh"
+[ "$(uname -s)" = Linux ] || die "只支持 Linux"
+have systemctl && [ -d /run/systemd/system ] || die "这个系统没有 systemd，请换 Debian / Ubuntu / Rocky / AlmaLinux 等常见发行版"
+[ -z "$DOMAIN" ] || [[ "$DOMAIN" =~ ^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?\.[A-Za-z]{2,}$ ]] || die "域名格式不对：$DOMAIN"
+DOMAIN="${DOMAIN,,}"
+
+health() { curl -fsS -m 5 -o /dev/null "http://127.0.0.1:$PORT/healthz" 2>/dev/null; }
+wait_up() { for _ in $(seq 1 30); do health && return 0; sleep 1; done; return 1; }
+env_get() { [ -f "$DIR/.env" ] && sed -n "s/^$1=//p" "$DIR/.env" | tail -n 1 || true; }
+env_set() { touch "$DIR/.env"; sed -i -e "/^$1=/d" -e '$a\' "$DIR/.env"; printf '%s=%s\n' "$1" "$2" >> "$DIR/.env"; }
+if [ -f "$DIR/.env" ]; then p="$(env_get PORT)"; PORT="${p:-$PORT}"; fi
+
+# ---------- 日常命令 ----------
+case "$CMD" in
+  status)
+    systemctl --no-pager --lines=0 status "$APP" || true
+    if health; then say "服务正常"; else warn "健康检查没通过，运行 sudo bash deploy.sh logs 看原因"; fi
+    du -sh "$DIR/data" "$DIR/backups" 2>/dev/null || true; df -h "$DIR" | tail -n 1
+    exit 0 ;;
+  logs) exec journalctl -u "$APP" -n 100 -f ;;
+  restart) systemctl restart "$APP"; if wait_up; then say "已重启"; exit 0; else die "重启后没起来，看 sudo bash deploy.sh logs"; fi ;;
+  backup) systemctl start "$APP-backup.service"; ls -1t "$DIR/backups" | head -n 3; exit 0 ;;
+  password)
+    pw="$(head -c 24 /dev/urandom | base64 | tr -d '/+=' | cut -c1-18)"
+    env_set ADMIN_PASSWORD "$pw"; systemctl restart "$APP"; wait_up || die "重启失败"
+    say "新密码：$pw（旧登录已全部失效）"; exit 0 ;;
+  uninstall)
+    read -r -p "停用服务，数据保留在 $DIR。输入 yes 确认：" a; [ "$a" = yes ] || exit 1
+    systemctl disable --now "$APP" "$APP-backup.timer" "$APP-health.timer" 2>/dev/null || true
+    rm -f "/etc/systemd/system/$APP.service" "/etc/systemd/system/$APP-backup.service" "/etc/systemd/system/$APP-backup.timer" "/etc/systemd/system/$APP-health.service" "/etc/systemd/system/$APP-health.timer"
+    rm -f "/etc/nginx/conf.d/$APP.conf"; systemctl daemon-reload; systemctl reload nginx 2>/dev/null || true
+    say "已停用。数据还在 $DIR/data"; exit 0 ;;
+esac
+
+# ---------- 环境检测 ----------
+[ -f "$SRC/server.js" ] && [ -d "$SRC/src" ] || die "请在解压后的项目目录里运行"
+[ "$SRC" != "$DIR" ] || die "请把安装包解压到别的目录再运行，不要直接在 $DIR 里运行"
+. /etc/os-release 2>/dev/null || true
+for m in apt-get dnf yum zypper pacman; do if have "$m"; then PM="$m"; break; fi; done
+[ -n "${PM:-}" ] || die "找不到包管理器"
+say "系统：${PRETTY_NAME:-未知}，$(uname -m)，$PM"
+[ "$(df -Pm /opt | awk 'NR==2{print $4}')" -ge 1024 ] || die "/opt 所在磁盘剩余不足 1GB"
+mem="$(awk '/MemTotal/{print int($2/1024)}' /proc/meminfo)"; [ "$mem" -ge 400 ] || warn "内存只有 ${mem}MB，偏小"
+
+pkg() {
+  case "$PM" in
+    # 刚开机的机器常有后台更新占着锁，等它；个别软件源失效也不该中断
+    apt-get) [ -n "${APT_OK:-}" ] || { for _ in $(seq 12); do apt-get update -qq && break; sleep 5; done || true; APT_OK=1; }
+             DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=300 install -y -qq "$@" >/dev/null ;;
+    dnf|yum) "$PM" install -y -q "$@" >/dev/null ;;
+    zypper)  zypper -n -q install "$@" >/dev/null ;;
+    pacman)  pacman -Sy --noconfirm --needed "$@" >/dev/null ;;
+  esac
+}
+have curl || pkg curl
+have tar  || pkg tar
+have xz   || { [ "$PM" = apt-get ] && pkg xz-utils || pkg xz; }
+
+# ---------- Node.js：装到独立目录，不碰系统里已有的版本 ----------
+ver_ge() { [ "$(printf '%s\n%s\n' "$2" "$1" | sort -V | head -n 1)" = "$2" ]; }
+NODE=/opt/node/bin/node
+if [ -x "$NODE" ] && ver_ge "$("$NODE" -p 'process.versions.node')" "$NODE_MIN"; then
+  say "Node.js $("$NODE" -v) 已就绪"
+else
+  case "$(uname -m)" in x86_64|amd64) A=x64 ;; aarch64|arm64) A=arm64 ;; *) die "不支持的 CPU：$(uname -m)" ;; esac
+  if ldd --version 2>&1 | grep -qi musl; then die "Alpine 等 musl 系统不支持，请换 Debian 或 Ubuntu"; fi
+  T="$(mktemp -d)"; ok=0
+  for base in https://nodejs.org/dist https://npmmirror.com/mirrors/node; do
+    say "下载 Node.js（$base）"
+    url="$base/latest-$NODE_LINE"
+    curl -fsSL --retry 3 -m 60 "$url/SHASUMS256.txt" -o "$T/sum" || continue
+    f="$(awk '{print $2}' "$T/sum" | grep -E "^node-v[0-9.]+-linux-$A\.tar\.xz$" | head -n 1)" || continue
+    curl -fL --retry 3 -m 900 --progress-bar "$url/$f" -o "$T/$f" || continue
+    (cd "$T" && grep " $f\$" sum | sha256sum -c --quiet -) || { warn "校验不通过，换源"; continue; }
+    ok=1; break
+  done
+  [ "$ok" = 1 ] || die "Node.js 下载失败，检查服务器能不能访问外网"
+  rm -rf /opt/node.new; mkdir -p /opt/node.new
+  tar -xJf "$T/$f" -C /opt/node.new --strip-components=1 --no-same-owner
+  /opt/node.new/bin/node -e 'require("node:sqlite")' 2>/dev/null || die "Node.js 在这个系统上跑不起来（多半是系统太旧），请用 Debian 11+ / Ubuntu 20.04+ / Rocky 8+"
+  rm -rf /opt/node; mv /opt/node.new /opt/node; rm -rf "$T"
+  say "Node.js $("$NODE" -v) 已安装"
+fi
+
+# ---------- 代码 ----------
+id "$RUN_USER" >/dev/null 2>&1 || useradd --system --user-group --home-dir "$DIR" --shell "$(command -v nologin || echo /bin/false)" "$RUN_USER"
+mkdir -p "$DIR/data" "$DIR/backups"
+FIRST=0; [ -f "$DIR/server.js" ] || FIRST=1
+CODE="server.js package.json src db public private tools"
+if [ "$FIRST" = 0 ]; then
+  say "更新前先备份数据"
+  (cd "$DIR" && "$NODE" tools/backup.js >/dev/null) || warn "备份没成功，继续更新"
+  rm -rf "$DIR/.old"; mkdir -p "$DIR/.old"
+  for x in $CODE; do if [ -e "$DIR/$x" ]; then cp -a "$DIR/$x" "$DIR/.old/"; fi; done
+fi
+put_code() { for x in $CODE; do [ -e "$1/$x" ] || continue; rm -rf "${DIR:?}/$x"; cp -a "$1/$x" "$DIR/"; done; }
+put_code "$SRC"
+
+# ---------- 配置 ----------
+if [ -z "$(env_get ADMIN_PASSWORD)" ]; then
+  PW="$(head -c 24 /dev/urandom | base64 | tr -d '/+=' | cut -c1-18)"
+  env_set ADMIN_USER admin; env_set ADMIN_PASSWORD "$PW"
+fi
+if [ -z "$(env_get PORT)" ]; then
+  while ss -ltnH "sport = :$PORT" 2>/dev/null | grep -q .; do PORT=$((PORT + 1)); done
+  env_set PORT "$PORT"
+fi
+
+# 80 端口被宝塔、1Panel、Caddy 等占着时，不去抢，改为直接开放端口
+WEB=nginx
+if [ -d /www/server/panel ]; then WEB=none; fi
+owner="$(ss -ltnpH 'sport = :80' 2>/dev/null | sed -n 's/.*users:(("\([^"]*\)".*/\1/p' | head -n 1 || true)"
+if [ -n "$owner" ] && { [ "$owner" != nginx ] || [ ! -d /etc/nginx/conf.d ]; }; then WEB=none; fi
+if [ "$WEB" = nginx ]; then env_set HOST 127.0.0.1; env_set TRUST_PROXY 1
+else # 已经按提示改成走面板反代的，更新时不要改回去
+  [ -n "$(env_get HOST)" ] || env_set HOST 0.0.0.0
+  [ -n "$(env_get TRUST_PROXY)" ] || env_set TRUST_PROXY 0
+fi
+chown root:root "$DIR"; for x in $CODE; do chown -R root:root "$DIR/$x"; done; chown -R "$RUN_USER:$RUN_USER" "$DIR/data" "$DIR/backups"
+chown root:"$RUN_USER" "$DIR/.env"; chmod 640 "$DIR/.env"; chmod 750 "$DIR/data" "$DIR/backups"
+
+# ---------- 系统服务 ----------
+say "配置系统服务：开机自启、崩溃拉起、每日备份、每分钟自检"
+cat > "/etc/systemd/system/$APP.service" <<U
+[Unit]
+Description=Circle shop
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+User=$RUN_USER
+WorkingDirectory=$DIR
+ExecStart=$NODE server.js
+Environment=NODE_ENV=production
+Restart=always
+RestartSec=2
+TimeoutStopSec=15
+LimitNOFILE=65535
+MemoryMax=80%
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+ReadWritePaths=$DIR/data
+
+[Install]
+WantedBy=multi-user.target
+U
+cat > "/etc/systemd/system/$APP-backup.service" <<U
+[Unit]
+Description=Circle shop backup
+[Service]
+Type=oneshot
+User=$RUN_USER
+WorkingDirectory=$DIR
+ExecStart=$NODE tools/backup.js
+Nice=10
+U
+cat > "/etc/systemd/system/$APP-backup.timer" <<U
+[Unit]
+Description=Daily backup
+[Timer]
+OnCalendar=*-*-* 20:20:00 UTC
+RandomizedDelaySec=600
+Persistent=true
+[Install]
+WantedBy=timers.target
+U
+# 进程还在但不响应（卡死）时，systemd 自己发现不了，靠这个每分钟探一次；连续三次失败才重启。
+# 只看有没有响应，不看 503：磁盘满时重启没用，只会把顾客踢下线；人为停掉服务时也不插手
+cat > "/etc/systemd/system/$APP-health.service" <<U
+[Unit]
+Description=Circle shop health check
+[Service]
+Type=oneshot
+ExecStart=/bin/bash -c 'f=/run/$APP-fail; systemctl is-active --quiet $APP || exit 0; if curl -sS -m 8 -o /dev/null http://127.0.0.1:$PORT/healthz; then rm -f \$f; else n=\$((\$(cat \$f 2>/dev/null || echo 0)+1)); echo \$n > \$f; if [ \$n -ge 3 ]; then rm -f \$f; systemctl restart $APP; fi; fi'
+U
+cat > "/etc/systemd/system/$APP-health.timer" <<U
+[Unit]
+Description=Health check every minute
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=1min
+AccuracySec=5s
+[Install]
+WantedBy=timers.target
+U
+# SELinux 系统上，从 /root 拷来的文件带着错误标签，服务会读不了
+if have restorecon; then restorecon -RF /opt/node "$DIR" >/dev/null 2>&1 || true; fi
+systemctl daemon-reload
+systemctl enable -q "$APP" "$APP-backup.timer" "$APP-health.timer"
+systemctl restart "$APP"
+if ! wait_up; then
+  journalctl -u "$APP" -n 30 --no-pager || true
+  if [ "$FIRST" = 0 ]; then
+    warn "新版本没起来，退回旧版本"
+    put_code "$DIR/.old"; systemctl restart "$APP"
+    if wait_up; then die "已退回旧版本并恢复服务。把上面的日志发给我"; fi
+  fi
+  die "服务没起来，把上面的日志发给我"
+fi
+systemctl start "$APP-backup.timer" "$APP-health.timer"
+say "服务已启动"
+
+# ---------- 防火墙：要赶在申请证书之前放行 ----------
+if [ "$WEB" = nginx ]; then OPEN="80 443"; elif [ "$(env_get HOST)" = 127.0.0.1 ]; then OPEN=""; else OPEN="$PORT"; fi
+if have ufw && ufw status 2>/dev/null | grep -q '^Status: active'; then for p in $OPEN; do ufw allow "$p/tcp" >/dev/null; done; fi
+if have firewall-cmd && firewall-cmd --state >/dev/null 2>&1; then for p in $OPEN; do firewall-cmd -q --permanent --add-port="$p/tcp"; done; firewall-cmd -q --reload; fi
+
+# ---------- Nginx ----------
+if [ "$WEB" = nginx ]; then
+  have nginx || { say "安装 Nginx"; pkg nginx; }
+  mkdir -p /etc/nginx/conf.d /var/www/html
+  if have restorecon; then restorecon -RF /var/www >/dev/null 2>&1 || true; fi
+  # 各发行版自带的 nginx.conf 差别很大：连接数偏小、有的不加载 conf.d、有的占着默认站点。改之前留一份原件
+  ngx=/etc/nginx/nginx.conf
+  [ -f "$ngx.shop-bak" ] || cp "$ngx" "$ngx.shop-bak"
+  sed -i -E 's/worker_connections[[:space:]]+[0-9]+;/worker_connections 8192;/' "$ngx"
+  grep -q '^worker_rlimit_nofile' "$ngx" || sed -i '1i worker_rlimit_nofile 20000;' "$ngx"
+  grep -Eq '^[^#]*conf\.d/\*\.conf' "$ngx" || sed -i -E '0,/^http[[:space:]]*\{/s//http {\n    include \/etc\/nginx\/conf.d\/*.conf;/' "$ngx"
+  V6=0; if grep -qs . /proc/net/if_inet6; then V6=1; fi
+  if grep -qs '^# cdn=1' "/etc/nginx/conf.d/$APP.conf"; then CDN=1; fi
+  REAL=""
+  if [ "$CDN" = 1 ]; then
+    ips="$(curl -fsS -m 20 https://www.cloudflare.com/ips-v4 && echo && curl -fsS -m 20 https://www.cloudflare.com/ips-v6)" || die "拿不到 Cloudflare 的 IP 段"
+    REAL="$(printf '%s\n' "$ips" | grep -E '^[0-9a-fA-F:.]+/[0-9]+$' | sed 's/.*/    set_real_ip_from &;/')
+    real_ip_header CF-Connecting-IP;"
+  fi
+  body() { cat <<N
+$REAL
+    client_max_body_size 10m;
+    client_body_timeout 20s;
+    client_header_timeout 15s;
+    limit_conn shop_conn 600;
+    proxy_http_version 1.1;
+    proxy_set_header Host \$host;
+    proxy_set_header Connection "";
+    proxy_set_header X-Forwarded-For \$remote_addr;
+    proxy_set_header X-Forwarded-Proto \$scheme;
+    location ~ ^/api/(admin/)?events\$ {
+        proxy_pass http://127.0.0.1:$PORT;
+        proxy_buffering off;
+        proxy_read_timeout 1h;
+    }
+    location = /api/admin/login {
+        limit_req zone=shop_login burst=5 nodelay;
+        proxy_pass http://127.0.0.1:$PORT;
+    }
+    location /api/ {
+        limit_req zone=shop_api burst=600 nodelay;
+        proxy_pass http://127.0.0.1:$PORT;
+    }
+    location / { proxy_pass http://127.0.0.1:$PORT; }
+N
+  }
+  zones='limit_req_zone $binary_remote_addr zone=shop_login:5m rate=10r/m;
+limit_req_zone $binary_remote_addr zone=shop_api:10m rate=100r/s;
+limit_conn_zone $binary_remote_addr zone=shop_conn:10m;'
+  conf=/etc/nginx/conf.d/$APP.conf
+  cert="/etc/letsencrypt/live/$DOMAIN"
+  if [ -z "$DOMAIN" ] && [ -f "$conf" ]; then DOMAIN="$(sed -n 's/^# domain=//p' "$conf" | head -n 1)"; cert="/etc/letsencrypt/live/$DOMAIN"; fi
+  DEF=""; if [ -z "$DOMAIN" ]; then DEF=" default_server"; sed -i -E 's/^([[:space:]]*listen[^#;]*) default_server/\1/' "$ngx"; fi
+  listen80() { echo "    listen 80$DEF;"; if [ "$V6" = 1 ]; then echo "    listen [::]:80$DEF;"; fi; }
+  write_http() { { echo "# domain=$DOMAIN"; echo "# cdn=$CDN"; echo "$zones"; echo "server {"; listen80; echo "    server_name ${DOMAIN:-_};"
+    echo "    location ^~ /.well-known/acme-challenge/ { root /var/www/html; }"; body; echo "}"; } > "$conf"; }
+  write_https() { { echo "# domain=$DOMAIN"; echo "# cdn=$CDN"; echo "$zones"
+    echo "server {"; listen80; echo "    server_name $DOMAIN;"; echo "    location ^~ /.well-known/acme-challenge/ { root /var/www/html; }"; echo "    location / { return 301 https://\$host\$request_uri; }"; echo "}"
+    echo "server {"; echo "    listen 443 ssl http2;"; if [ "$V6" = 1 ]; then echo "    listen [::]:443 ssl http2;"; fi; echo "    server_name $DOMAIN;"
+    echo "    ssl_certificate $cert/fullchain.pem;"; echo "    ssl_certificate_key $cert/privkey.pem;"; echo "    ssl_protocols TLSv1.2 TLSv1.3;"; echo "    ssl_session_cache shared:shop_ssl:5m;"
+    echo "    add_header Strict-Transport-Security \"max-age=15552000\" always;"; body; echo "}"; } > "$conf"; }
+  prev="$(mktemp)"; if [ -f "$conf" ]; then cp "$conf" "$prev"; fi
+  apply() { nginx -t 2>/tmp/$APP-nginx.log || { cat /tmp/$APP-nginx.log; if [ -s "$prev" ]; then cp "$prev" "$conf"; else rm -f "$conf"; fi; die "Nginx 配置没通过，已还原"; }; systemctl enable -q nginx; systemctl reload-or-restart nginx; }
+  # 没绑域名时要当默认站点，Debian 自带的欢迎页会抢，先停用（只删链接，原文件还在）
+  if [ -z "$DOMAIN" ] && [ -L /etc/nginx/sites-enabled/default ]; then rm -f /etc/nginx/sites-enabled/default; fi
+  # RHEL 系默认禁止 Nginx 连本机端口
+  if have getenforce && [ "$(getenforce)" = Enforcing ]; then setsebool -P httpd_can_network_connect 1 || warn "SELinux 设置失败，出现 502 时检查它"; fi
+  if [ -n "$DOMAIN" ] && [ -f "$cert/fullchain.pem" ]; then write_https; apply
+  else
+    write_http; apply
+    if [ -n "$DOMAIN" ]; then
+      say "申请 HTTPS 证书"
+      have certbot || { case "$PM" in dnf|yum) pkg epel-release || true ;; esac; pkg certbot || warn "certbot 安装失败"; }
+      if certbot certonly --webroot -w /var/www/html -d "$DOMAIN" --non-interactive --agree-tos --deploy-hook 'systemctl reload nginx' $([ -n "$EMAIL" ] && printf '%s %s' -m "$EMAIL" || printf '%s' --register-unsafely-without-email); then
+        write_https; apply
+        # RHEL 系装完 certbot 默认不自动续期，要手动打开
+        for t in certbot.timer certbot-renew.timer; do systemctl enable --now "$t" >/dev/null 2>&1 && break; done || true
+      else warn "证书没申请下来：先确认域名已解析到这台服务器、安全组放行 80 和 443，再运行一次同样的命令"; fi
+    fi
+  fi
+fi
+
+IP="$(curl -4fsS -m 5 https://api.ipify.org 2>/dev/null || hostname -I | awk '{print $1}')"
+if [ "$WEB" = none ]; then BASE="http://$IP:$PORT"; elif [ -n "$DOMAIN" ] && [ -f "$cert/fullchain.pem" ]; then BASE="https://$DOMAIN"; else BASE="http://${DOMAIN:-$IP}"; fi
+echo; say "部署完成"
+echo "  主页  $BASE/"
+echo "  后台  $BASE/admin   账号 $(env_get ADMIN_USER)"
+if [ -n "${PW:-}" ]; then echo "  密码  $PW   （只显示这一次，也在 $DIR/.env 里）"; else echo "  密码  没有改动，忘了就运行 sudo bash deploy.sh password"; fi
+if [ "$WEB" = none ] && [ "$(env_get HOST)" != 127.0.0.1 ]; then warn "这台机器的 80 端口归${owner:-面板}管。请在它的面板里把域名反向代理到 127.0.0.1:$PORT，再把 $DIR/.env 里的 HOST 改成 127.0.0.1、TRUST_PROXY 改成 1，然后 sudo bash deploy.sh restart"; fi
+if [ -n "$OPEN" ]; then echo "  打不开时，先去云服务商控制台的安全组放行端口：$OPEN"; fi

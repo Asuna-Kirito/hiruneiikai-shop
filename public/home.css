@@ -1,0 +1,108 @@
+.hero { position: relative; min-height: min(860px, calc(100vh - 62px)); min-height: min(860px, calc(100svh - 62px)); overflow: hidden; display: grid; align-items: center; padding: 40px var(--pad) 130px; }
+/* 社团标志当太阳 */
+.crest { position: absolute; --w: min(118vw, 820px); --x: 50%; left: calc(var(--x) - var(--w) / 2); top: calc(46% - var(--w) / 2); width: var(--w); max-width: none; height: auto; margin: 0; filter: brightness(0) invert(1); opacity: .55; animation: sun 1.4s var(--out) both; }
+@keyframes sun { from { transform: scale(.8) rotate(-14deg); opacity: 0; } }
+.front { position: absolute; inset: auto -4% -6px; height: 38%; background: url(/img/cloud-c.svg) 50% 100% / max(900px, 74%) auto no-repeat; pointer-events: none; }
+.front::before { content: ''; position: absolute; inset: -30% 0 0; background: url(/img/cloud-c.svg) -190px 100% / 760px auto no-repeat, url(/img/cloud-a.svg) calc(100% + 130px) 100% / 620px auto no-repeat; }
+.lock { position: relative; z-index: 2; width: min(100%, 860px); margin: 0 auto; text-align: center; }
+.lock h1 { rotate: -4deg; font: 400 clamp(56px, 13vw, 132px)/1 var(--art); }
+.lock svg { display: block; width: 100%; overflow: visible; }
+.lock h1 .word { width: auto; text-shadow: .05em 0 #fff, -.05em 0 #fff, 0 .05em #fff, 0 -.05em #fff, .035em .035em #fff, -.035em .035em #fff, .035em -.035em #fff, -.035em -.035em #fff; color: var(--ink); overflow-wrap: anywhere; }
+.lock .l { transform-box: fill-box; transform-origin: 50% 100%; animation: hop .7s calc(.25s + var(--i) * .045s) var(--pop) both; }
+@keyframes hop { from { opacity: 0; transform: translateY(46px) scale(.5) rotate(-18deg); } }
+.rib { position: relative; display: inline-block; margin: 8px 0 0; padding: 10px 34px; rotate: -4deg; color: #fff; background: var(--ink); clip-path: polygon(16px 0, 100% 0, calc(100% - 16px) 100%, 0 100%); font: 400 clamp(19px, 2.7vw, 30px)/1.2 var(--art); letter-spacing: .1em; animation: rib .6s .75s var(--out) both; }
+@keyframes rib { from { clip-path: polygon(16px 0, 16px 0, 0 100%, 0 100%); } to { clip-path: polygon(16px 0, 100% 0, calc(100% - 16px) 100%, 0 100%); } }
+.rib:empty { display: none; }
+.cta { margin-top: 26px; animation: up .5s .95s var(--out) both; }
+@keyframes up { from { opacity: 0; transform: translateY(18px); } }
+.btn.big { min-height: 60px; padding: 0 46px; font-size: 25px; background: var(--gold); }
+
+/* 有轮播图：左图右字；有立绘：立绘靠右站 */
+.kv { position: relative; z-index: 1; width: 100%; aspect-ratio: 16/10; rotate: 1.6deg; background: #fff; padding: 10px; box-shadow: 16px 16px 0 var(--pink), -12px -12px 0 var(--sky); animation: up .7s .1s var(--out) both; }
+.kv button { position: relative; display: block; width: 100%; height: 100%; overflow: hidden; cursor: zoom-in; }
+.kv img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.kv img.now { animation: wipe .8s var(--out) both; z-index: 1; }
+@keyframes wipe { from { clip-path: polygon(0 0, 0 0, -30% 100%, -30% 100%); } to { clip-path: polygon(0 0, 130% 0, 100% 100%, -30% 100%); } }
+.kv ol { position: absolute; z-index: 2; right: 14px; bottom: -4px; display: flex; }
+.kv li button { display: grid; place-items: center; width: 34px; height: 44px; cursor: pointer; }
+.kv li button::before { content: ''; width: 24px; height: 9px; background: #fff; border: 2px solid var(--ink); transform: skewX(-20deg); }
+.kv li [aria-current]::before { background: var(--gold); }
+.has-kv { padding-top: 34px; align-content: center; gap: 30px; }
+.has-kv .crest { opacity: .5; }
+@media (min-width: 900px) {
+  .has-kv { grid-template-columns: 1.25fr 1fr; gap: 0; }
+  .has-kv .lock { margin-left: -9%; width: 114%; }
+}
+#art { position: absolute; z-index: 1; right: 3%; bottom: 0; height: 94%; max-width: 62%; object-fit: contain; object-position: right bottom; filter: drop-shadow(3px 0 0 #fff) drop-shadow(-3px 0 0 #fff) drop-shadow(0 -3px 0 #fff); animation: art .8s .2s var(--out) both; }
+@keyframes art { from { opacity: 0; transform: translateX(60px); } }
+@media (min-width: 900px) { .has-art:not(.has-kv) .lock { margin-left: 0; width: 56%; } .has-art .crest { --x: 70%; } .has-art.has-kv #art { display: none; } }
+@media (max-width: 899px) { .has-art:not(.has-kv) { align-items: end; padding-bottom: 120px; } .has-art #art { left: 0; right: 0; margin: 0 auto; max-width: 100%; height: 88%; } .has-art.has-kv #art { display: none; } }
+
+/* 手机首屏：给底部的关注卡让出高度，保证按钮不用滚就能看到 */
+@media (max-width: 999px) {
+  .hero { padding: 20px var(--pad) 84px; }
+  .promo-on .hero { min-height: calc(100vh - 254px); min-height: calc(100svh - 254px); }
+  .has-kv { gap: 14px; }
+}
+@media (max-width: 699px) {
+  .kv { width: auto; aspect-ratio: auto; height: min(30vh, 60vw); height: min(30svh, 60vw); padding: 7px; box-shadow: 10px 10px 0 var(--pink), -8px -8px 0 var(--sky); }
+  .has-kv .lock { width: 88%; }
+  .cta { margin-top: 14px; }
+  .btn.big { min-height: 52px; font-size: 22px; }
+}
+@media (max-height: 700px) and (max-width: 699px) { .kv { height: 24vh; height: 24svh; } .rib { margin-top: 2px; padding: 6px 26px; font-size: 17px; } .cta { margin-top: 10px; } .hero { padding-top: 16px; } }
+
+/* 两条斜拉带 */
+.tapes { position: relative; z-index: 3; height: 92px; margin: -46px 0 -34px; pointer-events: none; }
+.tape { position: absolute; left: -3%; width: 106%; overflow: hidden; white-space: nowrap; font: 400 23px/46px var(--art); letter-spacing: .06em; }
+.tape span { display: inline-block; animation: run 46s linear infinite; }
+.t1 { top: 24px; background: var(--gold); rotate: -1.8deg; }
+.t2 { top: 24px; background: repeating-linear-gradient(115deg, #ffb6d3 0 22px, #ff9cc3 22px 44px); color: #fff; rotate: 1.8deg; z-index: -1; }
+.t2 span { animation-direction: reverse; }
+
+.block { position: relative; padding: clamp(64px, 9vw, 110px) var(--pad); }
+/* 白底段落：上下斜切，角上压网点 */
+.block.pane { background: radial-gradient(circle, #cfe8ff 2px, transparent 2.5px) 100% 0 / 15px 15px, #fff; background-repeat: repeat, no-repeat; clip-path: polygon(0 46px, 100% 0, 100% calc(100% - 46px), 0 100%); }
+.block.pane::before { content: ''; position: absolute; inset: 0; background: linear-gradient(100deg, #fff 62%, rgb(255 255 255 / .3)); }
+.block.pane > * { position: relative; }
+.block.pane .hd em { -webkit-text-stroke-color: #bfe0ff; }
+.rail { display: grid; grid-auto-flow: column; grid-auto-columns: clamp(164px, 22vw, 262px); gap: 16px; margin-inline: calc(var(--pad) * -1); padding: 8px var(--pad) 14px; overflow-x: auto; scroll-snap-type: x proximity; scroll-padding: var(--pad); scrollbar-width: none; overscroll-behavior-x: contain; }
+.rail::-webkit-scrollbar { display: none; }
+.rail > * { scroll-snap-align: start; }
+
+.news { max-width: 940px; }
+.news li { border-bottom: 2px solid #d9ebfd; }
+.news li > * { display: grid; grid-template-columns: auto auto 1fr auto; align-items: center; gap: 6px 16px; min-height: 64px; padding: 12px 6px; }
+.news time { font: italic 700 18px/1 var(--num); }
+.news b { min-width: 58px; padding: 0 12px; font: 400 14px/26px var(--art); text-align: center; background: var(--pink); color: var(--ink); clip-path: polygon(7px 0, 100% 0, calc(100% - 7px) 100%, 0 100%); }
+.news li:nth-child(3n + 2) b { background: var(--sky); } .news li:nth-child(3n) b { background: var(--gold); }
+@media (max-width: 600px) { .news li > * { grid-template-columns: auto 1fr auto; } .news p { grid-column: 1 / 3; } .news .i { grid-row: 1 / 3; grid-column: 3; } .news b { justify-self: start; } }
+
+.wall { columns: 2; column-gap: 14px; }
+.wall button { position: relative; display: block; width: 100%; margin-bottom: 14px; padding: 7px; break-inside: avoid; cursor: zoom-in; background: #fff; overflow: hidden; transition: transform .35s var(--pop); }
+.wall img { width: 100%; min-height: 60px; background: #eaf4ff; }
+@media (hover: hover) { .wall button:hover { transform: rotate(-1.2deg) scale(1.03); z-index: 1; } }
+/* 色块先扫过，图再露出来 */
+.js .wall .rv::after { content: ''; position: absolute; inset: -2px; background: var(--pink); transition: transform .75s var(--out); transform: none; }
+.js .wall .rv:nth-child(3n + 2)::after { background: var(--sky); } .js .wall .rv:nth-child(3n)::after { background: var(--gold); }
+.js .wall .in::after { transform: translateX(140%) skewX(-12deg); }
+.more { display: flex; width: fit-content; margin: 20px auto 0; }
+@media (min-width: 720px) { .wall { columns: 3; column-gap: 20px; } .wall button { margin-bottom: 20px; } }
+@media (min-width: 1500px) { .wall { columns: 4; } }
+
+.dates { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 330px), 1fr)); gap: 18px; }
+.dates li { display: grid; grid-template-columns: auto 1fr; align-items: center; min-height: 112px; background: #fff; clip-path: polygon(14px 0, 100% 0, calc(100% - 14px) 100%, 0 100%); }
+.dates .num { display: grid; place-items: center; align-self: stretch; min-width: 116px; padding: 0 22px 0 26px; font-size: 27px; font-style: italic; background: var(--gold); clip-path: polygon(0 0, 100% 0, calc(100% - 14px) 100%, 0 100%); }
+.dates li:nth-child(even) .num { background: var(--pink); }
+.dates div { padding: 12px 26px 12px 14px; }
+.dates b { display: block; font: 400 22px/1.3 var(--art); }
+.say p { max-width: 36em; font-size: 17px; line-height: 1.9; }
+.say img { width: 100%; padding: 8px; background: #fff; }
+@media (min-width: 760px) { .say.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 0 56px; align-items: center; } .say.pair img { grid-area: 1 / 2 / 3; rotate: 1.4deg; } .say.pair p { align-self: start; } .say.pair .hd { align-self: end; } }
+.block.wide { padding-inline: 0; padding-block: 40px; }
+.wide button { display: block; width: 100%; cursor: zoom-in; }
+.wide img { width: 100%; max-height: 86vh; object-fit: cover; clip-path: polygon(0 34px, 100% 0, 100% calc(100% - 34px), 0 100%); }
+
+.foot { position: relative; padding: 110px var(--pad) 64px; text-align: center; font-size: 13px; background: url(/img/cloud-c.svg) 50% 100% / max(1100px, 100%) auto no-repeat; }
+.foot i { display: block; width: min(64vw, 320px); aspect-ratio: 1; margin: 0 auto 26px; background: linear-gradient(115deg, #ff86b5, #b79bf0 50%, #4db1ff); -webkit-mask: url(/img/logo.svg) center/contain no-repeat; mask: url(/img/logo.svg) center/contain no-repeat; }
+.foot a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 8px; }

@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<style>@view-transition { navigation: auto; }</style><!-- 必须内联：放外部样式里，首次计算样式时常常还没到，换页动画会被中止并报错 -->
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#a5d8ff">
+<meta name="format-detection" content="telephone=no">
+<link rel="icon" href="/img/icon.svg" type="image/svg+xml">
+<link rel="preload" href="/fonts/smiley-ui.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/chakra-petch-latin-700-italic.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/base.css">
+<title>{{title}}</title>
+<meta name="description" content="{{desc}}">
+<meta property="og:title" content="{{title}}">
+<meta property="og:description" content="{{desc}}">
+<link rel="stylesheet" href="/home.css">
+<link rel="modulepreload" href="/common.js">
+</head>
+<body>
+<div class="sky" aria-hidden="true"><i class="tri"></i><i class="dots"></i><i class="c1"></i><i class="c2"></i><i class="c3"></i><i class="bits" id="bits"></i></div>
+<header class="top"><a class="brand" href="/" aria-label="{{title}}" id="brand"></a><nav id="nav"></nav></header>
+<div class="notice" id="notice" hidden></div>
+<main>
+  <section class="hero" id="hero">
+    <img class="crest" src="/img/logo.svg" alt="" width="860" height="860">
+    <div class="kv" id="kv" hidden></div>
+    <img id="art" alt="" hidden>
+    <div class="lock"><h1 id="name"></h1><p class="rib" id="tagline">{{desc}}</p><div class="cta"><a class="btn big" href="/shop">逛商店</a></div></div>
+    <i class="front" aria-hidden="true"></i>
+  </section>
+  <div class="tapes" aria-hidden="true"><div class="tape t1"><span id="tape1"></span></div><div class="tape t2"><span id="tape2"></span></div></div>
+  <div id="blocks"></div>
+  <footer class="foot"><i></i><div id="foot"></div></footer>
+</main>
+<div class="dock"><aside id="promo" aria-label="关注有礼"></aside><nav class="tabs" id="tabs"></nav></div>
+<script type="application/json" id="boot">{{boot}}</script>
+<script type="module" src="/home.js"></script>
+</body>
+</html>

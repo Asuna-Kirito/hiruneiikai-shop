@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<style>@view-transition { navigation: auto; }</style><!-- 必须内联：放外部样式里，首次计算样式时常常还没到，换页动画会被中止并报错 -->
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#a5d8ff">
+<meta name="format-detection" content="telephone=no">
+<link rel="icon" href="/img/icon.svg" type="image/svg+xml">
+<link rel="preload" href="/fonts/smiley-ui.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/chakra-petch-latin-700-italic.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/base.css">
+<title>商店 {{title}}</title>
+<meta name="description" content="{{desc}}">
+<link rel="stylesheet" href="/shop.css">
+<link rel="modulepreload" href="/common.js">
+</head>
+<body class="is-shop">
+<div class="sky" aria-hidden="true"><i class="tri"></i><i class="dots"></i><i class="c1"></i><i class="c2"></i><i class="c3"></i><i class="bits" id="bits"></i></div>
+<header class="top"><a class="brand" href="/" aria-label="回主页" id="brand"></a><nav id="nav"></nav></header>
+<div class="notice" id="notice" hidden></div>
+<div class="editing" id="editing" hidden></div>
+<main id="view"></main>
+<div class="dock"><aside id="promo" aria-label="关注有礼"></aside><nav class="tabs" id="tabs"></nav></div>
+<dialog class="sheet" id="sheet"><div class="grab" id="grab"></div><div class="sheet-top" id="stop"></div><div class="sheet-body" id="sbody"></div><div class="sheet-foot" id="sfoot"></div></dialog>
+<noscript><p class="empty">请打开 JavaScript</p></noscript>
+<script type="application/json" id="boot">{{boot}}</script>
+<script type="module" src="/shop.js"></script>
+</body>
+</html>
