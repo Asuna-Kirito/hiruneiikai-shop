@@ -39,8 +39,8 @@ void main(){float z=.35+q.z*q.z*1.3,y=fract(q.y-t*(.006+.012*q.w)*z);
   c=vec4(mix(mix(vec3(1.,.78,.42),vec3(1.,.90,.72),q.w),mix(vec3(1.,.55,.74),vec3(.45,.72,1.),step(.5,q.w)),w),a);}`;
 const GLOW = 'precision mediump float;varying vec4 c;void main(){float e=length(gl_PointCoord-.5)*2.,x=smoothstep(1.,0.,e);x=x*x*.75+smoothstep(.42,.3,e)*.6;gl_FragColor=vec4(c.rgb*x*c.a,x*c.a*.55);}';
 
-/** 内置的那幅。crop 是手机版截的那一段 */
-const OWN = { a: '/img/scene/a.webp', small: '/img/scene/a-m.webp', depth: '/img/scene/depth.webp', crop: [.14375, 0, .625, 1] };
+/** 内置的那幅。换图时文件名也要换，否则看过的人拿到的是旧缓存。crop 是手机版截的那一段 */
+const OWN = { a: '/img/scene/hoshino-2.webp', small: '/img/scene/hoshino-2-m.webp', depth: '/img/scene/depth.webp', crop: [.14375, 0, .625, 1] };
 const NIGHT = [.13, .17, .36], PLUM = [.20, .08, .20], SKY = [.176, .235, .42];
 /* 每一页镜头停在哪：x y 是画面中心在画里的位置，z 放大几倍，w c 是蒙多少、什么颜色（内容多的页压暗一点，字才看得清）。
    at 是把 x 那一点放在屏幕横向的什么位置（不写就在正中），窗口宽窄变了脸也不会被裁掉。

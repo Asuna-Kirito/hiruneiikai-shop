@@ -66,3 +66,8 @@ test('三个平台的网购：淘宝、拼多多、BOOTH 都能跳；微信里�
   for (const [k, u] of Object.entries(L)) { const [w] = await Promise.all([s.ctx.waitForEvent('page'), p.click('.buy.' + k)]); await w.waitForLoadState(); assert.equal(w.url(), u); assert.equal(await w.evaluate(() => window.opener), null); await w.close(); await p.waitForSelector('.leave', { state: 'detached' }); }
   const c = await s.context({ ...PHONE, userAgent: 'Mozilla/5.0 (Linux; Android 15) MicroMessenger/8.0', permissions: SAFARI ? [] : ['clipboard-read', 'clipboard-write'] }), w = await c.newPage(); await w.goto(s.base + '/shop/online'); await w.click('.buy.taobao'); await w.waitForSelector('.toast:has-text("链接已复制")'); if (!SAFARI) assert.equal(await w.evaluate(() => navigator.clipboard.readText()), L.taobao);
 });
+
+test('网站发了新版：存着的旧页面缺文件时改从网上取，不会打开空白', async (t) => {
+  const s = await boot(t), p = s.page; await s.product(); await s.shop(); await cached(p); await nap(500);
+  await p.evaluate(async () => { const c = await caches.open('page'), h = await (await c.match('/shop')).text(); await c.put('/shop', new Response(h.replace(/shop-main-\w+/g, 'shop-main-OLD'), { headers: { 'Content-Type': 'text/html', 'X-Page': 'shop' } })); }); await p.goto(s.base + '/shop'); await p.waitForSelector('#list .tile', { timeout: 6000 });
+});

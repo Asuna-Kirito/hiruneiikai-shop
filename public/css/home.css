@@ -27,8 +27,8 @@ html:has(#deck.flow), html:has(#deck.flow) body { height: auto; overflow: visibl
 @keyframes rise { from { opacity: 0; transform: translateY(18px); } }
 .next { position: absolute; z-index: 3; left: 50%; bottom: 12px; display: grid; place-items: center; width: 54px; height: 54px; margin-left: -27px; border-radius: 50%; background: radial-gradient(#fff 62%, transparent 64%), conic-gradient(var(--rose) calc(var(--pull, 0) * 360deg), #ffffff80 0); animation: nod 1.8s ease-in-out infinite; } .next .i { width: 28px; height: 28px; stroke-width: 2.6; } @keyframes nod { 50% { transform: translateY(7px); } }
 /* 减弱动态、没有 WebGL：每页各用一张静态图 */
-.flow .hero { background: url(/img/scene/a.webp) 0 50%/cover; } .flow .news { background: #1c2654; } .flow .goods { background: #351a36; } .flow .page:not(.hero, .news, .goods) { background: #232b55; } .flow .page-in { position: relative; z-index: 1; }
-@media (max-width: 699px) { .flow .hero { background: linear-gradient(#2d3c6b 27%, transparent 42%), url(/img/scene/a-m.webp) 62% 100%/auto 73% no-repeat, #2d3c6b; } }
+.flow .hero { background: url(/img/scene/hoshino-2.webp) 0 50%/cover; } .flow .news { background: #1c2654; } .flow .goods { background: #351a36; } .flow .page:not(.hero, .news, .goods) { background: #232b55; } .flow .page-in { position: relative; z-index: 1; }
+@media (max-width: 699px) { .flow .hero { background: linear-gradient(#2d3c6b 27%, transparent 42%), url(/img/scene/hoshino-2-m.webp) 62% 100%/auto 73% no-repeat, #2d3c6b; } }
 
 /* ---------- 公告栏 ---------- */
 .news .page-in { display: grid; grid-template-columns: minmax(0, 1.75fr) minmax(280px, 1fr); align-items: center; gap: clamp(20px, 3vw, 48px); }

@@ -60,6 +60,6 @@ test('各场实时：提货率和已收待收按场次分开算，负责人只�
 });
 test('图片单独一个域名：允许跨域取图；网页、接口之外的东西不从那边给；写错了直接报错', async (t) => {
   const s = await boot(t, { imgHost: 'https://img.example.com' }), h = await s.guest('GET', '/'), via = async (u) => { const { request } = await import('node:http'), { port } = new URL(s.base); return new Promise((ok) => request({ port, path: u, headers: { Host: 'img.example.com' } }, (r) => { r.resume(); ok([r.statusCode, r.headers['access-control-allow-origin']]); }).end()); };
-  assert.match(h.headers.get('content-security-policy'), /img-src [^;]*https:\/\/img\.example\.com/); assert.match(h.text, /"img":"https:\/\/img\.example\.com"/); assert.deepEqual(await via('/img/scene/a-m.webp'), [200, '*']); for (const u of ['/', '/shop', '/admin', '/api/catalog', '/api/admin/me', '/healthz']) assert.equal((await via(u))[0], 404, u);
+  assert.match(h.headers.get('content-security-policy'), /img-src [^;]*https:\/\/img\.example\.com/); assert.match(h.text, /"img":"https:\/\/img\.example\.com"/); assert.deepEqual(await via('/img/scene/hoshino-2-m.webp'), [200, '*']); for (const u of ['/', '/shop', '/admin', '/api/catalog', '/api/admin/me', '/healthz']) assert.equal((await via(u))[0], 404, u);
   const { createApp } = await import('../src/app.js'); assert.throws(() => createApp({ dataDir: s.dataDir, adminPassword: 'x', imgHost: 'img.example.com' }), /IMG_HOST/);
 });

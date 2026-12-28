@@ -39,6 +39,11 @@ async function fetchPage(path, name = PAGE) {
   if (res.status === 200 && !res.redirected && res.headers.get('X-Page') && res.headers.get('X-Page') !== 'login') await store(name, path, res.clone());
   return res;
 }
+/** 页面用到的脚本、样式是不是都存着 */
+async function whole(res) {
+  for (const m of new Set((await res.text()).match(/(?<=(?:src|href)=")\/a\/[^"]+/g) || [])) if (!(await find(ASSET, location.origin + m))) return false;
+  return true;
+}
 self.addEventListener('fetch', (e) => {
   const { request: req } = e, url = new URL(req.url);
   if (req.method !== 'GET' || (url.origin !== location.origin && url.origin !== IMG)) return;
@@ -52,6 +57,7 @@ self.addEventListener('fetch', (e) => {
     e.respondWith((async () => {
       const hit = await find(PAGE, url.pathname), next = fetchPage(url.pathname);
       if (!hit) return next;
+      if (!(await whole(hit.clone()))) return next.catch(() => hit); // 网站发过新版：存着的页面缺了配套文件，打开会是空白
       e.waitUntil(next.catch(() => {}));
       return hit;
     })());
