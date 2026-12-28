@@ -5,3 +5,10 @@ node_modules/
 *.log
 dist/
 build/
+
+# 数据和密钥绝不进仓库
+*.db
+*.db-wal
+*.db-shm
+*.bak
+/uploads/
