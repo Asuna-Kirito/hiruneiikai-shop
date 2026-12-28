@@ -1,0 +1,29 @@
+/* 模板、图标、格式化 */
+export const $ = (s, el = document) => el.querySelector(s);
+export const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+
+/* ---------- 安全的 HTML 模板：插值默认转义，raw() 才原样输出 ---------- */
+class Raw { constructor(s) { this.s = s; } toString() { return this.s; } }
+export const raw = (s) => new Raw(s);
+const out = (v) => v instanceof Raw ? v.s : Array.isArray(v) ? v.map(out).join('')
+  : v === null || v === undefined || v === false ? '' : String(v).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+export const html = (s, ...v) => new Raw(s.reduce((a, t, i) => a + out(v[i - 1]) + t));
+export const put = (el, h) => { el.innerHTML = out(h); };
+
+export const yuan = (c) => '¥' + (c / 100).toFixed(2).replace(/\.00$/, '');
+/** 单价用：0 元显示“无料” */
+export const cost = (c) => (c ? yuan(c) : '无料');
+
+const ICONS = {
+  home: 'M4 11 12 4l8 7v9h-5v-6H9v6H4z', grid: 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z', bag: 'M5 8h14l1 12H4zM9 8V6a3 3 0 0 1 6 0v2',
+  slip: 'M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6', x: 'M6 6l12 12M18 6 6 18', left: 'M15 5l-7 7 7 7', right: 'M9 5l7 7-7 7', plus: 'M12 5v14M5 12h14', minus: 'M5 12h14',
+  trash: 'M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13', copy: 'M9 9h11v11H9zM5 15H4V4h11v1', check: 'M5 12.5l4.5 4.5L19 7.5', gift: 'M4 11h16v9H4zM3 7h18v4H3zM12 7v13M12 7C9 7 7 6 7 4.500S10 3 12 7c2-4 5-4 5-2.500S15 7 12 7',
+  heart: 'M12 20C5 15 3 11.500 3 8.500A4.500 4.500 0 0 1 12 6.500a4.500 4.500 0 0 1 9 2C21 11.500 19 15 12 20z', chart: 'M4 20h16M7 17v-6M12 17V5M17 17v-9', gear: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4',
+  search: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM16 16l4 4', qr: 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2v2h-2zM18 18h2v2h-2zM18 14h2M14 18v2', image: 'M4 5h16v14H4zM4 16l5-5 4 4 2-2 5 5M15 9h.01',
+  edit: 'M4 20l1-4L16 5l3 3L8 19zM14 7l3 3', drag: 'M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01', eye: 'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6', off: 'M4 4l16 16M10 5.200A10 10 0 0 1 12 5c6 0 10 7 10 7a18 18 0 0 1-3 3.600M6 7.500A17 17 0 0 0 2 12s4 7 10 7a10 10 0 0 0 4-.8',
+  pin: 'M12 21s-7-6.500-7-12a7 7 0 0 1 14 0c0 5.500-7 12-7 12zM12 6.500a2.500 2.500 0 1 0 0 5 2.500 2.500 0 0 0 0-5', out: 'M14 4h6v6M20 4l-9 9M18 14v6H4V6h6', mail: 'M3 6h18v12H3zM3 7l9 7 9-7', talk: 'M4 5h16v11H11l-4 4v-4H4z', user: 'M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8M4 21c0-5 4-7 8-7s8 2 8 7', users: 'M9 5a3.500 3.500 0 1 0 0 7 3.500 3.500 0 0 0 0-7M2 20c0-4 3-6 7-6s7 2 7 6M16 5.500a3.500 3.500 0 0 1 0 6.500M18 14.500c2.500.800 4 2.500 4 5.500', cal: 'M4 6h16v14H4zM4 10h16M8 3v5M16 3v5', down: 'M6 9l6 6 6-6', more: 'M5 12h.01M12 12h.01M19 12h.01', link: 'M10 14a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-1 1M14 10a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l1-1', key: 'M8 11a4 4 0 1 0 0 8 4 4 0 0 0 0-8M11 12l9-9M16 7l3 3', list: 'M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01',
+  up: 'M12 19V6M6 12l6-6 6 6', bell: 'M6 16V10a6 6 0 0 1 12 0v6l2 2H4zM10 21h4', mute: 'M4 4l16 16M8 7a6 6 0 0 0-2 4v5l-2 2h13M10 4.500A6 6 0 0 1 18 10v4M10 21h4', exit: 'M14 4H5v16h9M10 12h11M17 8l4 4-4 4', save: 'M12 4v11M7 11l5 5 5-5M5 20h14', undo: 'M8 5 4 9l4 4M4 9h10a5 5 0 0 1 0 10h-3',
+};
+export const icon = (n) => raw(`<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[n]}"/></svg>`);
+/** 固定按北京时间显示，和订单号里的日期一致 */
+export const when = (t) => new Date(t + 8 * 36e5).toISOString().slice(0, 16).replace('T', ' ');

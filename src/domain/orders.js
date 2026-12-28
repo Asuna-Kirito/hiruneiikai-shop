@@ -1,0 +1,218 @@
+import { createHash, randomBytes, randomInt } from 'node:crypto';
+import { bad, HttpError } from '../lib/http.js';
+import { dayEnd, email, isId, maskEmail, text } from '../lib/validate.js';
+import { assertOk, parseItems, price } from './pricing.js';
+
+const ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ'; // 32 个字符，去掉 0/O/1/I
+const rand = (n) => Array.from(randomBytes(n), (b) => ALPHABET[b & 31]).join('');
+const pad4 = (n) => String(n).padStart(4, '0');
+const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai', year: '2-digit', month: '2-digit', day: '2-digit' });
+export const ORDER_NO = /^\d{6}-[2-9A-HJ-NP-Z]{6}$/;
+const MAX_PENDING = 8000; // 每场待取件上限：取件码一共一万个，留些余量
+
+export function createOrders(db, events, { pickCode = () => pad4(randomInt(10000)), rules = () => ({ expireHours: 168 }) } = {}) {
+  /* ---------- 编号 ---------- */
+  function newOrderNo() {
+    for (;;) {
+      const no = `${day.format(new Date()).replace(/\D/g, '')}-${rand(6)}`;
+      if (!db.get('SELECT 1 FROM orders WHERE order_no=?', no)) return no;
+    }
+  }
+  /** 必须在事务内调用。随机撞码就重试；待取件很多时改为直接从空闲码里抽 */
+  function newPickupCode(eventId) {
+    for (let i = 0; i < 20; i++) {
+      const c = pickCode();
+      if (!db.get("SELECT 1 FROM orders WHERE event_id=? AND pickup_code=? AND status='pending'", eventId, c)) return c;
+    }
+    const used = new Set(db.all("SELECT pickup_code AS c FROM orders WHERE event_id=? AND status='pending'", eventId).map((r) => r.c));
+    const free = [];
+    for (let i = 0; i < 10000; i++) if (!used.has(pad4(i))) free.push(pad4(i));
+    if (!free.length) throw new HttpError(503, 'CODE_EXHAUSTED', '待取件订单已满，请联系摊主');
+    return free[randomInt(free.length)];
+  }
+
+  /* ---------- 读取 ---------- */
+  const itemsOf = (id) => db.all('SELECT sku_id AS skuId, product_id AS productId, name, spec, image, price, qty, held FROM order_items WHERE order_id=? ORDER BY id', id);
+  /** 有结束日期的展会，订单留到那天结束；没写日期的按保留时长算。0 = 一直留着 */
+  const holdUntil = (o, e) => (e?.ends_on ? dayEnd(e.ends_on) : rules().expireHours ? Math.max(o.created_at, o.pending_since) + rules().expireHours * 36e5 : 0);
+  const eventOf = (id) => db.get('SELECT * FROM events WHERE id=?', id);
+  /** 给顾客看的邮箱打码：拿着订单号的人不一定是本人 */
+  const view = (o, { full = false } = {}) => {
+    const e = eventOf(o.event_id);
+    return {
+      id: o.id, orderNo: o.order_no, pickupCode: o.pickup_code, watchKey: o.watch_key, customerLabel: o.customer_label, email: full ? o.email : maskEmail(o.email),
+      event: e ? { id: e.id, name: e.name, city: e.city, place: e.place, booth: e.booth, hours: e.hours, startsOn: e.starts_on, endsOn: e.ends_on } : null, holdUntil: holdUntil(o, e),
+      items: itemsOf(o.id).map(({ held, ...i }) => i), totalAmount: o.total_amount, status: o.status, version: o.version,
+      cancelBy: o.cancel_by, createdAt: o.created_at, updatedAt: o.updated_at, pickedUpAt: o.picked_up_at, cancelledAt: o.cancelled_at,
+    };
+  };
+  const byId = (id) => {
+    const o = isId(id) && db.get('SELECT * FROM orders WHERE id=?', id);
+    if (!o) throw new HttpError(404, 'ORDER_NOT_FOUND', '订单不存在');
+    return o;
+  };
+  const tidyNo = (v) => {
+    if (typeof v !== 'string') throw bad('订单号格式不正确');
+    const s = v.toUpperCase().replace(/[\s—–－_-]/g, '');
+    return s.length === 12 ? s.slice(0, 6) + '-' + s.slice(6) : s;
+  };
+  function byNo(orderNo) {
+    const o = db.get('SELECT * FROM orders WHERE order_no=?', tidyNo(orderNo));
+    if (!o) throw new HttpError(404, 'ORDER_NOT_FOUND', '没有找到这个订单号');
+    return o;
+  }
+  /** 改单、取消要订单号和取件码都对；哪个错了不区分提示，避免被试探 */
+  function mine(orderNo, pickupCode) {
+    if (typeof pickupCode !== 'string') throw bad('取件码格式不正确');
+    const o = db.get('SELECT * FROM orders WHERE order_no=? AND pickup_code=?', tidyNo(orderNo), pickupCode.trim());
+    if (!o) throw new HttpError(404, 'ORDER_NOT_FOUND', '没有找到订单，请核对订单号和取件码');
+    return o;
+  }
+  /** 一个邮箱对应的全部订单，新的在前；取消的不列 */
+  const rowsByEmail = (e) => db.all("SELECT * FROM orders WHERE email=? AND status<>'cancelled' ORDER BY id DESC LIMIT 50", email(e));
+  const byEmail = (e) => rowsByEmail(e).map((o) => view(o));
+  /** 邮件服务还没接上时用：只给看有哪些，不给码 */
+  const hintsByEmail = (e) => rowsByEmail(e).map((o) => ({ event: eventOf(o.event_id)?.name || '', createdAt: o.created_at, status: o.status, tail: o.order_no.slice(0, 7) + '****' + o.order_no.slice(-2) }));
+  function byEmailAndCode(e, code) {
+    const o = typeof code === 'string' && db.get("SELECT * FROM orders WHERE email=? AND pickup_code=? AND status<>'cancelled' ORDER BY id DESC LIMIT 1", email(e), code.trim());
+    if (!o) throw new HttpError(404, 'ORDER_NOT_FOUND', '取件码不对');
+    return view(o);
+  }
+
+  /* ---------- 写入 ---------- */
+  function moveStock(eventId, deltas) {
+    for (const [skuId, d] of deltas) if (d) db.run('UPDATE event_skus SET stock = stock - ? WHERE event_id=? AND sku_id=? AND stock IS NOT NULL', d, eventId, skuId);
+  }
+  function writeItems(orderId, eventId, q) {
+    for (const l of q.lines) {
+      db.run('INSERT INTO order_items(order_id,sku_id,product_id,name,spec,image,price,qty,held) VALUES(?,?,?,?,?,?,?,?,?)', orderId, l.skuId, l.productId, l.name, l.spec, l.image, l.price, l.qty, l.held);
+    }
+    moveStock(eventId, q.deltas);
+  }
+  const mustPending = (o) => {
+    if (o.status === 'picked_up') throw new HttpError(409, 'ORDER_CLOSED', '订单已取件，不能再改动');
+    if (o.status === 'cancelled') throw new HttpError(409, 'ORDER_CLOSED', '订单已取消，不能再改动');
+  };
+  const mustVersion = (o, v) => {
+    if (v !== o.version) throw new HttpError(409, 'ORDER_CHANGED', '订单内容刚刚变动过，请查看最新内容后再操作');
+  };
+
+  /* ---------- 访客操作 ---------- */
+  function quote(body, maxQty) {
+    const items = parseItems(body.items), o = body.orderNo ? mine(body.orderNo, body.pickupCode) : null;
+    if (!o && !isId(body.eventId)) throw bad('还没选展会');
+    const q = price(db, { items, eventId: o ? o.event_id : body.eventId, old: o ? itemsOf(o.id) : [], maxQty });
+    return { items: q.info, changes: q.changes, total: q.total };
+  }
+  const hashOf = (body, items) => createHash('sha256').update(JSON.stringify([body.eventId, items.map((i) => [i.skuId, i.qty]).sort((a, b) => a[0] - b[0])])).digest('hex');
+  /** 这个键已经下过单就返回原订单。要放在暂停接单、限流等检查之前：重试一笔已成功的订单，任何时候都该拿到结果 */
+  function replay(body) {
+    const key = body.idempotencyKey;
+    if (typeof key !== 'string' || !/^[\w-]{16,64}$/.test(key)) throw bad('缺少有效的 idempotencyKey');
+    const dup = db.get('SELECT * FROM orders WHERE idempotency_key=?', key);
+    if (!dup) return null;
+    if (dup.request_hash !== hashOf(body, parseItems(body.items))) throw new HttpError(422, 'IDEMPOTENCY_MISMATCH', '这次提交与之前的订单不一致，请刷新购物车后重试');
+    return { order: view(dup), replayed: true };
+  }
+  function create(body, { visitorId = '', ipTag = '', maxPending = 0, maxPerIp = 0, maxQty = 99 } = {}) {
+    const items = parseItems(body.items), label = text(body.customerLabel, '称呼', 20), mail = email(body.email);
+    if (!isId(body.eventId)) throw bad('还没选展会');
+    return db.tx(() => {
+      const dup = replay(body);
+      if (dup) return dup;
+      const e = events.mustOpen(body.eventId);
+      const pending = (col, v) => db.get(`SELECT COUNT(*) n FROM orders WHERE status='pending' AND ${col}=?`, v).n;
+      if (maxPending && visitorId && pending('visitor_id', visitorId) >= maxPending) throw new HttpError(429, 'TOO_MANY_PENDING', `最多同时有 ${maxPending} 笔待取订单，先取货或取消`);
+      if (maxPerIp && ipTag && pending('ip_tag', ipTag) >= maxPerIp) throw new HttpError(429, 'TOO_MANY_PENDING', '这个网络的待取订单太多了，请找摊主');
+      if (pending('event_id', e.id) >= MAX_PENDING) throw new HttpError(503, 'CODE_EXHAUSTED', '待取订单已满，请找摊主');
+      const q = price(db, { items, eventId: e.id, maxQty });
+      assertOk(q);
+      const now = Date.now();
+      const id = Number(db.run(
+        `INSERT INTO orders(order_no,event_id,pickup_code,watch_key,visitor_id,ip_tag,customer_label,email,total_amount,idempotency_key,request_hash,created_at,updated_at)
+         VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+        newOrderNo(), e.id, newPickupCode(e.id), rand(16), visitorId, ipTag, label, mail, q.total, body.idempotencyKey, hashOf(body, items), now, now).lastInsertRowid);
+      writeItems(id, e.id, q);
+      return { order: view(byId(id)), replayed: false };
+    });
+  }
+
+  /** 改单：场次不能换；邮箱不传就不动 */
+  function update(orderNo, body, maxQty) {
+    const items = parseItems(body.items), label = text(body.customerLabel, '称呼', 20), mail = body.email ? email(body.email) : null;
+    return db.tx(() => {
+      const o = mine(orderNo, body.pickupCode);
+      mustPending(o);
+      mustVersion(o, body.version);
+      const q = price(db, { items, eventId: o.event_id, old: itemsOf(o.id), maxQty });
+      assertOk(q);
+      db.run('DELETE FROM order_items WHERE order_id=?', o.id);
+      writeItems(o.id, o.event_id, q);
+      db.run('UPDATE orders SET customer_label=?, email=?, total_amount=?, version=version+1, updated_at=? WHERE id=?', label, mail ?? o.email, q.total, Date.now(), o.id);
+      return view(byId(o.id));
+    });
+  }
+
+  function cancelRow(o, by) {
+    mustPending(o);
+    const back = new Map();
+    for (const l of itemsOf(o.id)) if (l.held) back.set(l.skuId, (back.get(l.skuId) || 0) - l.qty);
+    moveStock(o.event_id, back);
+    const now = Date.now();
+    db.run("UPDATE orders SET status='cancelled', cancelled_at=?, cancel_by=?, updated_at=?, version=version+1 WHERE id=?", now, by, now, o.id);
+    return view(byId(o.id));
+  }
+  const cancelByCustomer = (orderNo, code) => db.tx(() => cancelRow(mine(orderNo, code), 'customer'));
+
+  /* ---------- 管理端操作。scope 为 null 表示不限展会，否则只能动列出的几场 ---------- */
+  const inScope = (id, scope) => {
+    const o = byId(id);
+    if (scope && !scope.includes(o.event_id)) throw new HttpError(404, 'ORDER_NOT_FOUND', '订单不存在');
+    return o;
+  };
+  const cancelByAdmin = (id) => db.tx(() => cancelRow(byId(id), 'admin'));
+  const pickup = (id, version, scope = null) => db.tx(() => {
+    const o = inScope(id, scope);
+    mustPending(o);
+    mustVersion(o, version); // 顾客刚改过单时，不让店员按旧内容核销
+    const now = Date.now();
+    db.run("UPDATE orders SET status='picked_up', picked_up_at=?, updated_at=?, version=version+1 WHERE id=?", now, now, id);
+    return view(byId(id));
+  });
+  /** 误点“已取件”时撤回；原码若已被新订单占用则换一个新码 */
+  const undoPickup = (id, scope = null) => db.tx(() => {
+    const o = inScope(id, scope);
+    if (o.status !== 'picked_up') throw new HttpError(409, 'NOT_PICKED_UP', '只有已取件的订单可以撤回');
+    const taken = db.get("SELECT 1 FROM orders WHERE event_id=? AND pickup_code=? AND status='pending'", o.event_id, o.pickup_code);
+    db.run("UPDATE orders SET status='pending', picked_up_at=NULL, pending_since=?, pickup_code=?, updated_at=?, version=version+1 WHERE id=?",
+      Date.now(), taken ? newPickupCode(o.event_id) : o.pickup_code, Date.now(), id);
+    return { order: view(byId(id)), codeChanged: !!taken };
+  });
+  const bulkCancel = (ids) => {
+    if (!Array.isArray(ids) || !ids.length || ids.length > 200 || !ids.every(isId)) throw bad('一次最多取消 200 笔');
+    return db.tx(() => [...new Set(ids)].map((id) => db.get("SELECT * FROM orders WHERE id=? AND status='pending'", id)).filter(Boolean).map((o) => cancelRow(o, 'admin')));
+  };
+
+  /* ---------- 维护 ---------- */
+  /** 过期没取的自动取消、退回库存；每次最多 100 笔，不长时间占锁。
+      有日期的展会多等一天再清，给摊主留出补点“已取件”的时间 */
+  const expire = (now = Date.now()) => db.tx(() => {
+    const ended = new Date(now + 288e5 - 864e5).toISOString().slice(0, 10), hours = rules().expireHours, before = hours ? now - hours * 36e5 : 0;
+    return db.all(`SELECT o.* FROM orders o LEFT JOIN events e ON e.id=o.event_id WHERE o.status='pending' AND o.pending_since<?
+      AND CASE WHEN COALESCE(e.ends_on,'')<>'' THEN e.ends_on<? ELSE o.created_at<? AND o.pending_since<? END ORDER BY o.id LIMIT 100`, now - 864e5, ended, before, before).map((o) => cancelRow(o, 'expired'));
+  });
+  /** 清理超过保存期的已结束订单，返回这一批删掉的数量 */
+  const purge = (before) => db.tx(() => {
+    const ids = db.all("SELECT id FROM orders WHERE created_at<? AND status<>'pending' ORDER BY created_at LIMIT 300", before);
+    for (const { id } of ids) { db.run('DELETE FROM order_items WHERE order_id=?', id); db.run('DELETE FROM orders WHERE id=?', id); }
+    return ids.length;
+  });
+  /** 用幂等键找回：顾客提交后刷新或断网，没看到结果时用 */
+  function recover(key) {
+    const o = typeof key === 'string' && db.get('SELECT * FROM orders WHERE idempotency_key=?', key);
+    return o ? view(o) : null;
+  }
+  const lookup = (no) => view(byNo(no));
+  const emailOf = (id) => byId(id).email;
+  return { recover, replay, quote, create, update, lookup, byEmail, hintsByEmail, byEmailAndCode, emailOf, cancelByCustomer, cancelByAdmin, pickup, undoPickup, bulkCancel, expire, purge, view };
+}

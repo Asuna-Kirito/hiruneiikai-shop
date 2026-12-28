@@ -1,0 +1,57 @@
+:root {
+  --ink: #27336f; --mute: #5d6899; --line: #d5e4f8; --paper: #f5faff; --night: #27336f;
+  --pink: #ff9cc3; --rose: #d0326f; --blue: #7cc7ff; --sky: #a5d8ff; --gold: #ffcf5c;
+  --grad: linear-gradient(105deg, #ffb3d2, #d9d0fb 52%, #9fd6ff);
+  --pad: clamp(16px, 4vw, 56px);
+  --art: Slant, SlantFull, 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  --num: Chakra, Slant, SlantFull, 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  --cut: polygon(12px 0, 100% 0, calc(100% - 12px) 100%, 0 100%);
+  --out: cubic-bezier(.16, 1, .3, 1); --pop: cubic-bezier(.34, 1.56, .64, 1);
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html { -webkit-text-size-adjust: 100%; scrollbar-color: #b9c2e8 transparent; }
+body {
+  margin: 0; min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; 
+  background: #eaf5ff; color: var(--ink); font: 16px/1.6 'PingFang SC', 'HarmonyOS Sans SC', MiSans, 'Microsoft YaHei', 'Noto Sans SC', sans-serif;
+  -webkit-tap-highlight-color: transparent; touch-action: manipulation;
+  -webkit-user-select: none; user-select: none; /* 连点按钮时不会把旁边的字选中；要复制的内容单独放开 */
+}
+input, textarea, select, .pre, .sel { -webkit-user-select: text; user-select: text; }
+::selection { background: #ffc4de; color: var(--ink); }
+h1, h2, h3, p, ul, ol { margin: 0; }
+ul, ol { padding: 0; list-style: none; }
+h1, h2, h3 { line-height: 1.25; text-wrap: balance; }
+img { display: block; max-width: 100%; }
+a { color: inherit; text-decoration: none; }
+button, input, textarea, select { font: inherit; color: inherit; }
+button { padding: 0; border: 0; background: none; cursor: pointer; touch-action: manipulation; }
+:focus-visible { outline: 2px solid var(--rose); outline-offset: 2px; }
+.num { font-family: var(--num); font-weight: 700; font-variant-numeric: tabular-nums; }
+.mute { color: var(--mute); }
+.pre { white-space: pre-line; overflow-wrap: anywhere; }
+.i { width: 24px; height: 24px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+
+.btn {
+  position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 50px; padding: 0 28px; clip-path: var(--cut);
+  background: var(--grad); color: var(--ink); font: 400 19px/1 var(--art); letter-spacing: .04em; white-space: nowrap; overflow: hidden; transition: transform .25s var(--pop);
+}
+.btn::before { content: ''; position: absolute; inset: 0 auto 0 -60%; width: 40%; background: linear-gradient(100deg, transparent, rgb(255 255 255 / .75), transparent); transform: skewX(-14deg); pointer-events: none; }
+@media (hover: hover) { .btn:hover:not(:disabled) { transform: translateY(-2px) scale(1.02); } .btn:hover::before { transition: left .6s var(--out); left: 130%; } }
+.btn.dark { background: var(--ink); color: #fff; }
+.btn.soft { background: #e6ebfb; }
+.btn.warn { background: #ffe3ee; color: #a5124f; }
+.btn.wide { width: 100%; }
+.btn.sm { min-height: 44px; padding: 0 20px; font-size: 16px; }
+.btn.gold { background: var(--gold); }
+.btn:active { transform: scale(.97); }
+.btn:focus-visible { outline: 0; box-shadow: inset 0 0 0 3px var(--rose); }
+.btn:disabled { background: #e3e7f5; color: #6d759f; cursor: default; transform: none; }
+.btn.busy { color: transparent !important; }
+.btn.busy::after { content: ''; position: absolute; width: 20px; height: 20px; border: 2.5px solid var(--ink); border-right-color: transparent; border-radius: 50%; animation: spin .7s linear infinite; }
+@keyframes spin { to { transform: rotate(1turn); } }
+.ico { display: inline-grid; place-items: center; min-width: 44px; height: 44px; }
+
+/* 字标：用社团标志里的原字形，颜色跟随文字 */
+.word { display: block; aspect-ratio: 542/56; background: currentColor; -webkit-mask: url(/img/word.svg) center/contain no-repeat; mask: url(/img/word.svg) center/contain no-repeat; }
+.word.txt { aspect-ratio: auto; background: none; -webkit-mask: none; mask: none; font: 400 1em/1 var(--art); }

@@ -1,0 +1,80 @@
+import { createHash } from 'node:crypto';
+import { brotliCompressSync, gzipSync, constants as Z } from 'node:zlib';
+import { createReadStream } from 'node:fs';
+import { readFile, stat } from 'node:fs/promises';
+import path from 'node:path';
+
+/* ---------- 响应（ETag + br/gzip） ---------- */
+const packed = new Map(); // etag|enc -> Buffer
+function pack(buf, enc, etag) {
+  const key = etag + enc;
+  let hit = packed.get(key);
+  if (!hit) {
+    hit = enc === 'br' ? brotliCompressSync(buf, { params: { [Z.BROTLI_PARAM_QUALITY]: 6 } }) : gzipSync(buf);
+    if (packed.size > 300) packed.clear();
+    packed.set(key, hit);
+  }
+  return hit;
+}
+export function send(req, res, status, type, body, headers = {}) {
+  let buf = Buffer.isBuffer(body) ? body : Buffer.from(body);
+  const h = { 'Content-Type': type, 'Cache-Control': 'no-store', ...headers };
+  const cacheable = h['Cache-Control'] !== 'no-store';
+  const etag = cacheable ? `W/"${createHash('sha1').update(buf).digest('base64url')}"` : '';
+  if (cacheable) {
+    h.ETag = etag;
+    if (req.headers['if-none-match'] === etag) return void res.writeHead(304, h).end();
+  }
+  if (cacheable && buf.length > 1024 && /text|json|javascript|svg/.test(type)) {
+    h.Vary = 'Accept-Encoding';
+    const accept = req.headers['accept-encoding'] || '';
+    const enc = /\bbr\b/.test(accept) ? 'br' : /\bgzip\b/.test(accept) ? 'gzip' : '';
+    if (enc) { buf = pack(buf, enc, etag); h['Content-Encoding'] = enc; }
+  }
+  h['Content-Length'] = buf.length;
+  res.writeHead(status, h);
+  res.end(req.method === 'HEAD' ? undefined : buf);
+}
+export const sendJson = (req, res, status, obj, headers) =>
+  send(req, res, status, 'application/json; charset=utf-8', JSON.stringify(obj), headers);
+
+/* ---------- 静态文件 ---------- */
+const TYPES = {
+  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
+  '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif',
+  '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8',
+};
+/** 命中返回 true。只服务白名单扩展名，且解析后的路径必须仍在 root 内。
+    小文件进内存缓存（按修改时间失效），大图片流式发送，不整张读进内存 */
+const files = new Map();
+export async function serveFile(req, res, root, rel, cacheControl) {
+  const base = path.resolve(root);
+  const file = path.resolve(base, '.' + path.sep + rel);
+  const type = TYPES[path.extname(file).toLowerCase()];
+  if (!type || !file.startsWith(base + path.sep)) return false;
+  let st;
+  try { st = await stat(file); } catch (e) {
+    if (e.code === 'ENOENT' || e.code === 'ENOTDIR') return false;
+    throw e;
+  }
+  if (!st.isFile()) return false;
+  if (st.size > 256 * 1024) {
+    const etag = `"${st.size.toString(36)}-${Math.round(st.mtimeMs).toString(36)}"`;
+    const h = { 'Content-Type': type, 'Cache-Control': cacheControl, ETag: etag };
+    if (req.headers['if-none-match'] === etag) { res.writeHead(304, h).end(); return true; }
+    res.writeHead(200, { ...h, 'Content-Length': st.size });
+    if (req.method === 'HEAD') { res.end(); return true; }
+    const s = createReadStream(file);
+    s.on('error', () => res.destroy());
+    res.on('close', () => s.destroy()); // 顾客中途关页面时立刻释放文件句柄
+    s.pipe(res);
+    return true;
+  }
+  let hit = files.get(file);
+  if (!hit || hit.at !== st.mtimeMs || hit.buf.length !== st.size) {
+    if (files.size > 400) files.clear();
+    files.set(file, (hit = { at: st.mtimeMs, buf: await readFile(file) }));
+  }
+  send(req, res, 200, type, hit.buf, { 'Cache-Control': cacheControl });
+  return true;
+}

@@ -1,0 +1,127 @@
+import { bad, HttpError } from '../lib/http.js';
+import { isId, isImage, link, text, today } from '../lib/validate.js';
+
+export function createCatalog(db, events) {
+  let hot = new Set(), hotAt = 0; // 十分钟算一次，不必每单都算
+  const skusOf = (pid) => db.all('SELECT id, spec_name AS specName, price FROM skus WHERE product_id=? AND deleted=0 ORDER BY position, id', pid);
+  /** { 展会ID: { 规格ID: 库存 } }，库存 null 为不限 */
+  function placesOf(rows) {
+    const at = {};
+    for (const r of rows) (at[r.event_id] ??= {})[r.sku_id] = r.stock;
+    return at;
+  }
+  const OPEN = "e.status='on' AND (e.ends_on='' OR e.ends_on>=?)";
+  const view = (p, skus, at) => ({
+    id: p.id, name: p.name, description: p.description, category: p.category, images: JSON.parse(p.images), links: JSON.parse(p.links),
+    status: p.status, sort: p.sort, limit: p.buy_limit, createdAt: p.created_at, skus, at,
+  });
+
+  /** 一次取回再在内存里归组，不逐个商品查 */
+  function list({ admin = false } = {}) {
+    const products = db.all(`SELECT * FROM products WHERE ${admin ? "status<>'deleted'" : "status='on'"} ORDER BY sort DESC, id DESC`);
+    const skus = Map.groupBy(db.all('SELECT id, product_id, spec_name AS specName, price FROM skus WHERE deleted=0 ORDER BY position, id'), (s) => s.product_id);
+    const places = Map.groupBy(db.all(`SELECT x.event_id, x.sku_id, x.stock, s.product_id FROM event_skus x JOIN skus s ON s.id=x.sku_id AND s.deleted=0 JOIN events e ON e.id=x.event_id WHERE ${admin ? "e.status<>'deleted' AND ?<>''" : OPEN}`, today()), (r) => r.product_id);
+    const out = products.map((p) => view(p, (skus.get(p.id) || []).map(({ product_id, ...s }) => s), placesOf(places.get(p.id) || [])));
+    if (!admin) {
+      // 近 30 天卖得最好的前三名标 HOT
+      if (Date.now() - hotAt > 6e5) {
+        hotAt = Date.now();
+        hot = new Set(db.all(`SELECT i.product_id AS id, SUM(i.qty) n FROM orders o JOIN order_items i ON i.order_id=o.id
+          WHERE o.created_at>=? AND o.status<>'cancelled' GROUP BY i.product_id HAVING n>=5 ORDER BY n DESC LIMIT 3`, Date.now() - 30 * 864e5).map((r) => r.id));
+      }
+      for (const p of out) { if (hot.has(p.id)) p.hot = true; delete p.status; delete p.sort; }
+    }
+    return out;
+  }
+  function get(id, isPublic = false) {
+    const p = isId(id) && db.get("SELECT * FROM products WHERE id=? AND status<>'deleted'", id);
+    if (!p || (isPublic && !p.listed)) throw new HttpError(404, 'PRODUCT_NOT_FOUND', '商品不存在或已被删除'); // 从没上架过的草稿对访客当作不存在
+    const rows = db.all(`SELECT x.event_id, x.sku_id, x.stock FROM event_skus x JOIN skus s ON s.id=x.sku_id AND s.deleted=0 JOIN events e ON e.id=x.event_id WHERE s.product_id=? AND ${isPublic ? OPEN : "e.status<>'deleted' AND ?<>''"}`, id, today());
+    return view(p, skusOf(id), placesOf(rows));
+  }
+
+  function parse(b) {
+    if (!Array.isArray(b.images) || b.images.length > 9 || !b.images.every(isImage)) throw bad('图片最多 9 张，且需通过后台上传');
+    if (!['on', 'off'].includes(b.status)) throw bad('上下架状态不正确');
+    const sort = b.sort ?? 0;
+    if (!Number.isSafeInteger(sort) || Math.abs(sort) > 1e6) throw bad('排序值应为整数');
+    const limit = b.limit ?? 0;
+    if (!Number.isSafeInteger(limit) || limit < 0 || limit > 99) throw bad('限购数量应为 0 到 99');
+    if (!Array.isArray(b.skus) || !b.skus.length || b.skus.length > 30) throw bad('规格需要 1 到 30 个');
+    const names = new Set();
+    const skus = b.skus.map((s) => {
+      if (!s || typeof s !== 'object') throw bad('规格格式不正确');
+      const specName = text(s.specName, '规格名', 60, { required: true });
+      if (names.has(specName)) throw bad(`规格名重复：${specName}`);
+      names.add(specName);
+      if (!Number.isSafeInteger(s.price) || s.price < 0 || s.price > 1e8) throw bad(`“${specName}”的价格不正确`);
+      if (s.id !== undefined && !isId(s.id)) throw bad('规格 ID 不正确');
+      const stock = s.stock ?? {};
+      if (typeof stock !== 'object' || Array.isArray(stock)) throw bad(`“${specName}”的库存不正确`);
+      for (const n of Object.values(stock)) if (n !== null && !(Number.isSafeInteger(n) && n >= 0 && n <= 1e6)) throw bad(`“${specName}”的库存不正确`);
+      return { id: s.id, specName, price: s.price, stock };
+    });
+    const evs = b.events ?? null; // null = 不改动在哪几场卖
+    if (evs !== null && (!Array.isArray(evs) || evs.length > 500 || !evs.every(isId))) throw bad('展会不正确');
+    const l = b.links ?? {};
+    const links = { taobao: link(l.taobao, '淘宝链接', 'taobao'), pdd: link(l.pdd, '拼多多链接', 'pdd'), booth: link(l.booth, 'BOOTH 链接', 'booth'), other: link(l.other, '其他链接'), otherName: text(l.otherName, '其他链接的名字', 12) };
+    if (links.other && !links.otherName) links.otherName = '其他';
+    if (!links.other) links.otherName = '';
+    return {
+      name: text(b.name, '商品名称', 80, { required: true }), description: text(b.description, '商品描述', 3000), category: text(b.category, '分类', 12),
+      images: JSON.stringify(b.images), links: JSON.stringify(Object.fromEntries(Object.entries(links).filter(([, v]) => v))), status: b.status, sort, limit, skus, events: evs && [...new Set(evs)],
+    };
+  }
+
+  function save(id, body) {
+    const p = parse(body);
+    const now = Date.now();
+    return db.tx(() => {
+      const v = [p.name, p.description, p.category, p.images, p.links, p.status, p.sort, p.limit, now];
+      if (id) {
+        get(id);
+        db.run('UPDATE products SET name=?,description=?,category=?,images=?,links=?,status=?,sort=?,buy_limit=?,updated_at=? WHERE id=?', ...v, id);
+      } else id = Number(db.run('INSERT INTO products(name,description,category,images,links,status,sort,buy_limit,updated_at,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)', ...v, now).lastInsertRowid);
+      if (p.status === 'on') db.run('UPDATE products SET listed=1 WHERE id=?', id);
+      const existing = new Set(skusOf(id).map((s) => s.id)), keep = new Set();
+      const before = db.all('SELECT DISTINCT x.event_id AS id FROM event_skus x JOIN skus s ON s.id=x.sku_id WHERE s.product_id=? AND s.deleted=0', id).map((r) => r.id);
+      const at = p.events ?? before;
+      for (const e of at) if (!before.includes(e)) events.get(e); // 不能挂到不存在的展会上
+      p.skus.forEach((s, i) => {
+        if (s.id) {
+          if (!existing.has(s.id) || keep.has(s.id)) throw bad('规格已被修改，请刷新后重试');
+          db.run('UPDATE skus SET spec_name=?,price=?,position=? WHERE id=?', s.specName, s.price, i, s.id);
+        } else s.id = Number(db.run('INSERT INTO skus(product_id,spec_name,price,position) VALUES(?,?,?,?)', id, s.specName, s.price, i).lastInsertRowid);
+        keep.add(s.id);
+        for (const e of at) events.putStock(e, s.id, Object.hasOwn(s.stock, e) ? s.stock[e] : undefined);
+        for (const e of before) if (!at.includes(e)) db.run('DELETE FROM event_skus WHERE event_id=? AND sku_id=?', e, s.id);
+      });
+      for (const sid of existing) if (!keep.has(sid)) { db.run('UPDATE skus SET deleted=1 WHERE id=?', sid); db.run('DELETE FROM event_skus WHERE sku_id=?', sid); }
+      return get(id);
+    });
+  }
+
+  function setStatus(id, status) {
+    if (!['on', 'off', 'deleted'].includes(status)) throw bad('状态不正确');
+    get(id);
+    db.run("UPDATE products SET status=?, listed=MAX(listed, ?='on'), updated_at=? WHERE id=?", status, status, Date.now(), id);
+  }
+  /** 拖动排序：ids 从前到后 */
+  function reorder(ids) {
+    if (!Array.isArray(ids) || ids.length > 5000 || !ids.every(isId)) throw bad('排序数据不正确');
+    db.tx(() => ids.forEach((id, i) => db.run('UPDATE products SET sort=? WHERE id=?', ids.length - i, id)));
+  }
+  /** 一张图建一个商品草稿：下架状态、价格待填 */
+  function drafts(list) {
+    if (!Array.isArray(list) || !list.length || list.length > 100) throw bad('一次最多 100 张');
+    return db.tx(() => list.map((x) => save(null, {
+      name: [...String(x?.name || '').trim()].slice(0, 80).join('') || '未命名', description: '', images: [x?.image], status: 'off', sort: 0, events: [], skus: [{ specName: '默认', price: 0 }],
+    })));
+  }
+  /** 前台正在卖的库存，键是“展会:规格”。下单后只推送变化的几个数字 */
+  const stocks = () => new Map(db.all(`SELECT x.event_id AS e, x.sku_id AS s, x.stock AS n FROM event_skus x JOIN events e ON e.id=x.event_id JOIN skus k ON k.id=x.sku_id JOIN products p ON p.id=k.product_id
+    WHERE x.stock IS NOT NULL AND k.deleted=0 AND p.status='on' AND ${OPEN}`, today()).map((r) => [`${r.e}:${r.s}`, r.n]));
+  const lowStock = (n) => db.all(`SELECT p.id, p.name, k.spec_name AS spec, x.stock, e.name AS event FROM event_skus x JOIN events e ON e.id=x.event_id JOIN skus k ON k.id=x.sku_id JOIN products p ON p.id=k.product_id
+    WHERE x.stock IS NOT NULL AND x.stock<=? AND k.deleted=0 AND p.status='on' AND ${OPEN} ORDER BY x.stock, p.id LIMIT 20`, n, today());
+  return { list, get, save, setStatus, reorder, drafts, stocks, lowStock };
+}

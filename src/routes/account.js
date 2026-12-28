@@ -1,0 +1,75 @@
+/* 登录、找回密码、我的账号、账号管理 */
+import { bad, HttpError, readJson } from '../lib/http.js';
+import { sendJson } from '../lib/send.js';
+import { INVITE_TTL, RESET_TTL } from '../domain/users.js';
+import { emailMail, resetMail } from '../mail/templates.js';
+import { email as checkEmail } from '../lib/validate.js';
+
+const MIN = 60000, HOUR = 60 * MIN;
+/** 不用登录就能访问的后台接口，只有这几个 */
+export const OPEN_ADMIN = new Set(['/api/admin/login', '/api/admin/forgot', '/api/admin/reset', '/api/admin/reset/check']);
+
+export function accountRoutes({ r, users, limiter, mailer, settings, secure, audit }) {
+  const me = ({ session, ...u }) => u;
+  r.add('POST', '/api/admin/login', async ({ req, res, ip }) => {
+    const b = await readJson(req);
+    const { user, token, device } = await users.login(req, ip, b.user, b.password);
+    res.setHeader('Set-Cookie', [users.cookie(token, secure(req)), users.deviceCookie(device, secure(req))]);
+    audit({ user }, '登录');
+    sendJson(req, res, 200, { user: me(user) });
+  });
+  r.add('POST', '/api/admin/logout', ({ req, res }) => { users.logout(req); res.setHeader('Set-Cookie', users.cookie('', secure(req))); return { ok: true }; }, 'staff');
+  r.add('POST', '/api/admin/forgot', async ({ req, ip }) => {
+    const mail = checkEmail((await readJson(req)).email);
+    if (!mailer.ready()) return { mail: false }; // 没开通邮件：让超级管理员在「账号」里生成链接
+    limiter.take('forgot:' + ip, 10, HOUR); limiter.take('forgot:' + mail, 3, HOUR);
+    const u = users.byEmail(mail);
+    if (u) { const m = resetMail(u, `${settings.getMail().siteUrl}/admin/reset#${users.passwordLink(u.id, RESET_TTL)}`); mailer.queue(mail, m.subject, m.text, RESET_TTL); audit({ user: u }, '申请重设密码'); }
+    return { mail: true }; // 有没有这个账号都这么回
+  });
+  r.add('POST', '/api/admin/reset/check', async ({ req, ip }) => { limiter.take('reset:' + ip, 60, 10 * MIN); return { username: users.readLink((await readJson(req)).token).username }; });
+  r.add('POST', '/api/admin/reset', async ({ req, ip }) => {
+    limiter.take('reset:' + ip, 60, 10 * MIN);
+    const b = await readJson(req), u = await users.useLink(b.token, b.password);
+    audit({ user: u }, '重设密码');
+    return { username: u.username };
+  });
+
+  /* ---------- 我的账号 ---------- */
+  r.add('GET', '/api/admin/me', ({ req }) => ({ user: me(req.user), sessions: users.sessions(req.user) }), 'staff');
+  r.add('PUT', '/api/admin/me', async ({ req }) => { users.setName(req.user.id, (await readJson(req)).name); return { ok: true }; }, 'staff');
+  r.add('PUT', '/api/admin/me/password', async ({ req }) => { const b = await readJson(req); await users.changePassword(req.user, b.old, b.password); audit(req, '改密码'); return { ok: true }; }, 'staff');
+  r.add('PUT', '/api/admin/me/email', async ({ req }) => {
+    const mail = checkEmail((await readJson(req)).email, { required: false });
+    if (mail === req.user.email) return { done: true };
+    if (!mail || !mailer.ready()) { users.setEmail(req.user.id, mail); audit(req, '改邮箱'); return { done: true }; }
+    limiter.take('bind:' + req.user.id, 5, HOUR);
+    const m = emailMail(users.issueCode('email', String(req.user.id), mail));
+    mailer.queue(mail, m.subject, m.text, RESET_TTL);
+    return { done: false };
+  }, 'staff');
+  r.add('POST', '/api/admin/me/email/code', async ({ req }) => { users.setEmail(req.user.id, users.useCode('email', String(req.user.id), (await readJson(req)).code)); audit(req, '改邮箱'); return { ok: true }; }, 'staff');
+  r.add('POST', '/api/admin/me/kick', ({ req }) => ({ kicked: users.kickOthers(req.user) }), 'staff');
+
+  /* ---------- 账号管理：只有超级管理员 ---------- */
+  const invite = (id, ttl) => ({ path: '/admin/reset#' + users.passwordLink(id, ttl), minutes: ttl / MIN });
+  r.add('GET', '/api/admin/users', () => ({ users: users.list() }), 'super');
+  r.add('POST', '/api/admin/users', async ({ req }) => { const user = users.save(null, await readJson(req)); audit(req, '新建账号', user.username); return { user, link: invite(user.id, INVITE_TTL) }; }, 'super');
+  r.add('PUT', '/api/admin/users/:id', async ({ req, params }) => {
+    const id = Number(params.id), b = await readJson(req);
+    if (id === req.user.id && (b.role !== 'super' || b.disabled)) throw bad('不能停用自己，也不能降自己的权限');
+    const user = users.save(id, b); audit(req, '编辑账号', user.username); return { user };
+  }, 'super');
+  r.add('POST', '/api/admin/users/:id/link', ({ req, params }) => {
+    const u = users.list().find((x) => x.id === Number(params.id));
+    if (!u) throw new HttpError(404, 'USER_NOT_FOUND', '账号不存在');
+    if (u.disabled) throw bad('账号已停用');
+    audit(req, '生成设密码链接', u.username);
+    return { link: invite(u.id, u.ready ? RESET_TTL : INVITE_TTL) };
+  }, 'super');
+  r.add('DELETE', '/api/admin/users/:id', ({ req, params }) => {
+    if (Number(params.id) === req.user.id) throw bad('不能删除自己');
+    audit(req, '删除账号', users.remove(Number(params.id)).username);
+    return { ok: true };
+  }, 'super');
+}

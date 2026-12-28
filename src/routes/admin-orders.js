@@ -1,0 +1,51 @@
+/* 订单查询、核销、统计、导出。取货员只能查和核销自己那几场 */
+import { bad, readJson } from '../lib/http.js';
+
+export function adminOrderRoutes({ r, orders, reader, live, settings, catalog, db, audit, limiter }) {
+  const filter = (req, query) => ({
+    q: (query.get('q') || '').slice(0, 100), status: query.get('status') || '', sort: query.get('sort') || 'new', event: Number(query.get('event')) || 0,
+    from: Number(query.get('from')) || 0, to: Number(query.get('to')) || 0, product: Number(query.get('product')) || 0, page: Number(query.get('page')) || 1, scope: req.user.events,
+  });
+  /** 取货员看不到邮箱、来源，也看不到金额合计 */
+  const trim = (user, o) => { if (user.role !== 'staff') return o; const { email, visitor, source, watchKey, ...rest } = o; return rest; };
+  r.add('GET', '/api/admin/orders', async ({ req, query }) => {
+    const out = await reader.call('search', filter(req, query));
+    if (req.user.role === 'staff') { out.orders = out.orders.map((o) => trim(req.user, o)); delete out.sum; delete out.stats.todayPicked; }
+    return out;
+  }, 'staff');
+  r.add('POST', '/api/admin/orders/:id/pickup', async ({ req, params }) => {
+    const { version } = await readJson(req);
+    const order = orders.pickup(Number(params.id), version, req.user.events); live.orderChanged(order); audit(req, '取件', order.orderNo); return { order: trim(req.user, order) };
+  }, 'staff');
+  r.add('POST', '/api/admin/orders/:id/undo-pickup', ({ req, params }) => {
+    const out = orders.undoPickup(Number(params.id), req.user.events); live.orderChanged(out.order); audit(req, '撤回取件', out.order.orderNo); return { ...out, order: trim(req.user, out.order) };
+  }, 'staff');
+  r.add('POST', '/api/admin/orders/:id/cancel', ({ req, params }) => { const order = orders.cancelByAdmin(Number(params.id)); live.orderChanged(order); audit(req, '取消订单', order.orderNo); return { order }; });
+  r.add('POST', '/api/admin/orders/bulk-cancel', async ({ req }) => {
+    const done = orders.bulkCancel((await readJson(req)).ids);
+    done.forEach((o) => live.orderChanged(o));
+    audit(req, '批量取消', `${done.length} 笔`);
+    return { cancelled: done.length };
+  });
+  r.add('GET', '/api/admin/orders.csv', async ({ req, res, query }) => {
+    limiter.take('csv:' + req.user.id, 10, 60000);
+    audit(req, '导出订单');
+    const f = filter(req, query);
+    let part = await reader.call('csv', { f, last: 0 }); // 先拿到第一批再发响应头，查询失败时还能正常报错
+    res.writeHead(200, { 'Content-Type': 'text/csv; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Disposition': 'attachment; filename="orders.csv"' });
+    for (;;) {
+      if (res.destroyed) return;
+      if (!res.write(part.text)) await new Promise((ok) => { const go = () => { res.off('drain', go); res.off('close', go); ok(); }; res.on('drain', go); res.on('close', go); });
+      if (!part.last) break;
+      part = await reader.call('csv', { f, last: part.last });
+    }
+    res.end();
+  });
+  r.add('GET', '/api/admin/stats', async ({ query }) => {
+    const now = Date.now(), to = Number(query.get('to')) || now, from = Number(query.get('from')) || to - 7 * 864e5;
+    if (!(from < to) || to - from > 1100 * 864e5) throw bad('时间范围不正确');
+    const { lowStock } = settings.getRules();
+    return { ...await reader.call('stats', { from, to, event: Number(query.get('event')) || 0 }), from, to, lowStock, low: catalog.lowStock(lowStock) };
+  });
+  r.add('GET', '/api/admin/audit', () => ({ audit: db.all('SELECT at, who, action, detail FROM audit ORDER BY id DESC LIMIT 200') }), 'super');
+}

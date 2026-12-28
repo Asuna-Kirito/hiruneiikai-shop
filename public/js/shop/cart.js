@@ -1,0 +1,99 @@
+/* 购物车。电脑上固定在右边，可以收成一个小标签；手机上是底部一条，点开往上展开 */
+import { $, html, icon, put, raw, yuan } from '/js/lib/dom.js';
+import { store } from '/js/lib/store.js';
+import { api } from '/js/lib/api.js';
+import { pic, toast } from '/js/lib/ui.js';
+import { bump, calm, OUT } from '/js/lib/motion.js';
+import { conf } from '/js/lib/site.js';
+import { active, changeCart, count, event, getEditing, onCart, S } from '/js/shop/state.js';
+import { go, lock, onRoute, pullDown, route } from '/js/shop/sheet.js';
+import { drawSteps, removeSku, step } from '/js/shop/steps.js';
+
+const box = $('#cart'), tab = $('#carttab'), shade = $('#shade'), wide = matchMedia('(min-width: 1100px)');
+export let quote = null;
+let seq = 0, timer = 0, had = -1;
+export const dropQuote = () => { quote = null; seq++; };
+const openOnPhone = () => !wide.matches && route().a === 'cart';
+
+/** 按最新报价算每一行：小计、有没有问题、价格有没有变 */
+export function lines() {
+  const q = new Map((quote?.items || []).map((i) => [i.skuId, i]));
+  return active().items.map((it) => {
+    const s = q.get(it.skuId), price = s ? s.price : it.price;
+    const bad = s?.problem === 'OFF_SHELF' ? (s.lockedQty ? `已下架，最多留 ${s.lockedQty} 件` : '这场不卖了') : s?.problem === 'LIMIT' && it.qty > s.maxQty ? `每单最多 ${s.maxQty} 件` : s?.problem && it.qty > s.maxQty ? (s.maxQty ? `只剩 ${s.maxQty} 件` : '售罄') : '';
+    return { ...it, now: price, sub: s && s.qty === it.qty && !s.problem ? s.subtotal : price * it.qty, bad, max: s?.maxQty ?? 0, moved: !bad && s && it.price !== s.price && it.qty > s.lockedQty };
+  });
+}
+export const total = () => lines().reduce((n, l) => n + (l.bad ? 0 : l.sub), 0);
+export const blocked = () => lines().some((l) => l.bad) || (!getEditing() && !(conf.site.acceptingOrders && event()?.accepting !== false));
+
+export function drawCart() {
+  const n = count(), e = getEditing(), here = S.mode === 'pickup' || e, ls = lines(), folded = wide.matches && store.get('cartFold', false);
+  const visible = !!here && (n > 0 || !!e || route().a === 'cart'), isOpen = visible && !folded, first = box.hidden && isOpen && wide.matches && had >= 0;
+  box.hidden = !isOpen; tab.hidden = !(visible && folded && wide.matches);
+  document.documentElement.classList.toggle('has-cart', isOpen);
+  const up = openOnPhone();
+  if (up !== box.classList.contains('up')) {
+    box.classList.toggle('up', up); shade.hidden = !up; box.style.transform = '';
+    if (!calm && isOpen) box.animate([{ transform: `translateY(${up ? 60 : -30}px)` }, { transform: 'none' }], { duration: 320, easing: OUT });
+  }
+  if (first && !calm) box.animate([{ transform: 'translateX(100%)' }, { transform: 'none' }], { duration: 460, easing: OUT });
+  if (!visible) { had = n; return; }
+  put(tab, html`${icon('bag')}<span class="dot">${n}</span>`);
+  if (!$('.cart-lines', box)) { put(box, html`<div class="cart-grab"></div><div class="cart-top"></div><ul class="cart-lines"></ul><div class="cart-foot"></div>`); pullDown($('.cart-grab', box), box, () => { box.style.transform = ''; go('#/'); }); }
+  put($('.cart-top', box), html`<h2>${e ? '改单' : '购物车'}<small>${e ? `取件码 ${e.pickupCode}` : event()?.name}</small></h2>${e ? html`<button class="btn sm soft" data-act="edit-quit">放弃</button>` : html`${n > 0 && html`<button class="ico" data-act="cart-clear" aria-label="清空购物车">${icon('trash')}</button>`}<button class="ico" data-act="cart-close" aria-label="收起购物车">${icon(wide.matches ? 'right' : 'down')}</button>`}`);
+  // 行的增减才重排；数字由加减组件自己更新，正在输入的框不会被换掉
+  const ul = $('.cart-lines', box), ids = ls.map((l) => l.skuId).join();
+  if (ul.dataset.ids !== ids || !ls.length) {
+    ul.dataset.ids = ids;
+    put(ul, ls.length ? ls.map((l) => html`<li class="line" data-sku="${l.skuId}">${pic(l.image, l.name)}<div><h3><a href="#/p/${l.productId}">${l.name}</a><b class="num" data-sub></b></h3><div class="row"><span>${l.spec}</span>${step(l.skuId, `${l.name} ${l.spec}`)}</div><div data-note></div></div></li>`)
+      : html`<li class="none">${e ? '没有商品了' : '还没有商品'}${e && html`<button class="btn sm warn" data-act="cancel" data-no="${e.orderNo}">取消订单</button>`}</li>`);
+  }
+  ls.forEach((l, i) => {
+    const li = ul.children[i], note = l.bad ? html`<p class="warn-t">${l.bad}<button data-act="fix" data-sku="${l.skuId}" data-n="${l.max}">${l.max ? `改成 ${l.max} 件` : '移除'}</button></p>` : l.moved ? html`<p class="warn-t ok">价格变了 <s>${yuan(l.price)}</s> ${yuan(l.now)}</p>` : '';
+    put($('[data-sub]', li), yuan(l.sub)); const el = $('[data-note]', li); if (el.dataset.s !== String(note)) { el.dataset.s = String(note); put(el, note); }
+  });
+  drawSteps(ul);
+  const closed = !e && (!conf.site.acceptingOrders || event()?.accepting === false), sum = total();
+  put($('.cart-foot', box), html`<button class="bagbox" data-act="cart-toggle" aria-label="购物车 ${n} 件" aria-expanded="${String(up)}">${icon('bag')}<span class="dot">${n}</span></button><div class="sum"><small>共 ${n} 件</small><b class="num">${yuan(sum)}</b></div><button class="btn ${lock.busy ? 'busy' : ''}" data-act="checkout" ${raw(!n || blocked() || lock.busy ? 'disabled' : '')}>${closed ? '暂停接单' : e ? '去保存' : '去结算'}</button>`);
+  if (had >= 0 && n !== had) bump($('.bagbox .dot', box));
+  had = n;
+}
+export const wire = (items) => items.map(({ skuId, qty, price }) => ({ skuId, qty, price }));
+/** 向服务端要最新报价。只是预览，失败不打扰；提交时服务端会再算一次 */
+export async function loadQuote() {
+  const my = ++seq, e = getEditing(), items = wire(active().items);
+  if (!items.length) { quote = null; return; }
+  try {
+    const r = await api('POST', '/api/quote', { items, ...(e ? { orderNo: e.orderNo, pickupCode: e.pickupCode } : { eventId: S.event }) });
+    if (my !== seq) return;
+    quote = r;
+  } catch (err) {
+    if (my !== seq || err.code !== 'SKU_NOT_FOUND') return;
+    return changeCart((c) => { c.items = c.items.filter((i) => i.skuId !== err.skuId); });
+  }
+  redrawAll();
+}
+const watchers = new Set();
+export const onQuote = (fn) => watchers.add(fn);
+const redrawAll = () => { drawCart(); watchers.forEach((fn) => fn()); };
+onCart(() => { drawCart(); clearTimeout(timer); timer = setTimeout(loadQuote, 220); }); // 连点时只在停下来后问一次
+onRoute(() => drawCart());
+wide.addEventListener('change', drawCart);
+shade.addEventListener('click', () => go('#/'));
+/** 首次取到商品后调用：购物车里可能有东西已经变了 */
+export const startCart = () => { drawCart(); loadQuote(); };
+
+export const cartActs = {
+  'cart-open'() { store.set('cartFold', false); drawCart(); },
+  'cart-close'() { if (wide.matches) { store.set('cartFold', true); if (route().a === 'cart') go('#/'); drawCart(); if (!calm) tab.animate([{ transform: 'translateX(100%)' }, { transform: 'none' }], { duration: 300, easing: OUT }); } else go('#/'); },
+  'cart-toggle'() { if (!wide.matches) go(route().a === 'cart' ? '#/' : '#/cart'); },
+  'cart-clear'() {
+    const old = active().items;
+    changeCart((c) => { c.items = []; });
+    if (route().a === 'cart') go('#/');
+    toast('已清空', false, { label: '撤销', run: () => changeCart((c) => { if (!c.items.length) c.items = old; }) });
+  },
+  fix(b) { const id = Number(b.dataset.sku), n = Number(b.dataset.n); if (!n) return removeSku(id); changeCart((c) => { const x = c.items.find((i) => i.skuId === id); if (x) x.qty = n; }); },
+  checkout: () => go('#/checkout'),
+};

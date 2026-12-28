@@ -9,32 +9,32 @@
 <link rel="icon" href="/img/icon.svg" type="image/svg+xml">
 <link rel="preload" href="/fonts/smiley-ui.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/fonts/chakra-petch-latin-700-italic.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/base.css">
+<link rel="preload" href="/img/sky/near.webp" as="image" media="(min-width: 700.1px)"><link rel="preload" href="/img/sky/near-s.webp" as="image" media="(max-width: 700px)">
+<link rel="stylesheet" href="/css/fonts.css"><link rel="stylesheet" href="/css/base.css"><link rel="stylesheet" href="/css/chrome.css"><link rel="stylesheet" href="/css/home.css">
 <title>{{title}}</title>
 <meta name="description" content="{{desc}}">
 <meta property="og:title" content="{{title}}">
 <meta property="og:description" content="{{desc}}">
-<link rel="stylesheet" href="/home.css">
-<link rel="modulepreload" href="/common.js">
+{{preload}}
+<script defer src="/vendor/gsap.min.js"></script><script defer src="/vendor/ScrollTrigger.min.js"></script><script defer src="/vendor/Draggable.min.js"></script><script defer src="/vendor/InertiaPlugin.min.js"></script>
 </head>
 <body>
-<div class="sky" aria-hidden="true"><i class="tri"></i><i class="dots"></i><i class="c1"></i><i class="c2"></i><i class="c3"></i><i class="bits" id="bits"></i></div>
-<header class="top"><a class="brand" href="/" aria-label="{{title}}" id="brand"></a><nav id="nav"></nav></header>
+<div class="sky" aria-hidden="true"><i class="cl a" data-t="150" data-at=".62"></i><i class="cl b" data-t="210" data-at=".18"></i></div>
+<header class="top"><a class="brand" href="/" aria-label="{{title}}" id="brand"></a><nav id="nav" aria-label="主导航"></nav></header>
 <div class="notice" id="notice" hidden></div>
 <main>
   <section class="hero" id="hero">
     <img class="crest" src="/img/logo.svg" alt="" width="860" height="860">
-    <div class="kv" id="kv" hidden></div>
-    <img id="art" alt="" hidden>
-    <div class="lock"><h1 id="name"></h1><p class="rib" id="tagline">{{desc}}</p><div class="cta"><a class="btn big" href="/shop">逛商店</a></div></div>
-    <i class="front" aria-hidden="true"></i>
+    <div class="lock"><h1 id="name"></h1><p class="rib" id="tagline">{{desc}}</p><p class="intro pre" id="intro"></p></div>
+    <div class="kv" id="kv"></div>
+    <div class="bank" data-start="top top" aria-hidden="true"><b class="m" data-y="14" data-m="-18"><i data-d="1.6"></i></b><b class="n" data-y="-10" data-m="-46"><i data-d="1"></i></b></div>
+    <button class="next" id="next" aria-label="往下看"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 9l7 7 7-7"/></svg></button>
   </section>
-  <div class="tapes" aria-hidden="true"><div class="tape t1"><span id="tape1"></span></div><div class="tape t2"><span id="tape2"></span></div></div>
   <div id="blocks"></div>
-  <footer class="foot"><i></i><div id="foot"></div></footer>
 </main>
-<div class="dock"><aside id="promo" aria-label="关注有礼"></aside><nav class="tabs" id="tabs"></nav></div>
+<footer class="foot"><div class="bank" data-start="top bottom" aria-hidden="true"><b class="m" data-y="0" data-m="-18"><i data-d="1.6"></i></b><b class="n" data-y="0" data-m="-46"><i data-d="1"></i></b></div><div id="foot"></div></footer>
+<button class="fb-open" data-feedback aria-label="反馈问题" title="反馈问题"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H11l-4 4v-4H4z"/></svg></button>
 <script type="application/json" id="boot">{{boot}}</script>
-<script type="module" src="/home.js"></script>
+<script type="module" src="/js/home/main.js"></script>
 </body>
 </html>

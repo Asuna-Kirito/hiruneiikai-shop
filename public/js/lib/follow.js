@@ -1,0 +1,52 @@
+/* 关注：点了才出二维码。淘宝、拼多多可扫可点；QQ 群答对问题才给群号 */
+import { $, html, icon, put } from '/js/lib/dom.js';
+import { api } from '/js/lib/api.js';
+import { busy, copy, toast } from '/js/lib/ui.js';
+import { conf, popup } from '/js/lib/site.js';
+import { leave } from '/js/lib/leave.js';
+import { confetti } from '/js/lib/motion.js';
+import { qrcode } from '/vendor/qrcode.js';
+
+export const FOLLOW = { taobao: ['淘宝', '淘'], pdd: ['拼多多', '拼'], qq: ['QQ 群', 'Q'] };
+/** 传了二维码图就用图，没传就按链接现画一个 */
+const qr = ({ qr: src, url }, name) => {
+  if (src) return html`<img class="qr-img" src="${src}" alt="${name}二维码">`;
+  if (!url) return '';
+  const q = qrcode(0, 'M'); q.addData(url); q.make();
+  const n = q.getModuleCount(); let d = '';
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (q.isDark(y, x)) d += `M${x + 3} ${y + 3}h1v1h-1z`;
+  return html`<svg class="qr-img" viewBox="0 0 ${n + 6} ${n + 6}" role="img" aria-label="${name}二维码"><path fill="#27336f" d="${d}"/></svg>`;
+};
+let group = null; // 答对过一次，这次访问就不再问
+export function openFollow(kind) {
+  if (kind === 'qq') return openQq();
+  const f = conf.follow[kind], [name] = FOLLOW[kind];
+  if (!f?.url && !f?.qr) return toast(`${name}店还没开，过几天再来`);
+  popup('fo ' + kind, html`<h2>${name}</h2><div class="qr-box">${qr(f, name)}</div><p class="mute">${f.url ? '扫码，或直接打开' : '扫码关注'}</p>${f.url && html`<button class="btn" data-leave="${f.url}" data-name="${name}" data-kind="${kind}">打开${name}${icon('out')}</button>`}`);
+}
+function openQq() {
+  const q = conf.follow.qq;
+  if (!q.on) return toast('群还没建好，过几天再来');
+  const d = popup('fo qq', html`<h2>QQ 群</h2><div id="qq"></div>`), box = $('#qq', d);
+  const show = (first) => {
+    put(box, html`${(group.qr || group.url) && html`<div class="qr-box">${qr(group, 'QQ 群')}</div>`}${group.no && html`<button class="group" data-copy="${group.no}" aria-label="复制群号 ${group.no}"><b class="num">${group.no}</b>${icon('copy')}</button>`}${group.url && html`<button class="btn" data-leave="${group.url}" data-name="QQ" data-kind="qq">加群${icon('out')}</button>`}`);
+    if (first) { const r = box.getBoundingClientRect(); confetti(r.left + r.width / 2, r.top + 60, 50); }
+  };
+  const ask = async (answer) => { group = await api('POST', '/api/follow/qq', { answer }); show(true); };
+  if (group) return show();
+  if (!q.question) { ask('').catch((e) => put(box, html`<p>${e.message}</p>`)); return; }
+  put(box, html`<form><p class="quiz">${q.question}</p><input name="a" required maxlength="40" autocomplete="off" aria-label="答案" placeholder="答案"><p class="err" role="alert"></p><button class="btn">看群号</button></form>`);
+  const f = $('form', box);
+  f.a.focus();
+  f.addEventListener('submit', (e) => {
+    e.preventDefault();
+    busy($('.btn', f), () => ask(f.a.value).catch((x) => { $('.err', f).textContent = x.message; f.a.select(); f.classList.remove('no'); void f.offsetWidth; f.classList.add('no'); }));
+  });
+}
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-follow],[data-leave],[data-copy]');
+  if (!b) return;
+  if (b.dataset.follow) openFollow(b.dataset.follow);
+  if (b.dataset.copy) copy(b.dataset.copy);
+  if (b.dataset.leave) leave(b.dataset.leave, b.dataset.name, b.dataset.kind);
+});

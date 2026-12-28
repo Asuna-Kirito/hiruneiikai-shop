@@ -1,0 +1,78 @@
+/* 后台的查询、统计、导出。条件都落在索引上，三年数据也只扫需要的部分；在报表线程里跑 */
+import { isId } from '../lib/validate.js';
+
+const SORT = { new: 'o.id DESC', old: 'o.id ASC', high: 'o.total_amount DESC, o.id DESC', low: 'o.total_amount ASC, o.id DESC' };
+const NAMES = { pending: '待取件', picked_up: '已取件', cancelled: '已取消' };
+const like = (q) => q.replace(/[\\%_]/g, '\\$&');
+
+export function createOrderQuery(db, view) {
+  /** scope：取货员只能看到自己那几场；null 为不限 */
+  function where({ q = '', status = '', from = 0, to = 0, product = 0, event = 0, scope = null }) {
+    const w = [], a = [];
+    q = q.trim();
+    const Q = q.toUpperCase();
+    if (/^\d{4}$/.test(q)) { w.push('o.pickup_code=?'); a.push(q); }
+    else if (/^\d{6}(-[0-9A-Z]{0,6})?$/.test(Q)) { w.push('o.order_no>=? AND o.order_no<?'); a.push(Q, Q + '~'); }
+    else if (/^[0-9A-Z]{6}$/.test(Q)) { w.push("(substr(o.order_no, 8)=? OR (o.customer_label<>'' AND o.customer_label=?))"); a.push(Q, q); }
+    else if (q.includes('@')) { const e = q.toLowerCase(); w.push("o.email<>'' AND o.email>=? AND o.email<?"); a.push(e, e + '\uffff'); }
+    else if (q) { w.push("((o.customer_label<>'' AND o.customer_label LIKE ? ESCAPE '\\') OR (o.email<>'' AND o.email LIKE ? ESCAPE '\\'))"); a.push('%' + like(q) + '%', like(q.toLowerCase()) + '%'); }
+    if (Object.hasOwn(NAMES, status)) { w.push('o.status=?'); a.push(status); }
+    if (from > 0) { w.push('o.created_at>=?'); a.push(from); }
+    if (to > 0) { w.push('o.created_at<?'); a.push(to); }
+    if (isId(event)) { w.push('o.event_id=?'); a.push(event); }
+    if (scope) { w.push(`o.event_id IN (${scope.map(Number).join(',') || '-1'})`); }
+    if (isId(product)) { w.push('o.id IN (SELECT order_id FROM order_items WHERE product_id=?)'); a.push(product); }
+    return { sql: w.length ? 'WHERE ' + w.join(' AND ') : '', args: a };
+  }
+  function search(f) {
+    const { sql, args } = where(f), size = 30, page = Math.min(Math.max(1, f.page || 1), 100000);
+    const { n, sum } = db.get(`SELECT COUNT(*) n, COALESCE(SUM(o.total_amount),0) sum FROM orders o ${sql}`, ...args);
+    const rows = db.all(`SELECT o.* FROM orders o ${sql} ORDER BY ${Object.hasOwn(SORT, f.sort) ? SORT[f.sort] : SORT.new} LIMIT ? OFFSET ?`, ...args, size, (page - 1) * size);
+    return { orders: rows.map((o) => ({ ...view(o, { full: true }), visitor: o.visitor_id.slice(0, 8), source: o.ip_tag.slice(0, 6) })), total: n, sum, page, pages: Math.ceil(n / size), stats: counts(f.scope, f.event) };
+  }
+  /** 每次产出 1000 行 CSV 和下一批的起点；last 为 0 表示开头，返回 0 表示结束 */
+  function csv({ f, last }) {
+    const time = (t) => (t ? new Date(t + 288e5).toISOString().slice(0, 19).replace('T', ' ') : '');
+    // 以 = + - @ 开头的内容前面加 '，防止在 Excel 里被当成公式执行
+    const line = (r) => r.map((v) => { v = String(v); if (/^[=+\-@\t\r]/.test(v)) v = "'" + v; return `"${v.replace(/"/g, '""')}"`; }).join(',') + '\r\n';
+    const head = last ? '' : '\ufeff' + line(['订单号', '取件码', '展会', '称呼', '邮箱', '状态', '商品明细', '总价(元)', '下单时间', '取件时间']);
+    const { sql, args } = where(f);
+    const rows = db.all(`SELECT o.*, (SELECT name FROM events WHERE id=o.event_id) AS event FROM orders o ${sql ? sql + ' AND' : 'WHERE'} o.id<? ORDER BY o.id DESC LIMIT 1000`, ...args, last || Number.MAX_SAFE_INTEGER);
+    const items = rows.length ? Map.groupBy(db.all('SELECT order_id, name, spec, price, qty FROM order_items WHERE order_id BETWEEN ? AND ? ORDER BY id', rows.at(-1).id, rows[0].id), (l) => l.order_id) : new Map(); // 一次取回这批的全部明细，不逐单查
+    return {
+      text: head + rows.map((o) => line([o.order_no, o.pickup_code, o.event || '', o.customer_label, o.email, NAMES[o.status],
+        (items.get(o.id) || []).map((l) => `${l.name}/${l.spec}×${l.qty}@${(l.price / 100).toFixed(2)}`).join('；'),
+        (o.total_amount / 100).toFixed(2), time(o.created_at), time(o.picked_up_at)])).join(''),
+      last: rows.length === 1000 ? rows.at(-1).id : 0,
+    };
+  }
+  const only = (scope, event) => (isId(event) ? ` AND event_id=${event}` : '') + (scope ? ` AND event_id IN (${scope.map(Number).join(',') || '-1'})` : '');
+  function counts(scope = null, event = 0) {
+    const since = Math.floor((Date.now() + 288e5) / 864e5) * 864e5 - 288e5, at = only(scope, event); // 北京时间今天零点
+    return {
+      pending: db.get(`SELECT COUNT(*) n FROM orders WHERE status='pending'${at}`).n,
+      today: db.get(`SELECT COUNT(*) n FROM orders WHERE created_at>=? AND status<>'cancelled'${at}`, since).n,
+      todayPicked: db.get(`SELECT COALESCE(SUM(total_amount),0) n FROM orders WHERE picked_up_at>=?${at}`, since).n,
+    };
+  }
+  /** 统计区间内的走势和排行，按北京时间分桶 */
+  function stats({ from, to, event = 0 }) {
+    const hourly = to - from <= 2 * 864e5, step = hourly ? 36e5 : 864e5, at = only(null, event), oat = at.replace('event_id', 'o.event_id');
+    const series = db.all(`SELECT (created_at+28800000)/${step} b, COUNT(*) orders, SUM(total_amount) amount FROM orders INDEXED BY ix_orders_time
+      WHERE created_at>=? AND created_at<? AND status<>'cancelled'${at} GROUP BY b ORDER BY b`, from, to).map((r) => ({ at: r.b * step - 288e5, orders: r.orders, amount: r.amount }));
+    const by = Object.fromEntries(db.all(`SELECT status, COUNT(*) n, SUM(total_amount) amount FROM orders INDEXED BY ix_orders_time WHERE created_at>=? AND created_at<?${at} GROUP BY status`, from, to).map((r) => [r.status, r]));
+    const get = (k, f) => by[k]?.[f] || 0;
+    const top = db.all(`SELECT t.*, (SELECT name FROM order_items WHERE product_id=t.productId ORDER BY order_id DESC LIMIT 1) AS name FROM (
+      SELECT i.product_id AS productId, SUM(i.qty) qty, SUM(i.qty*i.price) amount FROM orders o INDEXED BY ix_orders_time CROSS JOIN order_items i ON i.order_id=o.id
+      WHERE o.created_at>=? AND o.created_at<? AND o.status<>'cancelled'${oat} GROUP BY i.product_id ORDER BY qty DESC LIMIT 10) t`, from, to);
+    const places = db.all(`SELECT t.*, e.name FROM (SELECT event_id, COUNT(*) orders, SUM(total_amount) amount FROM orders INDEXED BY ix_orders_time
+      WHERE created_at>=? AND created_at<? AND status<>'cancelled'${at} GROUP BY event_id) t LEFT JOIN events e ON e.id=t.event_id ORDER BY t.orders DESC LIMIT 20`, from, to);
+    const wait = db.get(`SELECT AVG(picked_up_at-created_at) n FROM orders INDEXED BY ix_orders_time WHERE created_at>=? AND created_at<? AND status='picked_up'${at}`, from, to).n;
+    const orders = get('pending', 'n') + get('picked_up', 'n'), amount = get('pending', 'amount') + get('picked_up', 'amount');
+    return {
+      hourly, step, series, top, places, orders, amount, picked: get('picked_up', 'n'), pickedAmount: get('picked_up', 'amount'), pending: get('pending', 'n'),
+      cancelled: get('cancelled', 'n'), average: orders ? Math.round(amount / orders) : 0, waitMs: Math.round(wait || 0),
+    };
+  }
+  return { search, stats, csv };
+}
