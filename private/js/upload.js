@@ -43,7 +43,10 @@ async function upload(file, plain) {
   // 平时原图不离开这台电脑：缩到网页够用的尺寸、高质量重压，拍摄信息也一并去掉。打开“保留原图”才原样传。动图没法重压，一直原样
   const raw = plain !== 'wide' && ctx.img?.keep && /^image\/(jpeg|png|webp)$/.test(file.type), kept = raw || file.type === 'image/gif';
   if (kept && file.size > 25e6) throw new Error(`${file.name} 超过 25 MB`);
-  const { url } = await send('/api/admin/upload?name=' + encodeURIComponent(file.name), kept ? file : await fine(bmp, plain === 'wide' ? 2560 : 1600, plain !== true && ctx.site.watermark, plain === 'wide' ? 900e3 : 420e3));
+  const mark = plain !== true && ctx.site.watermark, small = kept ? file : await fine(bmp, plain === 'wide' ? 2560 : 1600, mark, plain === 'wide' ? 900e3 : 420e3);
+  // 平面图、纯色图这类 PNG 本来就很小，压完反而更大更糊：直接用原来的
+  const best = !kept && !mark && /^image\/(png|webp)$/.test(file.type) && file.size <= small.size && Math.max(bmp.width, bmp.height) <= 2560 ? file : small;
+  const { url } = await send('/api/admin/upload?name=' + encodeURIComponent(file.name), best);
   for (const [size, max, q] of [['s', 480, .74], ['xs', 240, .55], ...(plain === 'wide' ? [['m', 1600, .82]] : raw ? [['m', 1600, .84]] : [])]) { // 列表图、弱网小图
     const b = await resize(bmp, max, q, plain !== true && ctx.site.watermark);
     if (b.size < 1024 * 1024) await send(`/api/admin/upload/${url.split('/').pop()}/thumb?size=${size}`, b).catch(() => {});

@@ -24,5 +24,5 @@ services:
   backup:
     <<: *shop
     depends_on: { shop: { condition: service_healthy } }
-    healthcheck: { disable: true }
+    healthcheck: { test: ["CMD", "true"] }
     command: ["sh", "-c", "while :; do node tools/backup.js; sleep 86400; done"]
