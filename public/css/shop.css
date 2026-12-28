@@ -55,10 +55,14 @@ input::placeholder { color: #6c77a6; }
 .specs li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2px 8px; padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
 .specs li > span { overflow-wrap: anywhere; } .specs .num { font-size: 15px; margin-left: 8px; }
 /* 一到四个店铺：一个占满，两个平分，三个一行，四个两行两列 */
-.buys { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin: 8px 2px 4px; } .buys.n1 { grid-template-columns: 1fr; } .buys.n3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+/* 几家都排一行：换行会让旁边只有一两家的卡片下面空一块。放不下全名时只写一个字 */
+.buys { container-type: inline-size; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 5px; margin: 8px 2px 4px; } .buy b { display: none; font-weight: 400; font-size: 18px; }
+@container (max-width: 330px) { .n3 > .buy, .n4 > .buy { padding: 0 3px; font-size: 14px; } }
+@container (max-width: 235px) { .n4 > .buy span { display: none; } .n4 > .buy b { display: inline; } } @container (max-width: 180px) { .n3 > .buy span { display: none; } .n3 > .buy b { display: inline; } }
+@container (max-width: 310px) { :lang(en) .n4 > .buy span { display: none; } :lang(en) .n4 > .buy b { display: inline; } } @container (max-width: 235px) { :lang(en) .n3 > .buy span { display: none; } :lang(en) .n3 > .buy b { display: inline; } }
 .buy { flex: 1 1 auto; min-height: 44px; padding: 0 6px; font: 400 16px/1 var(--art); white-space: nowrap; background: #e3edfb; clip-path: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%); transition: transform .25s var(--pop); }
 .buy:active { transform: scale(.94); } .taobao.buy, .link.taobao { background: #ffd9a8; } .pdd.buy, .link.pdd { background: #ffc3cf; } .booth.buy, .link.booth { background: #e2d6fb; } .amazon.buy, .link.amazon { background: #ffe58f; }
-@media (max-width: 640px) { .buys.n3 { grid-template-columns: repeat(2, minmax(0, 1fr)); } .buys.n3 .buy:first-child { grid-column: 1 / -1; } #list .tile { padding-bottom: 54px; } #list .tile:has(.buys) { padding-bottom: 8px; } .quick { left: 8px; right: 8px; bottom: 6px; display: flex; justify-content: flex-end; } #list .tile > a > .num { min-height: 0; line-height: 1.4; } }
+@media (max-width: 640px) { #list .tile { padding-bottom: 54px; } #list .tile:has(.buys) { padding-bottom: 8px; } .quick { left: 8px; right: 8px; bottom: 6px; display: flex; justify-content: flex-end; } #list .tile > a > .num { min-height: 0; line-height: 1.4; } }
 
 /* ---------- 加减数量 ---------- */
 .step { display: inline-flex; align-items: center; min-height: 44px; }
