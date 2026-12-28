@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 mkdirSync(path.join(root, 'dist'), { recursive: true });
-const files = ['package.json', 'server.js', 'deploy.sh', '.env.example', 'README.md', 'src', 'db', 'public', 'private', 'tools', 'deploy', 'docs'];
+const files = ['package.json', 'server.js', 'deploy.sh', '.env.example', 'README.md', 'src', 'public', 'private', 'tools', 'deploy', 'docs'];
 const r = spawnSync('tar', ['-czf', 'dist/shop.tar.gz', ...files], { cwd: root, stdio: 'inherit' });
 if (r.status !== 0) { console.error('打包失败', r.error || ''); process.exit(1); }
 console.log(`dist/shop.tar.gz  ${(statSync(path.join(root, 'dist/shop.tar.gz')).size / 1e6).toFixed(1)} MB

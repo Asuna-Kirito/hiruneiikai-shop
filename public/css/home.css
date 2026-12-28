@@ -1,5 +1,5 @@
 /* ---------- 首屏：左边是谁，右边设定图 ---------- */
-.hero { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.12fr); align-items: center; gap: clamp(24px, 5vw, 90px); min-height: calc(100vh - 66px); min-height: calc(100svh - 66px); padding: 36px clamp(16px, 6vw, 120px) 230px; overflow: hidden; }
+.hero { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.12fr); align-items: center; gap: clamp(24px, 5vw, 90px); min-height: calc(100vh - 66px); min-height: calc(100svh - 66px); padding: 36px clamp(16px, 6vw, 120px) clamp(110px, 21vh, 230px); overflow: hidden; }
 /* 社团标志当太阳 */
 .crest { position: absolute; --w: min(110vw, 900px); left: calc(30% - var(--w) / 2); top: calc(42% - var(--w) / 2); width: var(--w); max-width: none; height: auto; filter: brightness(0) invert(1); opacity: .5; animation: sun 1.4s var(--out) both; }
 @keyframes sun { from { transform: scale(.8) rotate(-14deg); opacity: 0; } }

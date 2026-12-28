@@ -79,6 +79,15 @@ test('邮件发不出去：下单照常成功，隔一会儿重试；被永久�
   await until(() => /550/.test(app.mailer.status().lastError) && !app.db.get('SELECT 1 FROM outbox'));
 });
 
+test('拿别人的邮箱反复下单，最多收到 10 封', async (t) => {
+  const { box, mailOptions } = post(), { app, admin, product, order } = await boot(t, { mailOptions });
+  await admin('PUT', '/api/admin/mail', MAIL);
+  const items = [{ skuId: (await product()).skus[0].id, qty: 1, price: 1000 }];
+  for (let i = 0; i < 14; i++) assert.equal((await order(items, { email: 'victim@example.com' })).status, 201);
+  await until(() => !app.db.get('SELECT 1 FROM outbox') && box.length >= 10);
+  assert.equal(box.length, 10);
+});
+
 test('反馈：能提交、有上限、后台能处理', async (t) => {
   const { guest, admin } = await boot(t);
   assert.equal((await guest('POST', '/api/feedback', { kind: 'bug', body: '' })).status, 400);

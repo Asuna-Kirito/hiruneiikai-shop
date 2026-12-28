@@ -20,7 +20,8 @@ test('关注：点了才出二维码；QQ 答错晃一下、答对给群号；�
   await p.goto(s.base + '/'); await p.click('.door.taobao'); await p.waitForSelector('.toast:has-text("还没开")');
   await s.admin('PUT', '/follow', { taobao: { url: 'https://shop1.taobao.com/' }, pdd: {}, qq: { no: '123456789', question: '她最喜欢做什么', answers: ['睡觉'] } });
   await p.waitForFunction(() => document.querySelector('.door.qq small')?.textContent === '答题进群'); assert.ok(!(await p.content()).includes('123456789')); assert.equal(await p.locator('.qr-img').count(), 0);
-  await p.click('.door.taobao'); await p.waitForSelector('.pop svg.qr-img'); await s.ctx.route(/taobao/, (r) => r.fulfill({ body: 'ok' })); const [w] = await Promise.all([s.ctx.waitForEvent('page'), p.click('.pop .btn')]); assert.match(w.url(), /shop1\.taobao/); await p.keyboard.press('Escape'); await p.waitForSelector('.pop', { state: 'detached' });
+  const moved = await p.evaluate(async () => { const d = document.querySelector('.door'); d.scrollIntoView({ block: 'center', behavior: 'instant' }); const y = scrollY; d.click(); await new Promise((r) => setTimeout(r, 400)); return [y > 100, scrollY - y]; });
+  assert.deepEqual(moved, [true, 0], '开弹窗时背后的页面不能跳'); await p.waitForSelector('.pop svg.qr-img'); await s.ctx.route(/taobao/, (r) => r.fulfill({ body: 'ok' })); const [w] = await Promise.all([s.ctx.waitForEvent('page'), p.click('.pop .btn')]); assert.match(w.url(), /shop1\.taobao/); await p.keyboard.press('Escape'); await p.waitForSelector('.pop', { state: 'detached' });
   await p.click('.door.qq'); await p.fill('.pop input', '吃'); await p.keyboard.press('Enter'); await p.waitForSelector('.pop .err:has-text("不对")'); await p.fill('.pop input', '睡觉'); await p.keyboard.press('Enter'); await p.waitForSelector('.group:has-text("123456789")');
   await p.keyboard.press('Escape'); await p.click('.door.qq'); await p.waitForSelector('.group');
 });

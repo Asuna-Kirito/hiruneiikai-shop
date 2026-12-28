@@ -60,7 +60,7 @@ main { flex: 1 0 auto; overflow-x: clip; }
 .foot { position: relative; margin-top: 60px; padding-top: calc(400px * var(--fk, 1)); }
 .foot .bank { inset: 0 0 auto; height: calc(420px * var(--fk, 1)); } .foot .bank .m { display: none; } .foot .bank .n { bottom: auto; top: 0; }
 @media (max-width: 700px) { .foot { --fk: .62; } }
-#foot { position: relative; padding: 26px var(--pad) calc(24px + env(safe-area-inset-bottom)); background: #fff; }
+#foot { position: relative; padding: 26px var(--pad) calc(76px + env(safe-area-inset-bottom)); background: #fff; }
 .foot-in { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 34px 60px; max-width: 1280px; margin: 0 auto; }
 .foot-brand .word { width: 210px; color: var(--ink); font-size: 26px; } .foot-brand .word.txt { width: auto; }
 .foot-brand p { margin-top: 10px; font: 400 17px/1.4 var(--art); color: var(--mute); }
@@ -71,13 +71,12 @@ main { flex: 1 0 auto; overflow-x: clip; }
 @media (max-width: 700px) { .foot nav { width: 100%; grid-template-columns: 1fr 1fr; } .foot li > * { min-height: 44px; } }
 .foot-end { max-width: 1280px; margin: 26px auto 0; padding-top: 16px; border-top: 2px solid var(--line); font-size: 12px; line-height: 1.8; color: var(--mute); }
 .foot-end a { display: inline-flex; align-items: center; min-height: 32px; margin-right: 16px; }
-@media (max-width: 700px) { #foot { padding-bottom: calc(76px + env(safe-area-inset-bottom)); } }
 .fb-open { position: fixed; z-index: 12; left: calc(14px + env(safe-area-inset-left)); bottom: calc(16px + var(--bar, 0px) + env(safe-area-inset-bottom)); display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: #fff; color: var(--mute); box-shadow: 0 0 0 2px var(--line); transition: bottom .3s var(--out), transform .3s var(--pop); }
 .fb-open .i { width: 21px; } @media (hover: hover) { .fb-open:hover { color: var(--rose); transform: scale(1.1); } }
 
 
 /* ---------- 弹窗：说明、反馈、关注 ---------- */
-.pop { position: relative; width: min(92vw, 420px); max-height: 88vh; max-height: 88dvh; margin: auto; padding: 30px 28px 28px; overflow: auto; overscroll-behavior: contain; background: #fff; clip-path: polygon(24px 0, 100% 0, 100% calc(100% - 24px), calc(100% - 24px) 100%, 0 100%, 0 24px); }
+.pop { position: fixed; inset: 0; height: fit-content; width: min(92vw, 420px); max-height: 88vh; max-height: 88dvh; margin: auto; padding: 30px 28px 28px; overflow: auto; overscroll-behavior: contain; background: #fff; clip-path: polygon(24px 0, 100% 0, 100% calc(100% - 24px), calc(100% - 24px) 100%, 0 100%, 0 24px); }
 @supports not selector(:popover-open) { .pop, .ask { clip-path: none !important; } } /* 老系统上提示条画在弹窗里，不能被裁掉 */
 .pop[open] { animation: pop .42s var(--pop); }
 .pop::backdrop { background: rgb(60 110 175 / .5); animation: fade .3s; }

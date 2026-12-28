@@ -6,6 +6,7 @@ main { width: 100%; max-width: 1240px; padding: 20px var(--pad) 40px; }
 .menu > .word { display: none; }
 .menu a, .menu button { position: relative; display: grid; justify-items: center; align-content: center; min-height: 58px; font: 400 13px/1.4 var(--art); }
 .menu [aria-current] { color: var(--ink); background: linear-gradient(var(--sky), var(--sky)) top/30px 4px no-repeat; }
+.more-btn .i { stroke-width: 3.6; }
 .menu .dot { position: absolute; left: calc(50% + 4px); top: 5px; }
 @media (max-width: 899px) {
   .menu .sub { display: none; }

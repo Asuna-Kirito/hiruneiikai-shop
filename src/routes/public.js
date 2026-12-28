@@ -18,7 +18,7 @@ export function publicRoutes({ r, orders, settings, users, feedback, limiter, ma
   /** 凡是猜中了就能看到别人订单的接口都要走这里：只统计错的次数。
       one 是“同一来源 + 同一目标”，另有同一来源、全站两道总闸；会场几百人共用一个出口 IP，所以总闸放得宽 */
   const guarded = (ip, target, fn) => {
-    const keys = [[`miss:${ip}:${(typeof target === 'string' ? target : '').trim().toUpperCase().slice(0, 100)}`, 10, 10 * MIN], ['miss:' + ip, 300, 10 * MIN], ['miss-all', 5000, 10 * MIN]];
+    const keys = [[`miss:${ip}:${(typeof target === 'string' ? target : '').trim().toUpperCase().slice(0, 100)}`, 10, 10 * MIN], ['miss:' + ip, 300, 10 * MIN], ['miss-all', 20000, 10 * MIN]];
     for (const [k, n, ms] of keys) limiter.check(k, n, ms);
     try { return fn(); } catch (e) {
       if (e.code === 'ORDER_NOT_FOUND') for (const [k, , ms] of keys) limiter.hit(k, ms);
@@ -31,7 +31,11 @@ export function publicRoutes({ r, orders, settings, users, feedback, limiter, ma
     const b = await readJson(req), { maxQty } = settings.getRules();
     return b.orderNo ? guarded(ip, b.orderNo, () => orders.quote(b, maxQty)) : orders.quote(b, maxQty);
   });
-  const mailOrder = (o, changed) => { const m = orderMail(o, settings.getMail().siteUrl, changed); mailer.queue(orders.emailOf(o.id), m.subject, m.text); };
+  /** 每个收件人每小时最多 10 封：防止有人拿别人的邮箱反复下单来轰炸 */
+  const mailOrder = (o, changed) => {
+    const to = orders.emailOf(o.id), m = orderMail(o, settings.getMail().siteUrl, changed);
+    if (mailer.ready() && limiter.quiet('mail-to:' + to, 10, HOUR)) mailer.queue(to, m.subject, m.text);
+  };
   r.add('POST', '/api/orders', async ({ req, res, ip }) => {
     const body = await readJson(req);
     const again = orders.replay(body);

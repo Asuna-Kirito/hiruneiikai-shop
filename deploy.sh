@@ -125,7 +125,7 @@ fi
 id "$RUN_USER" >/dev/null 2>&1 || useradd --system --user-group --home-dir "$DIR" --shell "$(command -v nologin || echo /bin/false)" "$RUN_USER"
 mkdir -p "$DIR/data" "$DIR/backups"
 FIRST=0; [ -f "$DIR/server.js" ] || FIRST=1
-CODE="server.js package.json src db public private tools"
+CODE="server.js package.json src public private tools"
 if [ "$FIRST" = 0 ]; then
   say "更新前先备份数据"
   (cd "$DIR" && "$NODE" tools/backup.js >/dev/null) || warn "备份没成功，继续更新"
@@ -281,7 +281,7 @@ $REAL
     proxy_set_header Connection "";
     proxy_set_header X-Forwarded-For \$remote_addr;
     proxy_set_header X-Forwarded-Proto \$scheme;
-    location ~ ^/api/(admin/)?events\$ {
+    location ~ ^/api/(admin/)?stream\$ {
         proxy_pass http://127.0.0.1:$PORT;
         proxy_buffering off;
         proxy_read_timeout 1h;
