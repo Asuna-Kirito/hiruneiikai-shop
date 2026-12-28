@@ -79,3 +79,12 @@ test('两个人同时改同一件商品：后保存的收到提示，选看最�
   await s.admin('PUT', '/products/' + x.id, { ...x, name: '别人改的' }); await edit('我改的'); await p.click('.ask [value=no]'); await p.waitForSelector('dialog.panel', { state: 'detached' }); await p.waitForSelector('.row:has-text("别人改的")'); const name = async () => (await s.admin('GET', '/products')).products[0].name; assert.equal(await name(), '别人改的');
   await p.goto(s.base + '/admin#/products/' + x.id); await p.waitForSelector('dialog.panel [name=name]'); assert.equal(await p.inputValue('dialog.panel [name=name]'), '别人改的'); await s.admin('PUT', '/products/' + x.id, { ...x, name: '又改了' }); await edit('就用我的'); await p.click('.ask [value=ok]'); await p.waitForSelector('dialog.panel', { state: 'detached' }); assert.equal(await name(), '就用我的');
 });
+
+test('平板两列订单：滑动的底板平时不露出，不会盖住旁边那张', async (t) => {
+  const s = await boot(t); await s.product(); await s.shop(); for (let i = 0; i < 4; i++) { await s.buy(s.page, ''); await s.page.keyboard.press('Escape'); await s.closed(); }
+  for (const viewport of [{ width: 820, height: 1180 }, { width: 1180, height: 820 }]) {
+    const p = await s.adminPage('', { viewport, isMobile: true, hasTouch: true }); await p.waitForSelector('.card'); await nap(500);
+    const r = await p.evaluate(() => { const l = [...document.querySelectorAll('.card')]; return { cols: new Set(l.map((c) => Math.round(c.getBoundingClientRect().left))).size, bad: l.filter((c) => { const b = c.querySelector('.c').getBoundingClientRect(), h = document.elementFromPoint(b.left + 20, b.top + 10); return !c.contains(h) || h === c; }).length, wide: document.documentElement.scrollWidth > innerWidth }; });
+    assert.ok(r.cols > 1, '要有两列才测得到'); assert.equal(r.bad, 0); assert.equal(r.wide, false);
+  }
+});

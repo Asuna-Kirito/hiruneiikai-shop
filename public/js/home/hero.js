@@ -4,6 +4,7 @@ import { paper } from '/js/lib/motion.js';
 import { conf, lockup } from '/js/lib/site.js';
 import { eventDays } from '/js/lib/goods.js';
 import { t, tx } from '/js/lib/i18n.js';
+import { choose, grab } from '/js/lib/pic.js';
 
 let timer = 0;
 /** 右下角的下一场：最近的一场，点了直接去那一场下单 */
@@ -14,10 +15,18 @@ export function heroPage(events = []) {
     <div class="who"><h1>${lockup()}</h1>${s.tagline && html`<p class="rib">${tx(s.tagline)}</p>`}${s.intro && html`<p class="intro pre">${tx(s.intro)}</p>`}</div>${nextShow(events.find((e) => e.startsOn && e.accepting !== false))}</div>
     <button class="next" data-next aria-label="${t('往下看')}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 9l7 7 7-7"/></svg></button></section>`;
 }
+let pic = '';
+/** 动画库没到、或者关了特效时，首屏当普通背景显示 */
+export function cover() {
+  const d = $('#deck'), el = $('#hero'), src = choose(el.dataset.bg);
+  if (src === pic || !d.classList.contains('flow')) return;
+  pic = src; const own = !el.dataset.bg, x = `${el.dataset.bgx}%`;
+  grab(src).then((u) => { if (pic === src) { d.classList.toggle('own', own); d.style.setProperty('--pic', `url("${u}")`); d.style.setProperty('--px', own ? '0%' : x); } }, () => { pic = ''; });
+}
 /** 首屏传了好几张时轮流换 */
 export function startHero() {
   const l = conf.site.slides || [], el = $('#hero'); let at = 0; clearInterval(timer);
   const use = (x) => { el.dataset.bg = x?.image || ''; el.dataset.bgx = x?.x ?? 55; };
-  use(l[0]);
+  use(l[0]); cover();
   if (l.length > 1) timer = setInterval(() => { if (paper?.shot !== 'hero' || document.hidden || $('dialog[open]') || !el.isConnected) return; use(l[at = (at + 1) % l.length]); paper.show('hero', 1, { url: el.dataset.bg, x: el.dataset.bgx / 100 }); }, 9000);
 }

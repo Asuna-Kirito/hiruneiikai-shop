@@ -319,14 +319,17 @@ limit_conn_zone $binary_remote_addr zone=shop_conn:10m;'
   if [ -z "$DOMAIN" ] && [ -f "$conf" ]; then DOMAIN="$(sed -n 's/^# domain=//p' "$conf" | head -n 1)"; cert="/etc/letsencrypt/live/$DOMAIN"; fi
   W=""; if [ -n "$WWW" ]; then W="www.$DOMAIN"; fi
   DEF=""; if [ -z "$DOMAIN" ]; then DEF=" default_server"; sed -i -E 's/^([[:space:]]*listen[^#;]*) default_server/\1/' "$ngx"; fi
+  # 80 和 443 都要能答证书验证：图片域名套了 CDN 时，验证请求可能走 443 回源
+  ACME="location ^~ /.well-known/acme-challenge/ { root /var/www/html; }"
+  in_cert() { openssl x509 -in "$cert/fullchain.pem" -noout -text 2>/dev/null | grep -Eq "DNS:$1(,|\$|[[:space:]])"; }
   listen80() { echo "    listen 80$DEF;"; if [ "$V6" = 1 ]; then echo "    listen [::]:80$DEF;"; fi; }
   write_http() { { echo "# domain=$DOMAIN"; echo "# cdn=$CDN"; echo "# img=$IMG"; echo "# www=$WWW"; echo "$zones"; echo "server {"; listen80; echo "    server_name ${DOMAIN:-_} $IMG $W;"
-    echo "    location ^~ /.well-known/acme-challenge/ { root /var/www/html; }"; body; echo "}"; } > "$conf"; }
+    echo "    $ACME"; body; echo "}"; } > "$conf"; }
   write_https() { { echo "# domain=$DOMAIN"; echo "# cdn=$CDN"; echo "# img=$IMG"; echo "# www=$WWW"; echo "$zones"
-    echo "server {"; listen80; echo "    server_name $DOMAIN $IMG $W;"; echo "    location ^~ /.well-known/acme-challenge/ { root /var/www/html; }"; echo "    location / { return 301 https://\$host\$request_uri; }"; echo "}"
+    echo "server {"; listen80; echo "    server_name $DOMAIN $IMG $W;"; echo "    $ACME"; echo "    location / { return 301 https://\$host\$request_uri; }"; echo "}"
     echo "server {"; echo "    listen 443 ssl http2;"; if [ "$V6" = 1 ]; then echo "    listen [::]:443 ssl http2;"; fi; echo "    server_name $DOMAIN $IMG $W;"
     echo "    ssl_certificate $cert/fullchain.pem;"; echo "    ssl_certificate_key $cert/privkey.pem;"; echo "    ssl_protocols TLSv1.2 TLSv1.3;"; echo "    ssl_session_cache shared:shop_ssl:5m;"; echo "    ssl_session_timeout 1d;"
-    if [ -n "$W" ]; then echo "    if (\$host = $W) { return 301 https://$DOMAIN\$request_uri; }"; fi
+    echo "    $ACME"; if [ -n "$W" ]; then echo "    if (\$host = $W) { return 301 https://$DOMAIN\$request_uri; }"; fi
     echo "    add_header Strict-Transport-Security \"max-age=15552000\" always;"; body; echo "}"; } > "$conf"; }
   prev="$(mktemp)"; if [ -f "$conf" ]; then cp "$conf" "$prev"; fi
   apply() { nginx -t 2>/tmp/$APP-nginx.log || { cat /tmp/$APP-nginx.log; if [ -s "$prev" ]; then cp "$prev" "$conf"; else rm -f "$conf"; fi; die "Nginx 配置没通过，已还原"; }; systemctl enable -q nginx; systemctl reload-or-restart nginx; }
@@ -335,13 +338,13 @@ limit_conn_zone $binary_remote_addr zone=shop_conn:10m;'
   # RHEL 系默认禁止 Nginx 连本机端口
   if have getenforce && [ "$(getenforce)" = Enforcing ]; then setsebool -P httpd_can_network_connect 1 || warn "SELinux 设置失败，出现 502 时检查它"; fi
   # 新加了图片域名，旧证书里没有它，要重新申请
-  if [ -n "$DOMAIN" ] && [ -f "$cert/fullchain.pem" ] && { [ -z "$IMG" ] || openssl x509 -in "$cert/fullchain.pem" -noout -ext subjectAltName 2>/dev/null | grep -q "DNS:$IMG"; } && { [ -z "$W" ] || openssl x509 -in "$cert/fullchain.pem" -noout -ext subjectAltName 2>/dev/null | grep -q "DNS:$W"; }; then write_https; apply
+  if [ -n "$DOMAIN" ] && [ -f "$cert/fullchain.pem" ] && { [ -z "$IMG" ] || in_cert "$IMG"; } && { [ -z "$W" ] || in_cert "$W"; }; then write_https; apply
   else
     write_http; apply
     if [ -n "$DOMAIN" ]; then
       say "申请 HTTPS 证书"
       have certbot || { case "$PM" in dnf|yum) pkg epel-release || true ;; esac; pkg certbot || warn "certbot 安装失败"; }
-      if certbot certonly --webroot -w /var/www/html --cert-name "$DOMAIN" --expand -d "$DOMAIN" $([ -n "$IMG" ] && printf '%s %s' -d "$IMG") $([ -n "$W" ] && printf '%s %s' -d "$W") --non-interactive --agree-tos --deploy-hook 'systemctl reload nginx' $([ -n "$EMAIL" ] && printf '%s %s' -m "$EMAIL" || printf '%s' --register-unsafely-without-email); then
+      if certbot certonly --webroot -w /var/www/html --cert-name "$DOMAIN" --expand -d "$DOMAIN" $([ -n "$IMG" ] && printf '%s %s' -d "$IMG") $([ -n "$W" ] && printf '%s %s' -d "$W") --allow-subset-of-names --non-interactive --agree-tos --deploy-hook 'systemctl reload nginx' $([ -n "$EMAIL" ] && printf '%s %s' -m "$EMAIL" || printf '%s' --register-unsafely-without-email); then
         write_https; apply
         # RHEL 系装完 certbot 默认不自动续期，要手动打开
         for t in certbot.timer certbot-renew.timer; do systemctl enable --now "$t" >/dev/null 2>&1 && break; done || true
@@ -350,7 +353,8 @@ limit_conn_zone $binary_remote_addr zone=shop_conn:10m;'
   fi
 fi
 
-if [ -n "$IMG" ] && [ -f "/etc/letsencrypt/live/$DOMAIN/fullchain.pem" ] && [ "$(env_get IMG_HOST)" != "https://$IMG" ]; then env_set IMG_HOST "https://$IMG"; systemctl restart "$APP"; say "图片改走 https://$IMG"; fi
+if [ "$WEB" = nginx ] && [ -n "$IMG" ] && [ -f "$cert/fullchain.pem" ] && ! in_cert "$IMG"; then warn "图片域名 $IMG 没拿到证书，图片先走主域名。确认它已解析到这台服务器，再运行一次同样的命令"
+elif [ -n "$IMG" ] && [ -f "/etc/letsencrypt/live/$DOMAIN/fullchain.pem" ] && [ "$(env_get IMG_HOST)" != "https://$IMG" ]; then env_set IMG_HOST "https://$IMG"; systemctl restart "$APP"; say "图片改走 https://$IMG"; fi
 IP="$(curl -4fsS -m 5 https://api.ipify.org 2>/dev/null || hostname -I | awk '{print $1}')"
 if [ "$WEB" = none ]; then BASE="http://$IP:$PORT"; elif [ -n "$DOMAIN" ] && [ -f "$cert/fullchain.pem" ]; then BASE="https://$DOMAIN"; else BASE="http://${DOMAIN:-$IP}"; fi
 echo; say "部署完成"

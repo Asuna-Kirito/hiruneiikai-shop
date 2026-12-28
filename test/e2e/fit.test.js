@@ -10,7 +10,7 @@ const SIZES = [
   [320, 568], [360, 640], [375, 667], [390, 664], [390, 844], [412, 915], [430, 932], [600, 960], [768, 1024], [820, 1180], [1024, 1366], [667, 375], [844, 390], [932, 430],
 ];
 function measure(flow) {
-  const PARTS = '.who, .soonest, .next, .goods .hd em, .hd h2, .hd .to, .belt-view, .board, .board header, .board ul, .board .more, .soon h3, .soon a, .crest > i, .crest .lockup, .ways-h h2, .door, .more-links, #foot, .wall button, .say > *, .banner button', bad = [];
+  const PARTS = '.who, .soonest, .next, .hd em, .hd h2, .hd .to, .belt-view, .board, .board header, .board ul, .board .more, .soon h3, .soon a, .crest > i, .crest .lockup, .ways-h h2, .door, .more-links, #foot, .wall button, .say > *, .banner button', bad = [];
   const name = (e) => (e.closest('.soon') ? '近期场次 ' : '') + (e.className && typeof e.className === 'string' ? '.' + e.className.split(' ')[0] : e.tagName.toLowerCase());
   const hit = (a, b, d = 2) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > d && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > d;
   const top = document.querySelector('.top').getBoundingClientRect().bottom, dots = [...document.querySelectorAll('#dots button')].map((b) => b.getBoundingClientRect()).filter((r) => r.width).map((r) => { const x = (r.left + r.right) / 2, y = (r.top + r.bottom) / 2; return { left: x - 7, right: x + 7, top: y - 13, bottom: y + 13 }; });
@@ -20,12 +20,12 @@ function measure(flow) {
       const inList = e.closest('.soon ul'); // 横着滚的列表里，右边露一半正常
       if (r.top + box.scrollTop < Math.max(top, b.top) - 2) say(`${name(e)} 伸到顶上去了，滚不到`);
       if (r.bottom > innerHeight + 2 && !scrolls) say(`${name(e)} 伸到屏幕下面，滚不到`);
-      if (!inList && !e.matches('.goods .hd em, .belt-view') && (r.left < -2 || r.right > innerWidth + 2)) say(`${name(e)} 左右超出屏幕`);
-      if (!scrolls && !e.matches('.goods .hd em, .who, .belt-view, #foot')) for (const d of dots) if (hit(r, d, 0)) { say(`页码点压在 ${name(e)} 上`); break; }
+      if (!inList && !e.matches('.hd em, .belt-view') && (r.left < -2 || r.right > innerWidth + 2)) say(`${name(e)} 左右超出屏幕`);
+      if (!scrolls && !e.matches('.hd em, .who, .belt-view, #foot')) for (const d of dots) if (hit(r, d, 0)) { say(`页码点压在 ${name(e)} 上`); break; }
     }
     for (const e of page.querySelectorAll('.belt-btn button')) { const r = e.getBoundingClientRect(); if (r.width && dots.some((d) => r.left < d.right && r.right > d.left)) say('页码点压在商品带的箭头上'); }
     if (!scrolls || page.id === 'goods') for (const t of page.querySelectorAll('.belt-view')) { const s = getComputedStyle(t), end = t.getBoundingClientRect().right - parseFloat(s.getPropertyValue('--gutter') || 0); if (dots.some((d) => d.left < end)) say('页码点压在商品卡上'); }
-    const em = page.querySelector('.goods .hd em'); if (em && !flow) { const r = em.getBoundingClientRect(), end = r.right - (parseFloat(getComputedStyle(em).getPropertyValue('--gutter')) || 0); if (dots.some((d) => d.left < end && d.top < r.bottom - 8 && d.bottom > r.top + 8)) say('页码点压在 SHOP 上'); }
+    const em = page.querySelector('.hd em'); if (em && !flow) { const r = em.getBoundingClientRect(), end = r.right - (parseFloat(getComputedStyle(em).getPropertyValue('--gutter')) || 0); if (dots.some((d) => d.left < end && d.top < r.bottom - 8 && d.bottom > r.top + 8)) say('页码点压在 SHOP 上'); }
     if (page.id === 'goods' && (flow ? b.height > innerHeight : scrolls) && innerHeight >= 560) say('商店页一屏放不下');
     if (page.id === 'news' && !flow && scrolls && innerHeight >= 560 && innerWidth >= 900) say('公告页一屏放不下');
     for (let i = 0; i < parts.length; i++) for (let j = i + 1; j < parts.length; j++) { const [p, r] = parts[i], [q, s] = parts[j]; if (!p.contains(q) && !q.contains(p) && hit(r, s)) say(`${name(p)} 和 ${name(q)} 压在一起`); }

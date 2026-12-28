@@ -35,6 +35,10 @@ input::placeholder { color: #6c77a6; }
   .mine-open { min-height: 44px; padding: 0 16px; } .mine-open span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } .place { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 0 8px; } .place[hidden] { display: none; } .place span { grid-column: 2 / -1; grid-row: 2; font-size: 13px; }
 }
 
+@media (min-width: 641px) and (max-width: 800px) { .seg a { min-width: 88px; padding: 0 14px; } .find { flex-basis: 120px; } .tools { gap: 10px; } .mine-open { padding: 0 16px; } }
+/* 手机横着拿：高度只有三百多，标题带收起、筛选跟着滚走，把地方留给商品 */
+@media (max-height: 500px) and (max-width: 999px) { .band { display: none; } .tools { position: static; } }
+
 /* ---------- 商品格 ---------- */
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, max(210px, 15vw)), 1fr)); gap: 22px 18px; }
 @media (max-width: 640px) { .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 12px; } #shop { padding-top: 16px; } }
@@ -74,7 +78,7 @@ input::placeholder { color: #6c77a6; }
 .step input { width: 40px; min-height: 36px; padding: 0; border: 0; border-bottom: 2px solid var(--line); background: #fff; text-align: center; font: 700 18px/1 var(--num); }
 .step.grow { animation: grow .34s var(--pop); } @keyframes grow { from { transform: scaleX(.4); opacity: .4; } }
 .step { transform-origin: 100% 50%; } .step .none { font-size: 14px; color: var(--mute); padding: 0 8px; }
-.tile .step.has { background: #fff; }
+.tile .step.has { background: #fff; } @media (max-width: 359px) { .specs ul { padding-inline: 6px; } .specs .step button { width: 36px; } .specs .step input { width: 28px; } }
 
 /* ---------- 选展会 ---------- */
 .ask-h { margin: 10px 0 18px; font: 400 clamp(30px, 4vw, 44px)/1 var(--art); }

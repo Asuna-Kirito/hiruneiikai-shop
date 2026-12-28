@@ -4,7 +4,7 @@
    竖屏（手机、平板竖着拿）另有一套构图：画只占屏幕的一段，内容放在别处，互不遮挡。
    全部在显卡里算；没有 WebGL、要求减弱动态时，用样式里的静态图 */
 import { lean } from '/js/lib/net.js';
-import { mid } from '/js/lib/ui.js';
+import { choose, cropped, held, OWN, tall } from '/js/lib/pic.js';
 import { far, near } from '/js/lib/far.js';
 
 /* 着色器共用：屏幕上的一点 → 画里的颜色 */
@@ -41,8 +41,6 @@ void main(){float z=.35+q.z*q.z*1.3,y=fract(q.y-t*(.006+.012*q.w)*z);
   c=vec4(mix(mix(vec3(1.,.78,.42),vec3(1.,.90,.72),q.w),mix(vec3(1.,.55,.74),vec3(.45,.72,1.),step(.5,q.w)),w),a);}`;
 const GLOW = 'precision mediump float;varying vec4 c;void main(){float e=length(gl_PointCoord-.5)*2.,x=smoothstep(1.,0.,e);x=x*x*.75+smoothstep(.42,.3,e)*.6;gl_FragColor=vec4(c.rgb*x*c.a,x*c.a*.55);}';
 
-/** 内置的那幅。换图时文件名也要换，否则看过的人拿到的是旧缓存。crop 是手机版截的那一段 */
-const OWN = { a: '/img/scene/hoshino-2.webp', small: '/img/scene/hoshino-2-m.webp', depth: '/img/scene/depth.webp', slim: '/img/scene/hoshino-2-s.webp', wide: '/img/scene/hoshino-2-w.webp', crop: [.14375, 0, .625, 1] };
 const NIGHT = [.13, .17, .36], PLUM = [.20, .08, .20], SKY = [.176, .235, .42];
 /* 每一页镜头停在哪：x y 是画面中心在画里的位置，z 放大几倍，w c 是蒙多少、什么颜色（内容多的页压暗一点，字才看得清）。
    at 是把 x 那一点放在屏幕横向的什么位置（不写就在正中），窗口宽窄变了脸也不会被裁掉。
@@ -55,7 +53,7 @@ const TALL = {
   hero: { x: .535, y: 0, z: 1, w: 0, t: .24, b: 1, base: SKY }, news: { x: .27, y: .04, z: 1.12, w: 0, t: 0, b: .40, base: NIGHT }, goods: { x: .555, y: .36, z: 1.45, w: 0, t: 0, b: .42, base: PLUM },
   follow: { x: .36, y: .7, z: 1.3, w: .42 }, page: { x: .6, y: .6, z: 1.6, w: .55 },
 };
-export const tall = () => innerWidth / innerHeight < .86;
+export { tall };
 
 export function scene(canvas) {
   const gl = canvas.getContext('webgl', { alpha: true, premultipliedAlpha: true, antialias: false, powerPreference: 'low-power' });
@@ -83,15 +81,14 @@ export function scene(canvas) {
   const blank = (v) => upload(() => gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([v, v, v, 255])));
   const flat = blank(90), dark = blank(40); let depth = flat;
   function load(src, second = false) {
-    const i = new Image(); i.crossOrigin = 'anonymous'; i.decoding = 'async'; i.src = second ? near(src) : far(src);
-    return i.decode().then(() => {
+    const i = new Image(), mine = !second && held(src); i.crossOrigin = 'anonymous'; i.decoding = 'async';
+    return Promise.resolve(mine || (second ? near(src) : far(src))).then((u) => { i.src = u; return i.decode(); }).then(() => {
       if (dead) return null;
       let from = i; if (Math.max(i.naturalWidth, i.naturalHeight) > LIMIT) { const k = LIMIT / Math.max(i.naturalWidth, i.naturalHeight); from = Object.assign(document.createElement('canvas'), { width: i.naturalWidth * k, height: i.naturalHeight * k }); from.getContext('2d').drawImage(i, 0, 0, from.width, from.height); }
       return { tex: upload(() => gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, from)), ratio: i.naturalWidth / i.naturalHeight };
     }, () => (second ? null : load(src, true))); // 图片域名连不上，就回本站取
   }
-  const cropped = () => innerWidth < 700 && tall(); // 只有手机竖着拿才用裁过的那张，宽屏用整幅
-  const get = (url) => { const src = (url && (thin || innerWidth < 700) ? mid(url) : url) || (cropped() ? (thin ? OWN.slim : OWN.small) : thin ? OWN.wide : OWN.a); if (!art.has(src)) { const x = { tex: dark, ratio: 2, ok: false }; x.done = load(src).then((r) => { if (r) { Object.assign(x, r, { ok: true, at: performance.now() }); wake(1200); } return x; }); art.set(src, x); } return art.get(src); };
+  const get = (url) => { const src = choose(url, thin); if (!art.has(src)) { const x = { tex: dark, ratio: 2, ok: false }; x.done = load(src).then((r) => { if (r) { Object.assign(x, r, { ok: true, at: performance.now() }); wake(1200); } return x; }); art.set(src, x); } return art.get(src); };
 
   let raf = 0, last = 0, busy = 0, dpr = 1, half = 1, slow = 0, weak = false, dir = 1, start = -9e9, long = 1, prev = null, cur = null;
   const mouse = { x: -999, y: -999, tx: -999, ty: -999, f: 0, tf: 0, px: 0, py: 0 };

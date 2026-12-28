@@ -97,10 +97,11 @@ npm run backup    # 热备份数据库和图片到 backups/
 | `private/js/` | 后台，一页一个文件 |
 | `public/vendor/` | GSAP、canvas-confetti、二维码库 |
 | `src/locales/` | 界面文字的繁体、英文、日文，键就是中文原文 |
-| `public/js/lib/scene.js`、`public/img/scene/` | 主页的背景画：镜头位置、翻页散成粒子、灯火。内置的画只有 1920 像素宽的压缩版 |
+| `public/js/lib/scene.js`、`public/img/scene/` | 主页的背景画：镜头位置、翻页散成粒子、灯火。内置的画是 2560 像素宽的压缩版 |
 | `tools/demo.js` | 放入、清掉示例内容 |
 | `build/` | 打包好的前端，`npm run build` 生成。和源码对不上时网站会直接用源码，只是慢一些 |
 | `data/` | 数据库和上传的图片（**要备份的就是它**） |
+| `docs/DEPLOY.md` | 部署方案：域名、CDN、加速、扛流量 |
 | `docs/API.md` | 接口清单 |
 | `deploy.sh`、`deploy/nginx.conf` | 一键部署；想自己配 Nginx 时参考 |
 
@@ -196,43 +197,7 @@ sudo systemctl start shop
 
 备份里有邮箱服务的密码和顾客邮箱，别放到公开的地方。备份和网站在同一台机器上，机器没了就一起没了。至少每周把 `backups/` 拷一份到别处。
 
-### 域名和 Cloudflare
-
-DNS 三条记录，都指向服务器 IP：
-
-| 名称 | 云朵 | 用途 |
-|---|---|---|
-| `@` | 灰（仅 DNS） | 网页和下单，走服务器自己的三网直连 |
-| `www` | 灰 | 自动跳到主域名 |
-| `cdn` | 黄（代理） | 图片、字体、动画库，不占服务器带宽 |
-
-```
-sudo bash deploy.sh --domain 你的域名.com --www --img cdn.你的域名.com --email 你的邮箱
-```
-
-第一次申请证书时，先把 `cdn` 也设成灰云，部署成功后再点成黄云。Cloudflare 里：SSL/TLS 选“完全（严格）”；打开 HTTP/3；Caching → Cache Rules 加一条，主机名等于 `cdn.你的域名.com` 就“符合缓存条件”，边缘 TTL 选“遵循源站”。**不要**给这个域名开“Under Attack”，图片会过不去。
-
-图片域名连不上时，网页会自动回主域名取。想整个停用：把 `/opt/shop/.env` 里的 `IMG_HOST` 清空，再 `sudo bash deploy.sh restart`。
-
-### 备案
-
-香港服务器本身不需要 ICP 备案。已有备案的域名如果只解析到境外，原接入商核查时可能取消接入或注销备案；动手前先问接入商。想保留备案、又要大陆访问快，用国内 CDN 加香港源站。备案号在后台“主页”最下面填，页脚自动显示。
-
-### 要不要多地集群
-
-不要。订单、库存、取件码必须只有一份权威数据，多地同时写就要解决跨洋同步和冲突，换来的故障点比单机还多。一台香港服务器加 CDN 就够：图片和页面由各地 CDN 节点出，只有下单这类小请求回源。
-
-以后真要防单机故障，做**冷备**：第二台机器装好同样的程序，定时同步备份，主机挂了就恢复备份、改 DNS。
-
-### 被 DDoS 怎么办
-
-大流量攻击在机房入口就把带宽打满了，服务器里装什么都没用，只能靠前面的 CDN 或高防扛：
-
-1. 域名接入 CDN（Cloudflare 免费版就有 DDoS 防护），部署时加 `--cdn`。
-2. 服务器安全组只放行 CDN 的 IP 段访问 80 和 443，源站 IP 不要外泄。
-3. 正被攻击时，在 CDN 打开质询模式（Cloudflare 叫 Under Attack）。
-
-小规模的刷接口由 Nginx 和程序内的限流处理。
+域名、CDN、Cloudflare 优选、扛大流量、备案、被攻击怎么办、把本机内容搬上去，都在 [docs/DEPLOY.md](docs/DEPLOY.md)。
 
 ### 99.9% 可用
 

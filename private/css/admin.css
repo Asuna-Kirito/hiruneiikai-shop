@@ -185,9 +185,11 @@ table { width: 100%; border-collapse: collapse; font-size: 14px; } td, th { padd
   body:has(.paper-list) > :not(.paper-list) { display: none !important; } body:has(.paper-list) { display: block; padding: 0; margin: 0; background: #fff; }
   .paper-list { display: block; color: #000; font-size: 12px; } .paper-list h1 { font-size: 20px; } .paper-list table { width: 100%; border-collapse: collapse; } .paper-list th, .paper-list td { padding: 5px 8px; border-bottom: 1px solid #999; text-align: left; vertical-align: top; } .paper-list tr { break-inside: avoid; } .paper-list td:first-child { font-size: 18px; font-weight: 700; } .paper-list thead { display: table-header-group; } .paper-list .box i { display: block; width: 15px; height: 15px; border: 1.5px solid #000; }
 }
+input[type=date] { min-width: 0; padding-inline: 8px !important; }
 /* 滑动：卡片移开时露出要做的事 */
-@media (hover: none) { #list .card { position: relative; touch-action: pan-y; } #list { overflow-x: clip; }
-  #list .card.pending::before, #list .card.picked_up::before, .can-cancel .card.pending::after { position: absolute; top: -2px; bottom: -2px; width: 100vw; display: grid; align-items: center; padding: 0 26px; font: 400 24px/1 var(--art); transition: background .15s; }
+@media (hover: none) { #list .card { position: relative; touch-action: pan-y; } #list { overflow-x: clip; } #list .card[style*=trans] { z-index: 2; }
+  #list .card:not([style*=trans])::before, #list .card:not([style*=trans])::after { display: none !important; } /* 只在滑动时露出：平板有两列，常驻的话会盖住旁边那张 */
+  #list .card.pending::before, #list .card.picked_up::before, .can-cancel .card.pending::after { position: absolute; top: -2px; bottom: -2px; width: 100%; display: grid; align-items: center; padding: 0 26px; font: 400 24px/1 var(--art); transition: background .15s; }
   #list .card.pending::before { content: '取货'; right: 100%; margin-right: 10px; justify-items: end; background: #cdeedd; color: #14613f; } #list .card.picked_up::before { content: '撤回'; right: 100%; margin-right: 10px; justify-items: end; background: #dfe6fb; color: var(--ink); }
   .can-cancel .card.pending::after { content: '取消'; left: 100%; margin-left: 10px; background: #ffe0e8; color: #a5124f; }
   #list .card[data-go=right]::before { background: #1f9d66; color: #fff; } #list .card[data-go=left]::after { background: var(--rose); color: #fff; } }
