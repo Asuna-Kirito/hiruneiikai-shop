@@ -280,3 +280,15 @@ test('限购换顺序绕不过；批量取消重复 ID 不多退库存；后来�
   await admin('POST', `/api/admin/orders/${o2.id}/cancel`, {});
   assert.equal(await stock(a.id), 10);
 });
+
+test('摊主处理缺货：拿掉一件重算金额、写给顾客看；拿光等于取消；取消带原因', async (t) => {
+  const { guest, admin, E, product, order, stock } = await boot(t), [a, b] = (await product()).skus, see = async (o) => (await guest('POST', '/api/orders/lookup', { orderNo: o.orderNo })).json.order;
+  const o = (await order([{ skuId: a.id, qty: 1, price: 1000 }, { skuId: b.id, qty: 2, price: 1500 }])).json.order;
+  assert.equal(await stock(b.id), 3);
+  assert.equal(code(await admin('POST', `/api/admin/orders/${o.id}/remove-item`, { skuId: b.id, note: '印坏了', version: 9 })), 'ORDER_CHANGED');
+  await admin('POST', `/api/admin/orders/${o.id}/remove-item`, { skuId: b.id, note: '印坏了', soldOut: true, version: 1 });
+  let x = await see(o); assert.deepEqual([x.status, x.totalAmount, x.items.length, x.note], ['pending', 1000, 1, '徽章 B ×2：印坏了']); assert.equal(await stock(b.id), 0, '标成售罄，不退回去接着卖');
+  await admin('POST', `/api/admin/orders/${o.id}/remove-item`, { skuId: a.id, note: '', soldOut: false, version: 2 }); x = await see(o); assert.deepEqual([x.status, x.cancelBy], ['cancelled', 'admin']);
+  await admin('PUT', `/api/admin/events/${E}/goods`, { goods: [{ skuId: b.id, stock: 5 }] }); const o2 = (await order([{ skuId: b.id, qty: 2, price: 1500 }])).json.order;
+  await admin('POST', `/api/admin/orders/${o2.id}/cancel`, { note: '摊位有变动' }); x = await see(o2); assert.deepEqual([x.note, x.items.length, await stock(b.id)], ['摊位有变动', 1, 5]);
+});

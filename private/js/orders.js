@@ -1,7 +1,7 @@
 /* 订单：查码、核销、撤回、取消、筛选、导出。取货员只看得到自己的展会 */
 import { $, $$, html, icon, put, raw, when, yuan } from '/js/lib/dom.js';
 import { ask, busy, toast } from '/js/lib/ui.js';
-import { api, can, ctx, eventBox, fail, loadEvents, none, opts, RANGES, rangeBox, route, span, sw, view } from '/admin/js/core.js';
+import { api, can, ctx, eventBox, fail, loadEvents, none, opts, panel, RANGES, rangeBox, route, span, sw, view } from '/admin/js/core.js';
 import { audio } from '/admin/js/sound.js';
 import { goods, loadProducts } from '/admin/js/products.js';
 
@@ -62,10 +62,17 @@ function draw() {
   put($('#bulk'), sel.size ? html`<div class="bulk"><b class="num">${sel.size}</b><button class="btn soft sm" data-act="sel-src">选同来源</button><button class="btn warn sm" data-act="bulk">批量取消</button><button class="ico" data-act="sel-none" aria-label="取消选择">${icon('x')}</button></div>` : '');
 }
 const card = (o, many) => { const p = o.status === 'pending', n = o.items.reduce((s, i) => s + i.qty, 0); return html`<article class="card ${o.status} ${fresh.has(o.id) ? 'new' : ''} ${sel.has(o.id) ? 'sel' : ''}"><header>${p && can('admin') && html`<label class="pick"><input type="checkbox" data-act="o-sel" data-id="${o.id}" aria-label="选中 ${o.pickupCode}" ${raw(sel.has(o.id) ? 'checked' : '')}></label>`}<span class="num c">${o.pickupCode}</span><span>${o.customerLabel}${!p && html`<br>${o.cancelBy === 'expired' ? '超时取消' : STATUS[o.status]}`}</span>${p && can('admin') && html`<button class="ico" data-act="o-cancel" data-id="${o.id}" aria-label="取消订单">${icon('trash')}</button>`}</header>
-    ${many && html`<p class="at-event">${o.event?.name}</p>`}<ul>${o.items.map((i) => html`<li><span>${i.name} <span class="mute">${i.spec}</span></span><b>×${i.qty}</b></li>`)}</ul>
+    ${many && html`<p class="at-event">${o.event?.name}</p>`}<ul>${o.items.map((i) => html`<li><span>${i.name} <span class="mute">${i.spec}</span></span><b>×${i.qty}</b>${p && can('admin') && html`<button class="gone" data-act="o-gone" data-id="${o.id}" data-sku="${i.skuId}">没货</button>`}</li>`)}</ul>${o.note && html`<p class="note">${o.note}</p>`}
     <footer><span class="num">${yuan(o.totalAmount)}<small>${n} 件</small></span>${p ? html`<button class="btn" data-act="o-pickup" data-id="${o.id}">${icon('check')}取货</button>` : o.status === 'picked_up' && html`<button class="btn soft sm" data-act="o-undo" data-id="${o.id}">撤回</button>`}</footer>
     <small>${o.orderNo}　${when(o.createdAt).slice(5)}${o.pickedUpAt && html` 取于 ${when(o.pickedUpAt).slice(5)}`}${p && o.version > 1 && '　改过单'}${o.email && html`<br><span class="sel">${o.email}</span>`}${o.source && html`　来源 ${o.source}`}</small></article>`; };
 
+/** 选个原因或自己写一句，顾客会在订单里看到；开了邮箱服务还会发邮件 */
+function reason({ title, tip, chips, check = '', ok, run }) {
+  panel({ title, data: { note: chips[0], soldOut: !!check }, saveText: ok,
+    body: (p) => html`<p class="hint">${tip}顾客会在「我的订单」里看到你写的话${ctx.mail ? '，也会收到邮件' : ''}。</p><div class="why">${chips.map((c) => html`<button type="button" class="btn soft sm" data-why="${c}">${c}</button>`)}</div><label class="f">告诉顾客<textarea name="note" maxlength="100">${p.note}</textarea></label>${check && sw('soldOut', true, check)}`,
+    setup(d, p) { d.addEventListener('click', (e) => { const c = e.target.closest('[data-why]')?.dataset.why; if (c) { p.note = c; $('[name=note]', d).value = c; } }); },
+    save: (p) => run(p.note, p.soldOut) });
+}
 const row = (b) => rows.find((o) => o.id === Number(b.dataset.id));
 async function undo(id) {
   try { const r = await api('POST', `/api/admin/orders/${id}/undo-pickup`, {}); toast(r.codeChanged ? `已撤回，新取件码 ${r.order.pickupCode}` : '已撤回', r.codeChanged); } catch (e) { fail(e); }
@@ -95,11 +102,15 @@ export const orderActs = {
     await loadOrders();
   }),
   'o-undo': (b) => busy(b, () => undo(Number(b.dataset.id))),
-  async 'o-cancel'(b) {
+  'o-cancel'(b) {
     const o = row(b);
-    if (!(await ask({ title: `取消 ${o.pickupCode}？`, body: '不能恢复，库存会退回', ok: '取消订单', cancel: '保留', danger: true }))) return;
-    await busy(b, () => api('POST', `/api/admin/orders/${o.id}/cancel`, {}).then(() => toast('已取消')).catch(fail));
-    loadOrders();
+    reason({ title: `取消 ${o.pickupCode}`, tip: '整笔取消，不能恢复，库存会退回。', chips: ['没货了', '摊位有变动', '重复下单', '联系不上'], ok: '取消订单', run: async (note) => { await api('POST', `/api/admin/orders/${o.id}/cancel`, { note }); toast('已取消'); loadOrders(); } });
+  },
+  /** 只有其中一件没货：拿掉它，其余照常取 */
+  'o-gone'(b) {
+    const o = row(b), i = o.items.find((x) => x.skuId === Number(b.dataset.sku)), last = o.items.every((x) => x.skuId === i.skuId);
+    reason({ title: `${i.name} ${i.spec} 没货`, tip: last ? '这笔订单只有这一件，拿掉后整笔取消。' : '从这笔订单里拿掉，金额自动重算，其余照常取。', chips: ['没货了', '有瑕疵', '改为网购'], check: '这一场标成售罄，别人不能再下单', ok: '拿掉',
+      run: async (note, soldOut) => { await api('POST', `/api/admin/orders/${o.id}/remove-item`, { skuId: i.skuId, note, soldOut, version: o.version }); toast('已拿掉，顾客那边会看到'); loadOrders(); } });
   },
 };
 

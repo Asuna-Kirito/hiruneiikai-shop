@@ -60,8 +60,8 @@ test('多规格：点“选规格”就地加减，按钮上显示总数；库�
 test('电脑侧栏能收起再打开，刷新后记得；手机底部条点开、返回键收起', async (t) => {
   const s = await boot(t, { context: DESK }), p = s.page;
   await s.product(); await s.shop();
-  assert.ok(await p.locator('#cart').isHidden(), '空的时候不占地方');
-  await s.add(); await p.waitForSelector('#cart:not([hidden])');
+  await p.waitForSelector('#cart:has-text("购物车是空的")'); assert.equal(await p.textContent('.bagbox .dot'), '0'); assert.ok(await p.locator('[data-act=checkout]').isDisabled());
+  await s.add(); await p.waitForSelector('#cart .line');
   await p.click('[data-act=cart-close]'); await p.waitForSelector('#carttab:not([hidden])');
   await p.reload(); await p.waitForSelector('#carttab:not([hidden])'); assert.ok(await p.locator('#cart').isHidden());
   await p.click('#carttab'); await p.waitForSelector('#cart:not([hidden]) .line');
@@ -79,9 +79,9 @@ test('多场展会：先选在哪儿取；各场商品不同，购物车互不�
   await p.click('.chip[data-c="广州"]'); assert.equal(await p.locator('.shows li').count(), 1); await p.click('.chip[data-c=""]');
   await p.click('.shows button:has-text("上海场")'); await p.waitForSelector('#list'); assert.equal(await p.locator('#list .tile').count(), 2);
   await s.add();
-  await p.click('.place'); await p.click('#sheet .shows button:has-text("广州场")'); await p.waitForFunction(() => document.querySelectorAll('#list .tile').length === 1);
-  assert.ok(await p.locator('#cart').isHidden(), '换一场，购物车是空的');
-  await p.click('.place'); await p.click('#sheet .shows button:has-text("上海场")'); await p.waitForSelector('#cart:not([hidden]) .line'); assert.deepEqual(await s.cart(), [1]);
+  await p.click('[data-act=events]'); await p.click('#sheet .shows button:has-text("广州场")'); await p.waitForFunction(() => document.querySelectorAll('#list .tile').length === 1);
+  assert.equal(await p.textContent('.bagbox .dot'), '0', '换一场，购物车是空的');
+  await p.click('[data-act=events]'); await p.click('#sheet .shows button:has-text("上海场")'); await p.waitForSelector('#cart .line'); assert.deepEqual(await s.cart(), [1]);
   await p.goto(`${s.base}/shop?e=${b.id}#/`); await p.waitForSelector('.place b:has-text("广州场")'); assert.equal(new URL(p.url()).search, '');
 });
 
@@ -89,7 +89,9 @@ test('网购：只列有链接的，点了打开对应店铺；没有加购按�
   const s = await boot(t, { context: DESK }), p = s.page;
   await s.product({ name: '只在现场' }); await s.product({ name: '网上有', events: [], links: { taobao: 'https://item.taobao.com/item.htm?id=1', booth: 'https://x.booth.pm/items/2' } });
   await s.ctx.route(/taobao|booth\.pm/, (r) => r.fulfill({ body: 'ok' }));
-  await s.shop(); await p.click('[data-m=online]'); await p.waitForSelector('.buy');
+  await s.shop(); await p.click('.seg a[href*=online]'); await p.waitForSelector('.buy'); assert.equal(new URL(p.url()).pathname, '/shop/online', '有自己的网址'); assert.ok(await p.locator('#cart').isHidden());
+  const w0 = await p.locator('.seg a').evaluateAll((l) => l.map((a) => Math.round(a.getBoundingClientRect().width))); assert.equal(w0[0], w0[1], '两个按钮一样宽');
+  await p.goBack(); await p.waitForSelector('#list .step'); await p.goForward(); await p.waitForSelector('.buy'); await p.reload(); await p.waitForSelector('.buy');
   assert.deepEqual([await p.locator('#list .tile').count(), await p.locator('.buy').count(), await p.locator('#list .step').count()], [1, 2, 0]);
   const [w] = await Promise.all([s.ctx.waitForEvent('page'), p.click('.buy.taobao')]); assert.match(w.url(), /item\.taobao\.com/);
   await p.waitForSelector('.leave', { state: 'detached' });
@@ -102,7 +104,7 @@ test('搜索、分类、排序、喜欢、翻页、跳页；去主页再回来�
   await s.shop(); assert.equal(await p.locator('#list .tile').count(), 20);
   const first = () => p.locator('#list h3').first().textContent();
   await p.click('.pager [data-p="3"]:not(.ico)'); assert.equal(await first(), '商品41'); assert.equal(await p.locator('#list .tile').count(), 5);
-  await p.click('#nav a[href="/"]'); await p.waitForSelector('#hero'); await p.goBack(); await p.waitForSelector('#list .tile'); assert.equal(await first(), '商品41');
+  await p.click('#nav a[href="/"]'); await p.waitForSelector('#hero', { state: 'attached' }); await p.goBack(); await p.waitForSelector('#list .tile'); assert.equal(await first(), '商品41');
   await p.selectOption('#sort', 'high'); assert.equal(await first(), '商品45');
   await p.click('.chip[data-c="双"]'); assert.equal(await first(), '商品44');
   await p.fill('#q', '商品12'); assert.equal(await p.locator('#list .tile').count(), 1);
@@ -116,9 +118,10 @@ test('头部铺满整屏宽，往下滚时吸住', async (t) => {
   const s = await boot(t, { context: { viewport: { width: 1900, height: 1000 } } }), p = s.page;
   for (let i = 0; i < 24; i++) await s.product({ name: 'x' + i }); await s.shop();
   const box = async (q) => p.locator(q).boundingBox();
-  for (const q of ['.band', '.tools', '.band .hd em']) { const b = await box(q); assert.ok(b.x <= 0 && b.x + b.width >= 1900, q); }
+  for (const q of ['.band', '.tools']) { const b = await box(q); assert.ok(b.x <= 0 && b.x + b.width >= 1900, q); }
   await p.evaluate(() => scrollTo(0, 700)); await nap(100);
   assert.ok((await box('.tools')).y < 220 && (await box('.band')).y >= 60);
+  const c = await box('#cart'), h = await box('#shead'); assert.ok(c.y >= h.y + h.height, '购物车在头部下面，不被压住');
 });
 
 test('看图：放大、切换、返回键只关图；详情里滑图不被别的商品卖出打断', async (t) => {
@@ -138,7 +141,7 @@ test('快速开关弹层、连按两次 Esc，都不会卡住页面', async (t) 
   const s = await boot(t, { context: DESK }), p = s.page, x = await s.product();
   await s.shop();
   for (let i = 0; i < 12; i++) { await p.evaluate((h) => { location.hash = h; }, i % 2 ? '#/' : '#/p/' + x.id); await nap(i * 12); }
-  await p.evaluate(() => { location.hash = '#/orders'; }); await p.waitForSelector('#sheet[open] .findbox');
+  await p.evaluate(() => { location.hash = '#/orders'; }); await p.waitForSelector('#sheet[open] .lost');
   await p.keyboard.press('Escape'); await p.keyboard.press('Escape');
   await p.waitForFunction(() => !document.querySelector('#sheet').open && document.documentElement.style.overflow === '');
 });
@@ -148,9 +151,9 @@ test('各种屏幕：没有横向滚动，能点的都不小于 40px', async (t)
   await s.product({ name: '名字特别特别特别长的一个商品名称超出一行', category: '纸制品', skus: [{ specName: '规格名也很长很长很长的一种', price: 123456 }, { specName: 'B', price: 1 }] }); await s.product({ links: { taobao: 'https://item.taobao.com/1' } });
   for (const [width, height] of [[320, 568], [390, 844], [768, 1024], [844, 390], [1024, 768], [1440, 900], [2560, 1300]]) {
     const p = await (await s.context({ viewport: { width, height }, isMobile: width < 900, hasTouch: width < 900 })).newPage();
-    for (const path of ['/', '/shop', '/shop#/p/1', '/shop#/orders']) {
-      await p.goto(s.base + path); await p.waitForSelector(path === '/' ? '#foot h3' : '#list .tile'); if (path === '/shop') await s.add(p); await nap(450);
-      const r = await p.evaluate(() => ({ over: document.documentElement.scrollWidth - innerWidth, small: [...document.querySelectorAll('button, .btn, select, nav a')].filter((e) => { const b = e.getBoundingClientRect(); return b.width && getComputedStyle(e).visibility !== 'hidden' && !e.closest('.sheet:not([open])') && (b.height < 40 || b.width < 34) && !e.closest('#foot'); }).map((e) => e.outerHTML.slice(0, 90)) }));
+    for (const path of ['/', '/shop', '/shop/online', '/shop#/p/1', '/shop#/orders']) {
+      await p.goto(s.base + path); await p.waitForSelector(path === '/' ? '#foot p' : '#list .tile', { state: 'attached' }); if (path === '/shop') await s.add(p); await nap(450);
+      const r = await p.evaluate(() => ({ over: document.documentElement.scrollWidth - innerWidth, small: [...document.querySelectorAll('button, .btn, select, header nav a')].filter((e) => { const b = e.getBoundingClientRect(); return b.width && getComputedStyle(e).visibility !== 'hidden' && !e.closest('.sheet:not([open])') && (b.height < 40 || b.width < 34) && !e.closest('#foot'); }).map((e) => e.outerHTML.slice(0, 90)) }));
       assert.ok(r.over <= 0, `${width} ${path} 横向溢出 ${r.over}`); assert.deepEqual(r.small, [], `${width} ${path}`);
     }
     await p.context().close();
@@ -175,5 +178,19 @@ test('恶意内容不会执行；图片坏了用占位图', async (t) => {
   const a = await s.product({ name: x, description: x, category: '"><b>x', skus: [{ specName: x, price: 1 }], images: ['/uploads/' + '0'.repeat(32) + '.png'] });
   await s.shop('#/p/' + a.id); await p.waitForSelector('.rows'); await nap(300);
   assert.match(await p.locator('.shots img').getAttribute('src'), /placeholder/);
-  await p.goto(s.base + '/'); await p.waitForSelector('.belt .tile'); await nap(300);
+  await p.goto(s.base + '/'); await p.waitForSelector('.belt .tile', { state: 'attached' }); await nap(300);
+});
+
+test('飞进购物车的图，从点的那件商品出发（第一下也是）', async (t) => {
+  const s = await boot(t, { context: DESK }), p = s.page; for (let i = 0; i < 3; i++) await s.product({ name: 'x' + i, sort: 9 - i }); await s.product({ name: '多规格', sort: 0, skus: [{ specName: 'A', price: 1 }, { specName: 'B', price: 2 }] }); await s.shop(); await nap(500);
+  await p.evaluate(() => { window.F = []; new MutationObserver((l) => l.forEach((m) => m.addedNodes.forEach((n) => { if (n.className === 'fly') { const r = n.getBoundingClientRect(); window.F.push(r.left + r.width / 2); } }))).observe(document.body, { childList: true }); });
+  const mid = async (i) => { const b = await p.locator('#list .shot').nth(i).boundingBox(); return b.x + b.width / 2; };
+  for (const i of [2, 1]) { await p.locator('#list .tile').nth(i).locator('[data-act=inc]').click(); await nap(80); assert.ok(Math.abs((await p.evaluate(() => window.F.at(-1))) - await mid(i)) < 12, `第 ${i + 1} 件`); }
+  await p.click('.spec'); await p.locator('.specs .add').first().click(); await nap(80); assert.ok(Math.abs((await p.evaluate(() => window.F.at(-1))) - await mid(3)) < 12, '多规格');
+});
+
+test('背景铺满整屏，底部不缺一截', async (t) => {
+  const s = await boot(t, { context: DESK }), p = s.page; for (let i = 0; i < 9; i++) await s.product({ name: 'x' + i }); await s.shop(); await nap(600);
+  const png = (await p.screenshot()).toString('base64'), rows = await p.evaluate(async (d) => { const i = new Image(); i.src = 'data:image/png;base64,' + d; await i.decode(); const c = Object.assign(document.createElement('canvas'), { width: i.width, height: i.height }), g = c.getContext('2d'); g.drawImage(i, 0, 0); let n = 0; for (let y = i.height - 1; y > 0; y--) { const q = g.getImageData(1040, y, 340, 1).data, v = new Set(); for (let x = 0; x < q.length; x += 4) v.add(q[x] << 16 | q[x + 1] << 8 | q[x + 2]); if (v.size > 3) break; n++; } return n; }, png);
+  assert.ok(rows < 12, `底部有 ${rows} 行空白`);
 });

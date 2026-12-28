@@ -1,17 +1,21 @@
 /* 图片、提示、确认框 */
 import { $, $$, html, put, raw } from '/js/lib/dom.js';
+import { t } from '/js/lib/i18n.js';
 
 /* ---------- 图片兜底：全站任何 img 加载失败都换成占位图 ---------- */
 document.addEventListener('error', (e) => {
-  const t = e.target;
-  if (t.tagName !== 'IMG' || t.dataset.failed) return;
-  t.dataset.failed = '1';
-  t.src = '/img/placeholder.svg';
+  const el = e.target;
+  if (el.tagName !== 'IMG' || el.dataset.failed) return;
+  el.dataset.failed = '1';
+  el.src = '/img/placeholder.svg';
 }, true);
 /** 列表用小图，弹层看原图 */
 export const small = (u) => (u && u.startsWith('/uploads/') ? '/uploads/s/' + u.slice(9) : u);
 export const pic = (src, alt = '', lazy = true) =>
   html`<img src="${small(src) || '/img/placeholder.svg'}" alt="${alt}" ${raw(lazy ? 'loading="lazy"' : '')} decoding="async" draggable="false">`;
+
+/* 作品图是花钱约的稿：不给右键、拖走、长按另存。二维码和取件单例外 */
+for (const ev of ['contextmenu', 'dragstart']) document.addEventListener(ev, (e) => { if (e.target.closest?.('.lb:not(.can-save), .kv') || (e.target.tagName === 'IMG' && e.target.src.includes('/uploads/') && !e.target.closest('.qr-box, .panel, .lib, .can-save'))) e.preventDefault(); });
 
 /* ---------- 提示 ---------- */
 let toastTimer;
@@ -29,20 +33,20 @@ export function toast(msg, err = false, action = null) {
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => d.remove(), err || action ? 4500 : 2000);
 }
-export async function copy(text, done = '已复制') {
+export async function copy(text, done = t('已复制')) {
   try { await navigator.clipboard.writeText(text); } catch {
-    const t = Object.assign(document.createElement('textarea'), { value: text, readOnly: true });
-    t.style.cssText = 'position:fixed;opacity:0';
-    ($$('dialog[open]').at(-1) || document.body).append(t);
-    t.select(); t.setSelectionRange(0, text.length);
+    const area = Object.assign(document.createElement('textarea'), { value: text, readOnly: true });
+    area.style.cssText = 'position:fixed;opacity:0';
+    ($$('dialog[open]').at(-1) || document.body).append(area);
+    area.select(); area.setSelectionRange(0, text.length);
     const ok = document.execCommand('copy');
-    t.remove();
-    if (!ok) return toast('复制失败，请长按复制', true);
+    area.remove();
+    if (!ok) return toast(t('复制失败，请手动选中复制'), true);
   }
   toast(done);
 }
 /** 返回 true / false */
-export function ask({ title, body = '', ok = '确定', cancel = '返回', danger = false }) {
+export function ask({ title, body = '', ok = t('确定'), cancel = t('返回'), danger = false }) {
   return new Promise((done) => {
     const d = document.createElement('dialog');
     d.className = 'ask';

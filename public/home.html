@@ -1,39 +1,30 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="{{lang}}">
 <head>
 <meta charset="utf-8">
 <style>@view-transition { navigation: auto; }</style><!-- 必须内联：放外部样式里，首次计算样式时常常还没到，换页动画会被中止并报错 -->
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#a5d8ff">
+<meta name="theme-color" content="#ffffff">
 <meta name="format-detection" content="telephone=no">
 <link rel="icon" href="/img/icon.svg" type="image/svg+xml">
 <link rel="preload" href="/fonts/smiley-ui.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/fonts/chakra-petch-latin-700-italic.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="/img/sky/near.webp" as="image" media="(min-width: 700.1px)"><link rel="preload" href="/img/sky/near-s.webp" as="image" media="(max-width: 700px)">
 <link rel="stylesheet" href="/css/fonts.css"><link rel="stylesheet" href="/css/base.css"><link rel="stylesheet" href="/css/chrome.css"><link rel="stylesheet" href="/css/home.css">
 <title>{{title}}</title>
 <meta name="description" content="{{desc}}">
 <meta property="og:title" content="{{title}}">
 <meta property="og:description" content="{{desc}}">
 {{preload}}
-<script defer src="/vendor/gsap.min.js"></script><script defer src="/vendor/ScrollTrigger.min.js"></script><script defer src="/vendor/Draggable.min.js"></script><script defer src="/vendor/InertiaPlugin.min.js"></script>
+<script defer src="/vendor/gsap.min.js"></script><script defer src="/vendor/Draggable.min.js"></script><script defer src="/vendor/InertiaPlugin.min.js"></script>
 </head>
 <body>
-<div class="sky" aria-hidden="true"><i class="cl a" data-t="150" data-at=".62"></i><i class="cl b" data-t="210" data-at=".18"></i></div>
-<header class="top"><a class="brand" href="/" aria-label="{{title}}" id="brand"></a><nav id="nav" aria-label="主导航"></nav></header>
+<canvas id="paper" aria-hidden="true"></canvas>
+<svg class="rings" viewBox="-500 -500 1000 1000" aria-hidden="true"><g><circle r="470" stroke-width="3"/><circle r="440" stroke-width="24" stroke-dasharray="4 14.430"/><circle r="330" stroke-width="2"/></g><g><circle r="386" stroke-width="7" stroke-dasharray="210 395"/><circle r="250" stroke-width="38" stroke-opacity=".72"/></g></svg>
+<header class="top"><a class="brand" href="/" aria-label="{{title}}" id="brand"></a><nav id="nav" aria-label="{{nav}}"></nav></header>
 <div class="notice" id="notice" hidden></div>
-<main>
-  <section class="hero" id="hero">
-    <img class="crest" src="/img/logo.svg" alt="" width="860" height="860">
-    <div class="lock"><h1 id="name"></h1><p class="rib" id="tagline">{{desc}}</p><p class="intro pre" id="intro"></p></div>
-    <div class="kv" id="kv"></div>
-    <div class="bank" data-start="top top" aria-hidden="true"><b class="m" data-y="14" data-m="-18"><i data-d="1.6"></i></b><b class="n" data-y="-10" data-m="-46"><i data-d="1"></i></b></div>
-    <button class="next" id="next" aria-label="往下看"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 9l7 7 7-7"/></svg></button>
-  </section>
-  <div id="blocks"></div>
-</main>
-<footer class="foot"><div class="bank" data-start="top bottom" aria-hidden="true"><b class="m" data-y="0" data-m="-18"><i data-d="1.6"></i></b><b class="n" data-y="0" data-m="-46"><i data-d="1"></i></b></div><div id="foot"></div></footer>
-<button class="fb-open" data-feedback aria-label="反馈问题" title="反馈问题"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H11l-4 4v-4H4z"/></svg></button>
+<main id="deck"></main>
+<nav id="dots" aria-label="{{nav}}"></nav>
+<footer id="foot" data-kind="home"></footer>
 <script type="application/json" id="boot">{{boot}}</script>
 <script type="module" src="/js/home/main.js"></script>
 </body>

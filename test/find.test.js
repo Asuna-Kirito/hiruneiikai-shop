@@ -12,17 +12,19 @@ test('一个邮箱多笔订单；没开通邮件时只给线索，不给码；�
   const items = [{ skuId: (await product()).skus[0].id, qty: 1, price: 1000 }];
   const [a, b] = [(await order(items, { email: 'Hoshino@QQ.com' })).json.order, (await order(items, { email: 'hoshino@qq.com' })).json.order];
   await order(items, { email: 'other@qq.com' });
-  const r = await guest('POST', '/api/orders/find', { q: ' HOSHINO@qq.com ' });
+  const r = await guest('POST', '/api/orders/find', { email: ' HOSHINO@qq.com ' });
   assert.equal(r.json.kind, 'hints');
   assert.equal(r.json.orders.length, 2);
   for (const o of [a, b]) assert.ok(!r.text.includes(o.pickupCode + '"') && !r.text.includes(o.orderNo), '线索里没有取件码和完整订单号');
   assert.equal((await guest('POST', '/api/orders/find/pickup', { email: 'hoshino@qq.com', pickupCode: a.pickupCode })).json.order.orderNo, a.orderNo);
   assert.equal(code(await guest('POST', '/api/orders/find/pickup', { email: 'other@qq.com', pickupCode: a.pickupCode })), 'ORDER_NOT_FOUND');
-  assert.equal((await guest('POST', '/api/orders/find', { q: a.orderNo.toLowerCase() })).json.order.email, 'h***o@qq.com', '凭订单号看到的邮箱是打码的');
-  assert.match((await guest('POST', '/api/orders/find', { q: a.pickupCode })).json.error.message, /取件码/);
-  assert.equal((await guest('POST', '/api/orders/find', { q: { a: 1 } })).status, 400);
+  assert.equal((await guest('POST', '/api/orders/find', { orderNo: a.orderNo.toLowerCase() })).json.order.email, 'h***o@qq.com', '凭订单号看到的邮箱是打码的');
+  assert.equal((await guest('POST', '/api/orders/find', { orderNo: a.orderNo, email: 'HOSHINO@qq.com' })).json.order.id, a.id, '两个都对，直接打开');
+  assert.equal(code(await guest('POST', '/api/orders/find', { orderNo: a.orderNo, email: 'other@qq.com' })), 'ORDER_NOT_FOUND', '对不上就不给');
+  assert.equal(code(await guest('POST', '/api/orders/find', { orderNo: a.pickupCode })), 'IS_PICKUP_CODE');
+  for (const b of [{}, { orderNo: { a: 1 } }, { email: [1] }]) assert.equal((await guest('POST', '/api/orders/find', b)).status, 400);
   await guest('POST', `/api/orders/${a.orderNo}/cancel`, { pickupCode: a.pickupCode });
-  assert.equal((await guest('POST', '/api/orders/find', { q: 'hoshino@qq.com' })).json.orders.length, 1, '取消的不再列出来');
+  assert.equal((await guest('POST', '/api/orders/find', { email: 'hoshino@qq.com' })).json.orders.length, 1, '取消的不再列出来');
   assert.equal((await admin('GET', '/api/admin/orders?q=hoshino@qq.com')).json.total, 2, '摊主按邮箱能查到');
 });
 
@@ -43,9 +45,9 @@ test('开通邮件：下单发取件码；找回要先收验证码；错 5 次�
   const m = await until(() => box.find((x) => x.text.includes(o.orderNo)));
   assert.deepEqual([m.to, m.subject.includes(o.pickupCode), m.text.includes('https://shop.example.com/shop#/find/')], ['a@example.com', true, true]);
 
-  assert.deepEqual((await guest('POST', '/api/orders/find', { q: 'nobody@example.com' })).json, { kind: 'code', email: 'nobody@example.com' }, '没有订单也这么回，不透露');
-  assert.deepEqual((await guest('POST', '/api/orders/find', { q: 'a@example.com' })).json, { kind: 'code', email: 'a@example.com' });
-  assert.equal((await guest('POST', '/api/orders/find', { q: 'a@example.com' })).status, 429, '一分钟只发一次');
+  assert.deepEqual((await guest('POST', '/api/orders/find', { email: 'nobody@example.com' })).json, { kind: 'code', email: 'nobody@example.com' }, '没有订单也这么回，不透露');
+  assert.deepEqual((await guest('POST', '/api/orders/find', { email: 'a@example.com' })).json, { kind: 'code', email: 'a@example.com' });
+  assert.equal((await guest('POST', '/api/orders/find', { email: 'a@example.com' })).status, 429, '一分钟只发一次');
   const c = (await until(() => box.find((x) => x.subject.startsWith('验证码')))).subject.slice(-6), use = (x) => guest('POST', '/api/orders/find/code', { email: 'a@example.com', code: x });
   assert.ok(!box.some((x) => x.to === 'nobody@example.com'));
   assert.equal(code(await use(c === '000000' ? '000001' : '000000')), 'BAD_CODE');
@@ -54,7 +56,7 @@ test('开通邮件：下单发取件码；找回要先收验证码；错 5 次�
 
   const again = async () => { app.db.run('DELETE FROM tokens'); box.length = 0; };
   await again();
-  const { issue } = { issue: async (q) => { await guest('POST', '/api/orders/find', { q }); return (await until(() => box.find((x) => x.to === q && x.subject.startsWith('验证码')))).subject.slice(-6); } };
+  const { issue } = { issue: async (q) => { await guest('POST', '/api/orders/find', { email: q }); return (await until(() => box.find((x) => x.to === q && x.subject.startsWith('验证码')))).subject.slice(-6); } };
   await order(items, { email: 'b@example.com' });
   const c2 = await issue('b@example.com'), use2 = (x) => guest('POST', '/api/orders/find/code', { email: 'b@example.com', code: x });
   for (let i = 0; i < 5; i++) await use2(c2 === '111111' ? '222222' : '111111');

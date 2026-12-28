@@ -26,7 +26,7 @@ export function send(req, res, status, type, body, headers = {}) {
     if (req.headers['if-none-match'] === etag) return void res.writeHead(304, h).end();
   }
   if (cacheable && buf.length > 1024 && /text|json|javascript|svg/.test(type)) {
-    h.Vary = 'Accept-Encoding';
+    h.Vary = [h.Vary, 'Accept-Encoding'].filter(Boolean).join(', ');
     const accept = req.headers['accept-encoding'] || '';
     const enc = /\bbr\b/.test(accept) ? 'br' : /\bgzip\b/.test(accept) ? 'gzip' : '';
     if (enc) { buf = pack(buf, enc, etag); h['Content-Encoding'] = enc; }

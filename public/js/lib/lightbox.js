@@ -1,15 +1,16 @@
 import { $, html, icon, put } from '/js/lib/dom.js';
+import { t } from '/js/lib/i18n.js';
 
 /* ---------- 看图弹层：双指缩放、双击放大、拖动、左右切换、下滑关闭、返回键关闭 ---------- */
-export function lightbox(images, index = 0, caption = '', qr = false) {
+export function lightbox(images, index = 0, caption = '', save = false) {
   if (!images.length) return;
   const before = document.activeElement;
   const el = document.createElement('dialog');
-  el.className = 'lb' + (qr ? ' lb-qr' : '');
-  el.setAttribute('aria-label', '查看大图');
+  el.className = 'lb' + (save ? ' can-save' : '');
+  el.setAttribute('aria-label', t('查看大图'));
   const many = images.length > 1;
-  put(el, html`<img alt="" draggable="false"><button class="lb-x" aria-label="关闭">${icon('x')}</button>
-    ${many && html`<button class="lb-prev" aria-label="上一张">${icon('left')}</button><button class="lb-next" aria-label="下一张">${icon('right')}</button>`}<p></p>`);
+  put(el, html`<img alt="" draggable="false"><button class="lb-x" aria-label="${t('关闭')}">${icon('x')}</button>
+    ${many && html`<button class="lb-prev" aria-label="${t('上一张')}">${icon('left')}</button><button class="lb-next" aria-label="${t('下一张')}">${icon('right')}</button>`}<p></p>`);
   const img = $('img', el);
   let s = 1, x = 0, y = 0;
   img.onload = () => el.classList.remove('wait');

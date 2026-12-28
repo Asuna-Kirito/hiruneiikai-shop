@@ -1,50 +1,41 @@
-main { width: 100%; max-width: 1760px; margin: 0 auto; padding: 22px var(--pad) 40px; transition: padding .45s var(--out); }
+/* 商品在左、购物车在右，顶边对齐 */
+#shop { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: 26px; width: 100%; max-width: 1760px; margin: 0 auto; padding: 24px var(--pad) 50px; }
+#view { min-width: 0; }
 input, select { border-radius: 0; }
-.find input, .sort, #jump input, .check input, .findbox input { min-height: 48px; padding: 0 14px; border: 2px solid var(--line); background: #fff; font-size: 16px; width: 100%; }
+.find input, .sort, #jump input, .check input, .lookup input { min-height: 46px; padding: 0 14px; border: 2px solid var(--line); background: #fff; font-size: 16px; width: 100%; }
 input:focus { outline: 0; border-color: var(--blue); }
 input::placeholder { color: #6c77a6; }
 
-/* ---------- 头部：标题带 + 工具条，铺满整屏宽，跟着顶栏一起吸住 ---------- */
+/* ---------- 头部：标题带放动画，下面一条放切换、分类、搜索、我的订单，再下面是场次 ---------- */
 .shead { position: relative; z-index: 12; }
-.band { position: relative; display: flex; align-items: flex-end; padding: 0 var(--pad); overflow: hidden; background: linear-gradient(100deg, rgb(126 200 252 / .92), rgb(196 214 255 / .9) 55%, rgb(255 205 226 / .92)); }
-.band .hd { flex: 1; min-height: 104px; margin: 0; padding-bottom: 14px; }
-.band .hd em { left: calc(var(--pad) * -1); margin: 0; bottom: 0; line-height: 104px; font-size: 112px; }
-.mine-open { position: relative; margin-bottom: 18px; background: #fff; }
-.tools { display: flex; align-items: center; gap: 10px 14px; padding: 10px var(--pad); background: #fff; border-bottom: 2px solid var(--line); }
-.seg { display: flex; flex: none; background: #e6f1fe; clip-path: var(--cut); }
-.seg button { min-height: 48px; padding: 0 24px; font: 400 18px/1 var(--art); color: var(--mute); transition: background .25s; }
-.seg [aria-selected=true] { background: var(--ink); color: #fff; clip-path: var(--cut); }
-.seg button:disabled { opacity: .35; }
-.place { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 48px; text-align: left; line-height: 1.25; }
-.place .i { color: var(--rose); } .place span { min-width: 0; }
-.place b { display: block; font: 400 18px/1.2 var(--art); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.place small { display: block; font-size: 12px; color: var(--mute); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 320px; } .place small:empty { display: none; }
-.place em { flex: none; margin-left: 6px; padding: 0 12px; background: var(--gold); clip-path: polygon(7px 0, 100% 0, calc(100% - 7px) 100%, 0 100%); font: 400 15px/30px var(--art); }
-.chips { display: flex; flex: 1; gap: 2px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
-.chips::-webkit-scrollbar { display: none; }
-.chip { flex: none; display: flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 18px; font: 400 17px/1 var(--art); color: var(--mute); }
-.chip[aria-pressed=true] { background: var(--pink); color: var(--ink); clip-path: var(--cut); } .chip .i { width: 18px; height: 18px; }
-.find { position: relative; flex: none; width: 210px; } .find input { padding-left: 42px; }
-.find .i { position: absolute; left: 12px; top: 13px; width: 22px; height: 22px; color: var(--mute); }
+.band { position: relative; padding: 0 var(--pad); overflow: hidden; background: radial-gradient(circle, rgb(255 255 255 / .1) 1.4px, transparent 1.8px) 0 0 / 9px 9px, #232c63; }
+.band::after { content: ''; position: absolute; right: -40px; top: 50%; width: 260px; aspect-ratio: 1; translate: 0 -50%; border-radius: 50%; background: repeating-radial-gradient(circle, transparent 0 26px, rgb(255 255 255 / .13) 26px 29px); }
+.band .hd { min-height: 92px; margin: 0; padding-bottom: 16px; } .band .hd h2 { color: #fff; text-shadow: none; font-size: 50px; } .band .hd h2::after { background: linear-gradient(100deg, #e8437f, #ff9cc3); }
+.band .hd em { -webkit-mask: linear-gradient(90deg, transparent calc(var(--pad) + 90px), #000 calc(var(--pad) + 230px)); mask: linear-gradient(90deg, transparent calc(var(--pad) + 90px), #000 calc(var(--pad) + 230px)); left: calc(var(--pad) * -1); margin: 0; bottom: 0; line-height: 92px; font-size: 104px; } .band .hd em span { opacity: .85; line-height: 92px; padding: 0; }
+.tools { display: flex; align-items: center; gap: 10px 14px; min-height: 66px; padding: 9px var(--pad); background: #fff; border-bottom: 2px solid var(--ink); } .gap { flex: 1; }
+/* 两个切换按钮一样宽、一样斜，选中的那块滑过去 */
+.seg { position: relative; display: grid; grid-template-columns: 1fr 1fr; flex: none; background: #e6f1fe; clip-path: var(--cut); }
+.seg a { display: grid; place-items: center; min-width: 118px; min-height: 46px; padding: 0 20px; font: 400 18px/1 var(--art); color: var(--mute); white-space: nowrap; transition: color .2s; } .seg [aria-selected=true] { background: var(--ink); color: #fff; clip-path: var(--cut); } .seg .off { opacity: .35; pointer-events: none; }
+.chips { display: flex; flex: 1; gap: 2px; min-width: 0; overflow-x: auto; scrollbar-width: none; } .chips::-webkit-scrollbar { display: none; }
+.chip { flex: none; display: flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 16px; font: 400 17px/1 var(--art); color: var(--mute); } .chip[aria-pressed=true] { background: var(--pink); color: var(--ink); clip-path: var(--cut); } .chip .i { width: 18px; height: 18px; }
+.find { position: relative; flex: 0 1 200px; min-width: 130px; } .find input { padding-left: 40px; } .find .i { position: absolute; left: 11px; top: 12px; width: 21px; height: 21px; color: var(--mute); }
 .sort { flex: none; width: auto !important; font: 400 16px/1 var(--art) !important; }
+.mine-open { flex: none; display: flex; align-items: center; gap: 8px; min-height: 46px; padding: 0 20px; background: var(--gold); clip-path: var(--cut); font: 400 17px/1 var(--art); white-space: nowrap; } .mine-open .i { width: 20px; }
+.place { display: flex; align-items: center; gap: 6px 12px; min-height: 44px; padding: 4px var(--pad); background: #fff6fa; border-bottom: 2px solid var(--line); } .place .i { width: 21px; color: var(--rose); } .place b { font: 400 18px/1.2 var(--art); } .place span { font-size: 14px; color: var(--mute); min-width: 0; } .place button { flex: none; min-height: 40px; padding: 0 14px; font: 400 15px/1 var(--art); text-decoration: underline; text-underline-offset: 4px; }
 @media (min-width: 1000px) and (min-height: 700px) { .shead { position: sticky; top: calc(66px + env(safe-area-inset-top)); } }
-@media (max-width: 1240px) { .tools { flex-wrap: wrap; } .chips { order: 5; flex-basis: 100%; } .find { margin-left: auto; } }
-@media (max-width: 999px) {
-  .shead { display: contents; } .band .hd { min-height: 84px; } .band .hd em { font-size: 88px; line-height: 84px; }
-  .tools { position: sticky; z-index: 12; top: calc(62px + env(safe-area-inset-top)); }
-}
+@media (max-width: 1180px) { .tools { flex-wrap: wrap; } .chips { order: 5; flex-basis: 100%; } .find { margin-left: auto; } }
+@media (max-width: 999px) { .shead { display: contents; } .tools { position: sticky; z-index: 12; top: calc(62px + env(safe-area-inset-top)); } }
 @media (max-width: 640px) {
-  /* 滚动时搜索和切换先滚走，只吸住场次和分类 */
-  .tools { display: grid; grid-template-columns: 1fr auto; gap: 8px; top: calc(-44px + env(safe-area-inset-top)); } .find, .sort { order: -2; } .seg { order: -1; grid-column: 1 / -1; } .seg button { flex: 1; min-height: 44px; }
-  .place { grid-column: 1 / -1; } .place span { flex: 1; } .place small { max-width: none; }
-  .chips { grid-column: 1 / -1; order: 0; margin-inline: calc(var(--pad) * -1); padding-inline: var(--pad); }
-  .find { width: 100%; } .find input, .sort { min-height: 44px; } .find .i { top: 11px; }
-  .mine-open { min-height: 44px; padding: 0 18px; font-size: 16px; margin-bottom: 14px; }
+  .band .hd { min-height: 72px; padding-bottom: 12px; } .band .hd h2 { font-size: 38px; } .band .hd em, .band .hd em span { font-size: 80px; line-height: 72px; }
+  /* 滚动时切换和搜索先滚走，只吸住分类 */
+  .tools { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px; top: calc(-46px + env(safe-area-inset-top)); padding-block: 8px 4px; } .seg { grid-column: 1 / -1; } .seg a { min-width: 0; min-height: 44px; }
+  .chips { grid-column: 1 / -1; order: 9; margin-inline: calc(var(--pad) * -1); padding-inline: var(--pad); } .find { min-width: 0; } .find input, .sort { min-height: 44px; padding-right: 6px; } .find .i { top: 11px; } .gap { display: none; }
+  .mine-open { min-height: 44px; padding: 0 16px; } .mine-open span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } .place { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 0 8px; } .place[hidden] { display: none; } .place span { grid-column: 2 / -1; grid-row: 2; font-size: 13px; }
 }
 
 /* ---------- 商品格 ---------- */
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, max(210px, 15vw)), 1fr)); gap: 22px 18px; }
-@media (max-width: 640px) { .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 12px; } main { padding-top: 16px; } }
+@media (max-width: 640px) { .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 12px; } #shop { padding-top: 16px; } }
 #list .tile { padding-bottom: 6px; } #list .tile > a > .num { display: block; min-height: 46px; line-height: 46px; } /* 名字独占一行，价格和加减框同一行 */
 .fav { position: absolute; z-index: 2; right: 8px; top: 8px; display: grid; place-items: center; width: 44px; height: 44px; }
 .fav .i { width: 22px; height: 22px; fill: #fff; stroke-width: 1.8; }
@@ -54,10 +45,12 @@ input::placeholder { color: #6c77a6; }
 .spec { position: relative; display: flex; align-items: center; min-height: 44px; font: 400 16px/36px var(--art); }
 .spec::before { content: ''; position: absolute; z-index: -1; inset: 4px -4px; background: var(--gold); clip-path: polygon(9px 0, 100% 0, calc(100% - 9px) 100%, 0 100%); }
 .spec { padding: 0 12px 0 16px; gap: 6px; }
-.specs { position: absolute; z-index: 3; inset: 0 0 58px; padding: 10px 12px 0; overflow-y: auto; background: #fff; animation: specs .32s var(--out); }
+/* 选规格：正好盖住图片那一块，名字和价格不受影响 */
+.specs { position: absolute; z-index: 3; inset: 8px 8px auto; aspect-ratio: 1; padding: 4px 10px; overflow-y: auto; overscroll-behavior: contain; background: #fff; box-shadow: inset 0 0 0 2px var(--line); animation: specs .32s var(--out); }
+.tile:has(.specs) .flag, .tile:has(.specs) .fav { visibility: hidden; }
 @keyframes specs { from { clip-path: inset(100% 0 0); } to { clip-path: inset(0); } }
 .specs li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2px 8px; padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
-.specs li > span { overflow-wrap: anywhere; } .specs .num { font-size: 15px; margin-left: 8px; } .specs > .ico { position: sticky; float: right; bottom: 0; display: none; }
+.specs li > span { overflow-wrap: anywhere; } .specs .num { font-size: 15px; margin-left: 8px; }
 .buys { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 2px 4px; }
 .buy { flex: 1 1 auto; min-height: 44px; padding: 0 12px; font: 400 16px/1 var(--art); background: #e3edfb; clip-path: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%); transition: transform .25s var(--pop); }
 .buy:active { transform: scale(.94); } .taobao.buy, .link.taobao { background: #ffd9a8; } .pdd.buy, .link.pdd { background: #ffc3cf; } .booth.buy, .link.booth { background: #ffd0d0; }
@@ -99,7 +92,7 @@ input::placeholder { color: #6c77a6; }
 /* ---------- 弹层：手机从底部升起，电脑居中或靠右 ---------- */
 .sheet { position: fixed; inset: auto 0 0; width: 100%; max-width: 100%; max-height: 93vh; max-height: 93dvh; margin: 0; background: #fff; overflow: hidden; flex-direction: column; border-top: 5px solid var(--pink); }
 .sheet[open] { display: flex; }
-.sheet::backdrop { background: rgb(50 104 175 / .5); } .sheet[open]::backdrop { animation: fade .3s; }
+.sheet::backdrop { background: rgb(35 44 99 / .55); } .sheet[open]::backdrop { animation: fade .3s; }
 .sheet:focus, .sheet:focus-visible { outline: 0; }
 .grab { flex: none; height: 20px; touch-action: none; cursor: grab; display: grid; place-items: center; }
 .grab::before { content: ''; width: 40px; height: 4px; border-radius: 2px; background: #c9d1ee; }

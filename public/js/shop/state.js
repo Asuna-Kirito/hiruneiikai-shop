@@ -4,18 +4,22 @@ import { store } from '/js/lib/store.js';
 import { conf } from '/js/lib/site.js';
 import { toast } from '/js/lib/ui.js';
 import { online, soldAt, stockAt } from '/js/lib/goods.js';
+import { t } from '/js/lib/i18n.js';
 
 export const S = { products: null, events: [], failed: null, mode: 'pickup', event: 0, q: '', cat: '', sort: '', page: 1 };
 export const FAV = '♥';
-try { const { mode, q, cat, sort, page } = JSON.parse(sessionStorage.shop || '{}'); Object.assign(S, { mode: mode === 'online' ? 'online' : 'pickup', q: q || '', cat: cat || '', sort: sort || '', page: page || 1 }); } catch {}
+/* 现场取货和网购各有自己的网址，可以直接分享 */
+export const PATHS = { pickup: '/shop', online: '/shop/online' };
+export const modeOf = (path = location.pathname) => (path.startsWith(PATHS.online) ? 'online' : 'pickup');
+try { const { mode, q, cat, sort, page } = JSON.parse(sessionStorage.shop || '{}'); if (mode === modeOf()) Object.assign(S, { q: q || '', cat: cat || '', sort: sort || '', page: page || 1 }); } catch {}
+S.mode = modeOf();
 export const keepFilter = () => { try { sessionStorage.shop = JSON.stringify({ mode: S.mode, q: S.q, cat: S.cat, sort: S.sort, page: S.page }); } catch {} }; // 去主页再回来，筛选还在
 S.event = Number(store.get('event', 0)) || 0;
 
-/* 网址参数：?k= 摊位码，?e= 展会，?go=online/pickup。记下来后从网址里去掉 */
+/* 网址参数：?k= 摊位码，?e= 展会。记下来后从网址里去掉 */
 const url = new URLSearchParams(location.search);
 if (url.get('k')) store.set('booth', url.get('k').slice(0, 40));
-if (/^\d+$/.test(url.get('e') || '')) { S.event = Number(url.get('e')); store.set('event', S.event); S.mode = 'pickup'; }
-if (['online', 'pickup'].includes(url.get('go'))) S.mode = url.get('go');
+if (/^\d+$/.test(url.get('e') || '')) { S.event = Number(url.get('e')); store.set('event', S.event); }
 if (location.search) history.replaceState(history.state, '', location.pathname + location.hash);
 
 export const event = (id = S.event) => S.events.find((e) => e.id === id);
@@ -49,7 +53,7 @@ export function changeCart(fn) {
   const c = active();
   fn(c);
   c.key = ''; // 内容变了就是另一笔订单，换新的幂等键；只确认新价格时不走这里
-  if (!saveActive(c) && !warned) { warned = true; toast('浏览器不让保存数据，提交前别刷新', true); }
+  if (!saveActive(c) && !warned) { warned = true; toast(t('浏览器不让保存数据，提交前别刷新'), true); }
   changed();
 }
 /** 这个规格最多能放几件，以及卡在哪一条上 */
@@ -58,14 +62,14 @@ export function maxOf(p, skuId) {
   const left = stockAt(p, S.event, skuId), kept = e?.orig?.[skuId] || 0; // 改单时原来的件数已经占着库存
   const stock = left === undefined ? kept : left === null ? 99 : left + kept, limit = (p.limit || conf.rules.maxQty || 99) - others;
   const max = Math.max(0, Math.min(99, stock, limit));
-  return { max, why: stock <= limit ? (stock ? `只剩 ${stock} 件` : '售罄') : `每单最多 ${p.limit || conf.rules.maxQty || 99} 件` };
+  return { max, why: stock <= limit ? (stock ? t('只剩 {n} 件', { n: stock }) : t('售罄')) : t('每单最多 {n} 件', { n: p.limit || conf.rules.maxQty || 99 }) };
 }
 /** 把某个规格的数量改成 n。超了就放到能放的最多，并说明原因 */
 export function setQty(skuId, n) {
   const [p, s] = findSku(skuId), had = qtyOf(skuId), it = active().items.find((i) => i.skuId === skuId);
   if (n < 1) { if (had) changeCart((c) => { c.items = c.items.filter((i) => i.skuId !== skuId); }); return 0; }
-  if (!s) { if (it && n < had) { changeCart((c) => { c.items.find((i) => i.skuId === skuId).qty = n; }); return n; } toast('这件刚刚下架了', true); return had; }
-  if (!had && active().items.length >= 50) { toast('一单最多 50 种', true); return 0; }
+  if (!s) { if (it && n < had) { changeCart((c) => { c.items.find((i) => i.skuId === skuId).qty = n; }); return n; } toast(t('这件刚刚下架了'), true); return had; }
+  if (!had && active().items.length >= 50) { toast(t('一单最多 50 种'), true); return 0; }
   const { max, why } = maxOf(p, skuId), next = Math.min(n, max);
   if (next < n) toast(why, true);
   if (next === had || (next < 1 && !had)) { if (next < n) changed(); return had; }

@@ -1,30 +1,30 @@
 import { randomInt } from 'node:crypto';
+import { DEFAULT_TR } from './translate.js';
 import { bad } from '../lib/http.js';
-import { image, int, link, list, text } from '../lib/validate.js';
+import { date, image, int, link, list, text } from '../lib/validate.js';
 
 export const DEFAULT_SITE = {
+  name: '午睡委员会',
   circleName: 'HIRUNEIIKAI',
   tagline: '小鸟游星野 同人社团',
   intro: '画喜欢的星野，做能带回家的东西。\n色纸、插画本、立牌、徽章、镭射票。',
   slides: [],
+  watermark: false,
   notice: '',
   acceptingOrders: true,
   icp: '',
   police: '',
-  copyright: '本站为同人社团主页，与官方无关。\nBlue Archive © NEXON Games Co., Ltd. & Yostar, Inc.\n站内制品图版权归本社团所有，请勿转载或用于商业用途。',
+  copyright: '站内制品图版权完全归本社团所有，请勿转载或用于商业用途。',
   links: [],
   pages: [
-    { id: 'guide', title: '购物说明', body: '现场取货\n选好展会，把想要的加进购物车，填邮箱提交，会得到四位取件码。到摊位报取件码，付款取货。\n\n网购\n点开商品，选淘宝、拼多多等店铺，在店铺里付款发货。\n\n找不到订单\n在「订单」里输入订单号或下单时填的邮箱。' },
-    { id: 'join', title: '加入社团', body: '想一起画、一起摆摊，先进 QQ 群找我们。' },
-    { id: 'privacy', title: '隐私说明', body: '下单只收集你填的称呼和邮箱，用来找回订单、核对取货，不会给别人。\n\n为防止刷单，订单里会存一个网络来源标记，从它还原不出 IP 地址。\n\n订单默认保存三年后自动删除。想提前删除，用「反馈」告诉我们。' },
+    { id: 'privacy', title: '隐私说明', body: '下单只收集你填的称呼和邮箱，用来找回订单、核对取货，不会给别人。\n\n为防止刷单，订单里会存一个网络来源标记，从它还原不出 IP 地址。\n\n订单默认保存三年后自动删除。想提前删除，用「反馈问题」告诉我们。' },
   ],
   blocks: [
+    { id: 'news', type: 'news', on: true, title: '公告', items: [] },
     { id: 'goods', type: 'goods', on: true, title: '商店' },
-    { id: 'follow', type: 'follow', on: true, title: '关注' },
-    { id: 'events', type: 'events', on: true, title: '日程' },
-    { id: 'news', type: 'news', on: true, title: '动态', items: [] },
     { id: 'gallery', type: 'gallery', on: true, title: '图集', images: [] },
     { id: 'about', type: 'text', on: true, title: '关于', body: '', image: '' },
+    { id: 'follow', type: 'follow', on: true, title: '关注' },
   ],
 };
 
@@ -32,14 +32,15 @@ export const DEFAULT_SITE = {
 const BLOCKS = {
   goods: () => ({}),
   follow: () => ({}),
-  events: () => ({}), // 内容直接来自「展会」，不用再填一遍
   gallery: (b) => ({
     images: list(b.images, '图集', 300).map((g) => ({ image: image(g.image, '图集'), title: text(g.title, '图片标题', 40) })).filter((g) => g.image),
   }),
   text: (b) => ({ body: text(b.body, '正文', 3000), image: image(b.image, '配图') }),
   banner: (b) => ({ image: image(b.image, '横幅') }),
   news: (b) => ({
-    items: list(b.items, '动态', 50).map((n) => ({ date: text(n.date, '日期', 20), tag: text(n.tag, '标签', 6), text: text(n.text, '动态内容', 80, { required: true }), url: link(n.url, '链接') })),
+    items: list(b.items, '公告', 100).map((n) => ({
+      date: date(n.date, '公告日期'), tag: text(n.tag, '标签', 6), text: text(n.text, '公告标题', 80, { required: true }), body: text(n.body, '公告内容', 3000), image: image(n.image, '公告图'), url: link(n.url, '链接'), pin: n.pin === true,
+    })),
   }),
 };
 
@@ -61,6 +62,18 @@ export function createSettings(db) {
   const getRules = () => read('rules', DEFAULT_RULES);
   const getFollow = () => read('follow', DEFAULT_FOLLOW);
   const getMail = () => read('mail', DEFAULT_MAIL);
+  /** 内容翻译：{ en: { 原文: 译文 }, ja: …, 'zh-TW': … }。繁体平时自动转换，这里只放手动改过的 */
+  const getTr = () => { const t = read('tr', {}); return Object.fromEntries(['zh-TW', 'en', 'ja'].map((l) => [l, { ...DEFAULT_TR[l], ...t[l] }])); };
+  function saveTr(b) {
+    const out = {};
+    for (const l of ['zh-TW', 'en', 'ja']) {
+      const e = Object.entries(b[l] ?? {});
+      if (e.length > 5000) throw bad('翻译太多了');
+      out[l] = Object.fromEntries(e.map(([k, v]) => [text(k, '原文', 5000), text(v, '译文', 5000)]).filter(([k, v]) => k && (v || DEFAULT_TR[l][k])));
+    }
+    write('tr', out);
+    return getTr();
+  }
 
   /** 发给所有访客的内容：群号、答案不在里面 */
   function getPublic() {
@@ -77,7 +90,7 @@ export function createSettings(db) {
     const ids = new Set();
     const uniq = (id, label) => { if (typeof id !== 'string' || !/^[\w-]{1,40}$/.test(id) || ids.has(id)) throw bad(`${label} ID 不正确`); ids.add(id); return id; };
     const s = {
-      circleName: text(b.circleName, '社团名', 24, { required: true }), tagline: text(b.tagline, '副标题', 40), intro: text(b.intro, '社团介绍', 300),
+      name: text(b.name, '中文名', 16, { required: true }), circleName: text(b.circleName, '英文名', 24), watermark: b.watermark === true, tagline: text(b.tagline, '副标题', 40), intro: text(b.intro, '社团介绍', 300),
       slides: list(b.slides ?? [], '设定图', 8).map((x) => ({ image: image(x.image, '设定图') })).filter((x) => x.image),
       notice: text(b.notice, '公告', 60), acceptingOrders, icp: text(b.icp, 'ICP 备案号', 50), police: text(b.police, '公安备案号', 50), copyright: text(b.copyright, '版权声明', 600),
       links: list(b.links ?? [], '友情链接', 12).map((x) => ({ name: text(x.name, '链接名称', 12, { required: true }), url: link(x.url, '链接') })).filter((x) => x.url),
@@ -134,7 +147,7 @@ export function createSettings(db) {
     return m;
   }
   return {
-    getSite, getRules, getFollow, getMail, getPublic, saveSite, saveRules, saveFollow, saveMail, openQq,
+    getSite, getRules, getFollow, getMail, getTr, saveTr, getPublic, saveSite, saveRules, saveFollow, saveMail, openQq,
     setAccepting(on) { if (typeof on !== 'boolean') throw bad('接单开关不正确'); write('site', { ...getSite(), acceptingOrders: on }); },
   };
 }

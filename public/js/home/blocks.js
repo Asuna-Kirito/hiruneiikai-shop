@@ -1,58 +1,55 @@
-/* 主页各板块。加新类型：这里加渲染，src/domain/settings.js 加校验，private/js/home.js 加表单 */
-import { $, $$, html, icon, put, raw } from '/js/lib/dom.js';
+/* 主页的每一页。加新类型：这里加渲染，src/domain/settings.js 加校验，private/js/home.js 加表单 */
+import { $, html, icon, put, raw } from '/js/lib/dom.js';
 import { pic } from '/js/lib/ui.js';
 import { lightbox } from '/js/lib/lightbox.js';
-import { reveal } from '/js/lib/motion.js';
-import { conf, hd } from '/js/lib/site.js';
-import { eventDays, eventPlace } from '/js/lib/goods.js';
+import { conf, hd, lockup } from '/js/lib/site.js';
+import { t, tx } from '/js/lib/i18n.js';
 import { FOLLOW } from '/js/lib/follow.js';
 import { belt } from '/js/home/belt.js';
+import { heroPage, startHero } from '/js/home/hero.js';
+import { newsPage } from '/js/home/news.js';
 
 export const data = { products: [], events: [] };
-const open = new Set(); // 已点过“全部”的图集
+const page = (b, cls, body) => html`<section class="page ${cls}" id="${b.id}" data-name="${tx(b.title) || t('图片')}"><div class="page-in">${body}</div></section>`;
 
 const BLOCK = {
-  goods: (b) => data.products.length > 0 && html`<section class="block goods" id="goods">${hd(b.title, 'SHOP', html`<a class="btn to" href="/shop#/">全部商品${icon('right')}</a>`)}<div data-belt></div></section>`,
+  news: (b) => newsPage(b, data.events),
+  goods: (b) => data.products.length > 0 && page(b, 'goods', html`${hd(tx(b.title), 'SHOP', html`<a class="btn to up" href="/shop#/">${t('全部商品')}${icon('right')}</a>`)}<div class="up" data-belt></div>`),
+  gallery: (b) => b.images.length > 0 && page(b, 'gallery', html`${hd(tx(b.title), 'GALLERY')}<div class="wall">${b.images.map((g, i) => html`<button class="up" data-i="${i}" aria-label="${t('放大图片')} ${tx(g.title)}">${pic(g.image, tx(g.title))}</button>`)}</div>`),
+  text: (b) => (b.body || b.image) && page(b, 'text', html`${b.title && hd(tx(b.title), 'ABOUT')}<div class="say ${b.image && b.body ? 'pair' : ''} up">${b.body && html`<p class="pre">${tx(b.body)}</p>`}${b.image && pic(b.image, tx(b.title))}</div>`),
+  banner: (b) => b.image && page(b, 'banner', html`<button data-i="0" aria-label="${t('放大图片')}"><img src="${b.image}" alt="${tx(b.title)}" decoding="async" draggable="false"></button>`),
   follow(b) {
     const f = conf.follow, has = { taobao: f.taobao.url || f.taobao.qr, pdd: f.pdd.url || f.pdd.qr, qq: f.qq.on };
-    return html`<section class="block follow" id="follow"><i class="sun" aria-hidden="true"></i><div>${hd(b.title, 'FOLLOW')}<div class="doors">${Object.entries(FOLLOW).map(([k, [n, m]]) => html`<button class="door ${k} rv" data-follow="${k}"><b aria-hidden="true" data-t="${m}">${m}</b><span>${n}</span><small>${has[k] ? { taobao: '逛店铺', pdd: '逛店铺', qq: f.qq.question ? '答题进群' : '进群' }[k] : '准备中'}</small></button>`)}</div></div></section>`;
+    return page(b, 'follow', html`<div class="crest up"><i aria-hidden="true"></i>${lockup('small')}</div>
+      <div class="ways"><div class="ways-h up"><h2>${tx(b.title)}</h2><span aria-hidden="true">FOLLOW US</span></div><div class="doors">${Object.entries(FOLLOW).map(([k, [n, m]]) => html`<button class="door ${k} up" data-follow="${k}"><b aria-hidden="true" data-t="${m}">${m}</b><span>${t(n)}</span><small>${!has[k] ? t('准备中') : k !== 'qq' ? t('逛店铺') : f.qq.question ? t('答题进群') : t('进群')}</small></button>`)}</div>
+      ${conf.site.links.length > 0 && html`<p class="more-links up">${conf.site.links.map((l) => html`<a href="${l.url}" target="_blank" rel="noopener noreferrer">${tx(l.name)}</a>`)}</p>`}</div>`);
   },
-  events: (b) => data.events.some((e) => e.startsOn || e.place) && html`<section class="block" id="events">${hd(b.title, 'EVENT')}<ul class="dates">${data.events.map((e) => html`<li class="rv"><a href="/shop?e=${e.id}#/"><span class="num">${eventDays(e) || '待定'}</span><div><b>${e.name}</b><span class="mute">${eventPlace(e)}</span></div>${icon('right')}</a></li>`)}</ul></section>`,
-  news: (b) => b.items.length > 0 && html`<section class="block pane" id="news">${hd(b.title, 'NEWS')}<ul class="news">${b.items.map((n) => { const row = html`<time>${n.date}</time>${n.tag ? html`<b>${n.tag}</b>` : html`<span></span>`}<p>${n.text}</p>`; return html`<li>${n.url ? html`<a href="${n.url}" target="_blank" rel="noopener noreferrer">${row}${icon('right')}</a>` : html`<div>${row}</div>`}</li>`; })}</ul></section>`,
-  gallery(b) {
-    if (!b.images.length) return '';
-    const list = open.has(b.id) ? b.images : b.images.slice(0, 12);
-    return html`<section class="block" data-id="${b.id}">${hd(b.title, 'GALLERY')}<div class="wall">${list.map((g, i) => html`<button class="rv" data-i="${i}" aria-label="放大 ${g.title}">${pic(g.image, g.title)}</button>`)}</div>
-      ${list.length < b.images.length && html`<button class="btn more" data-more="${b.id}">全部 ${b.images.length} 张</button>`}</section>`;
-  },
-  text: (b) => (b.body || b.image) && html`<section class="block pane"><div class="say ${b.image && b.body ? 'pair' : ''}">${b.title && hd(b.title, 'ABOUT')}${b.image && pic(b.image, b.title)}${b.body && html`<p class="pre">${b.body}</p>`}</div></section>`,
-  banner: (b) => b.image && html`<section class="block wide" data-id="${b.id}"><button data-i="0" aria-label="放大 ${b.title}"><img src="${b.image}" alt="${b.title}" loading="lazy" decoding="async"></button></section>`,
 };
 
 let shown = [], goods = null, goodsKey = '';
-/** 逐块比较，只换变了的那一块：别处的位置、已加载的图片都不动 */
-export function renderBlocks() {
-  const box = $('#blocks'), next = conf.site.blocks.map((b) => [b.id, String(html`${BLOCK[b.type]?.(b)}`)]);
-  if (next.map((x) => x[0]).join() !== shown.map((x) => x[0]).join()) {
-    goods = null;
-    put(box, next.map(([id, h]) => html`<div data-b="${id}">${raw(h)}</div>`));
-    reveal(box);
-  } else next.forEach(([, h], i) => {
+/** 逐页比较，只换变了的那一页：别处的位置、已加载的图片都不动。返回页的增减有没有变化 */
+export function renderPages(root) {
+  const next = [['hero', String(heroPage())], ...conf.site.blocks.map((b) => [b.id, String(html`${BLOCK[b.type]?.(b)}`)])].filter(([, h]) => h), same = next.map((x) => x[0]).join() === shown.map((x) => x[0]).join();
+  const make = (h) => { const d = document.createElement('div'); put(d, raw(h)); return d.firstElementChild; };
+  if (!same) { goods?.stop(); goods = null; root.replaceChildren(...next.map(([, h]) => make(h))); startHero(); } else next.forEach(([id, h], i) => {
     if (h === shown[i][1]) return;
-    const el = box.children[i];
-    if ($('[data-belt]', el)) goods = null;
-    put(el, raw(h));
-    $$('.hd, .rv', el).forEach((x) => x.classList.add('in'));
+    const old = root.children[i], el = make(h);
+    if (old.classList.contains('in')) el.classList.add('in');
+    if ($('[data-belt]', el)) { goods?.stop(); goods = null; }
+    el.style.cssText = old.style.cssText; el.inert = old.inert; old.replaceWith(el);
+    if (id === 'hero') startHero();
   });
   shown = next;
-  const slot = $('[data-belt]', box), key = JSON.stringify(data.products.map((p) => [p.id, p.name, p.images, p.skus]));
+  const slot = $('[data-belt]', root), key = JSON.stringify(data.products.map((p) => [p.id, p.name, p.images, p.skus]));
   if (slot && !goods) goods = belt(slot, data.products); else if (goods && key !== goodsKey) goods.update(data.products);
   goodsKey = key;
+  return !same;
 }
+/** 翻到别的页时，商品带停下来省电 */
+export const focusPage = (el) => goods?.active(!!el && !!$('[data-belt]', el));
 document.addEventListener('click', (e) => {
-  const m = e.target.closest('[data-more]'), b = e.target.closest('#blocks [data-i]');
-  if (m) { open.add(m.dataset.more); return renderBlocks(); }
+  const b = e.target.closest('.page [data-i]');
   if (!b) return;
-  const block = conf.site.blocks.find((x) => x.id === b.closest('[data-id]').dataset.id);
+  const block = conf.site.blocks.find((x) => x.id === b.closest('.page').id);
   lightbox((block.images || [{ image: block.image }]).map((g) => g.image), Number(b.dataset.i));
 });

@@ -44,6 +44,7 @@ test('图片库：缩略图、占用中不能删、批量建草稿、拖动排�
   const { url } = (await post('/api/admin/upload?name=' + encodeURIComponent('星野.png'))).json;
   const name = url.split('/').pop();
   assert.equal((await fetch(`${base}/uploads/s/${name}`)).headers.get('cache-control'), 'no-cache');
+  for (const h of [{ 'Sec-Fetch-Dest': 'document' }, { 'Sec-Fetch-Site': 'cross-site', 'Sec-Fetch-Dest': 'image' }]) assert.equal((await admin('GET', url, undefined, h)).status, 403, '直接打开、别的网站引用都不给');
   assert.equal((await post(`/api/admin/upload/${name}/thumb`)).status, 200);
   assert.match((await fetch(`${base}/uploads/s/${name}`)).headers.get('cache-control'), /immutable/);
   assert.equal((await post('/api/admin/upload/..%2f..%2fx/thumb')).status, 404);

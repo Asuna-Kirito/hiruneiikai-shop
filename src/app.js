@@ -46,7 +46,7 @@ export function createApp({ dataDir, adminUser = 'admin', adminPassword, trustPr
   const media = createMedia(db, path.join(dataDir, 'uploads'), settings), feedback = createFeedback(db), mailer = createMailer(db, settings, mailOptions);
   if (withSeed) seed(db, catalog, events);
   const reader = createReader(dbFile); // 后台的重查询都走独立线程
-  const live = createLive({ catalog, events, pub, adm });
+  const live = createLive({ catalog, events, settings, pub, adm });
 
   const secure = (req) => trustProxy && req.headers['x-forwarded-proto'] === 'https';
   const ipTag = (ip) => createHmac('sha256', salt).update(ip).digest('hex').slice(0, 12); // 加盐哈希，还原不出 IP
@@ -76,7 +76,7 @@ export function createApp({ dataDir, adminUser = 'admin', adminPassword, trustPr
     const isRead = req.method === 'GET' || req.method === 'HEAD';
     if (!p.startsWith('/api/')) {
       if (!isRead) throw new HttpError(405, 'METHOD_NOT_ALLOWED', '请求方法不支持');
-      return servePage(req, res, p);
+      return servePage(req, res, p, url);
     }
     const ip = clientIp(req);
     limiter.take('api:' + ip, 6000, MIN); // 会场几百人共用一个出口 IP，只拦明显异常的

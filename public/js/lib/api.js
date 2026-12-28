@@ -1,3 +1,5 @@
+import { errorText, t } from '/js/lib/i18n.js';
+
 export class ApiError extends Error { constructor(e, status) { super(e.message); Object.assign(this, e, { status }); } }
 const nap = (ms) => new Promise((r) => setTimeout(r, ms));
 /** GET 遇到断网或 5xx 自动重试两次；写操作由调用方决定，不在这里偷偷重发 */
@@ -18,10 +20,10 @@ async function once(method, url, body, headers = {}) {
       headers: { ...(body ? { 'Content-Type': 'application/json' } : {}), ...headers }, body: body && JSON.stringify(body),
     });
     const j = await r.json().catch(() => null);
-    if (!r.ok || !j) throw new ApiError(j?.error || { code: 'HTTP', message: `服务器没响应（${r.status}）` }, r.status);
+    if (!r.ok || !j) throw new ApiError(j?.error ? { ...j.error, message: errorText(j.error) } : { code: 'HTTP', message: t('服务器没响应') }, r.status);
     return j;
   } catch (e) {
     if (e instanceof ApiError) throw e;
-    throw new ApiError({ code: 'NETWORK', message: '网络不通' }, 0);
+    throw new ApiError({ code: 'NETWORK', message: t('网络不通') }, 0);
   } finally { clearTimeout(timer); }
 }

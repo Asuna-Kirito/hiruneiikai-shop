@@ -1,6 +1,7 @@
 /* 弹层与路由：列表常驻，其余都是盖在上面的弹层，关掉后列表的位置和筛选都还在 */
 import { $, html, icon, put } from '/js/lib/dom.js';
 import { calm, OUT } from '/js/lib/motion.js';
+import { t as say } from '/js/lib/i18n.js';
 
 const sheet = $('#sheet'), body = $('#sbody'), foot = $('#sfoot'), head = $('#stop');
 export const sheetEl = sheet;
@@ -9,10 +10,12 @@ const pages = {}, hooks = [];
 export const page = (name, kind, draw) => { pages[name] = { kind, draw }; };
 export const onRoute = (fn) => hooks.push(fn);
 export const lock = { busy: false }; // 提交途中不许关
+let onPath = () => {};
+export const onPathLink = (fn) => { onPath = fn; };
 
 export const route = () => { const [, a = '', b = ''] = location.hash.replace(/^#/, '').split('/'); let id = b; try { id = decodeURIComponent(b); } catch {} return { a, b: id }; };
 export const fill = (h, f = '') => { put(body, h); put(foot, f); };
-export const title = (t, extra = '') => put(head, html`<h2>${t}</h2>${extra}<button class="ico" data-act="close" aria-label="关闭">${icon('x')}</button>`);
+export const title = (t, extra = '') => put(head, html`<h2>${t}</h2>${extra}<button class="ico" data-act="close" aria-label="${say('关闭')}">${icon('x')}</button>`);
 export const empty = (t, act = '') => html`<div class="empty"><img src="/img/halo.svg" alt=""><p>${t}</p>${act}</div>`;
 export const isAt = (a, b) => sheet.dataset.at === `${a}/${b}`;
 
@@ -30,7 +33,8 @@ export function close() {
 addEventListener('hashchange', () => { if (!route().a) pushed = false; show(true); });
 document.addEventListener('click', (e) => {
   const a = e.target.closest('a[href]');
-  if (!a || e.ctrlKey || e.metaKey || e.shiftKey || a.origin !== location.origin || a.pathname !== '/shop' || a.search || !a.hash.startsWith('#/')) return;
+  if (!a || e.ctrlKey || e.metaKey || e.shiftKey || a.origin !== location.origin || !a.pathname.startsWith('/shop') || a.search || !a.hash.startsWith('#/')) return;
+  if (a.hash === '#/' && a.pathname !== location.pathname) { e.preventDefault(); return onPath(a.pathname); } // 换到现场或网购
   e.preventDefault();
   go(a.hash);
 });

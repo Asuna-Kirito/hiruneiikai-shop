@@ -5,7 +5,8 @@ import { api, fail } from '/admin/js/core.js';
 import { sortable } from '/admin/js/sortable.js';
 import { chooseFiles, dropzone, uploadAll } from '/admin/js/upload.js';
 
-export function pickImages(max) {
+/** plain：二维码这类图不加水印 */
+export function pickImages(max, plain = false) {
   return new Promise((ok) => {
     const d = document.createElement('dialog');
     d.className = 'panel';
@@ -19,7 +20,7 @@ export function pickImages(max) {
     };
     const toggle = (u) => { const i = sel.indexOf(u); if (i >= 0) sel.splice(i, 1); else { if (max === 1) sel.length = 0; if (sel.length >= max) return toast(`最多 ${max} 张`, true); sel.push(u); } };
     const get = async () => { const r = await api('GET', '/api/admin/media' + (media.length ? '?before=' + media.at(-1).createdAt : '')); media.push(...r.media); more = r.hasMore; draw(); };
-    const add = async (files) => { const up = await uploadAll(files); for (const f of up) { media = [{ url: f.url, original: f.name, createdAt: Date.now() }, ...media.filter((m) => m.url !== f.url)]; if (!sel.includes(f.url)) toggle(f.url); } draw(); };
+    const add = async (files) => { const up = await uploadAll(files, plain); for (const f of up) { media = [{ url: f.url, original: f.name, createdAt: Date.now() }, ...media.filter((m) => m.url !== f.url)]; if (!sel.includes(f.url)) toggle(f.url); } draw(); };
     d.addEventListener('click', async (e) => {
       const b = e.target.closest('button');
       if (e.target === d || b?.dataset.k === 'x') return d.close();
@@ -36,12 +37,12 @@ export function pickImages(max) {
   });
 }
 /** 图片字段。list 原地修改，变化后调用 changed */
-export function pics(el, list, max, changed) {
+export function pics(el, list, max, changed, plain = false) {
   const add = (urls) => { const room = max - list.length; if (urls.length > room) toast(`最多 ${max} 张`, true); list.push(...urls.slice(0, Math.max(0, room))); draw(); changed(); };
   const draw = () => {
     put(el, html`${list.map((u, i) => html`<div data-u="${u}"><span ${raw(max > 1 ? 'data-drag tabindex="0"' : '')}>${pic(u)}</span><button type="button" data-del="${i}" aria-label="移除">${icon('x')}</button></div>`)}${list.length < max && html`<button type="button" class="addpic" aria-label="选图">${icon('plus')}</button>`}`);
     const a = $('.addpic', el);
-    if (a) { a.onclick = async () => { const u = await pickImages(max - list.length); if (u.length) add(u); }; dropzone(a, async (f) => add((await uploadAll(f)).map((x) => x.url))); }
+    if (a) { a.onclick = async () => { const u = await pickImages(max - list.length, plain); if (u.length) add(u); }; dropzone(a, async (f) => add((await uploadAll(f, plain)).map((x) => x.url))); }
     $$('[data-del]', el).forEach((b) => { b.onclick = () => { list.splice(Number(b.dataset.del), 1); draw(); changed(); }; });
   };
   el.classList.add('pics');

@@ -13,6 +13,9 @@ export function adminSiteRoutes({ r, settings, media, feedback, mailer, live, au
   r.add('PUT', '/api/admin/follow', async ({ req }) => { const follow = settings.saveFollow(await readJson(req)); live.siteChanged(); audit(req, '修改关注链接'); return { follow }; });
   r.add('PUT', '/api/admin/rules', async ({ req }) => { const rules = settings.saveRules(await readJson(req)); live.siteChanged(); audit(req, '修改下单规则'); return { rules }; });
 
+  r.add('GET', '/api/admin/tr', () => ({ strings: live.strings(), tr: settings.getTr() }));
+  r.add('PUT', '/api/admin/tr', async ({ req }) => { const tr = settings.saveTr(await readJson(req, 4 * 1024 * 1024)); live.siteChanged(); audit(req, '修改翻译'); return { tr }; });
+
   const mailView = () => { const { pass, ...m } = settings.getMail(); return { mail: { ...m, hasPass: !!pass }, status: mailer.status() }; }; // 密码只写不读
   r.add('GET', '/api/admin/mail', mailView, 'super');
   r.add('PUT', '/api/admin/mail', async ({ req }) => { settings.saveMail(await readJson(req)); live.siteChanged(); mailer.kick(); audit(req, '修改邮箱设置'); return mailView(); }, 'super');

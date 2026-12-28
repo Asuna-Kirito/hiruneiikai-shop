@@ -30,7 +30,7 @@ test('新建展会 → 勾商品 → 前台马上能选；暂停接单、改日�
   const s = await boot(t, { noEvent: true }); await s.product({ name: '甲' }); await s.product({ name: '乙' }); const p = await s.adminPage('#/events/new'); await p.waitForSelector('dialog.panel');
   await p.fill('[name=name]', '春季展'); await p.fill('[name=city]', '成都'); await p.fill('[name=startsOn]', day(5)); await p.fill('[name=endsOn]', day(2)); await p.click('[data-k=save]'); await p.waitForSelector('.toast:has-text("早于")'); await p.fill('[name=endsOn]', day(6)); await p.click('[data-k=save]');
   await p.waitForSelector('#gl .spot'); await p.click('.spot:has-text("甲") label.check'); await p.fill('.stocks input', '3'); await p.click('[data-k=save]'); await p.waitForSelector('dialog.panel', { state: 'detached' }); await p.waitForSelector('.venue:has-text("春季展")');
-  await s.shop(); assert.match(await s.page.textContent('.place'), /春季展/); assert.equal(await s.page.locator('#list .tile').count(), 1); await s.add(); await p.click('.venue .sw'); await s.page.waitForSelector('.cart .btn:has-text("暂停接单")');
+  await s.shop(); assert.match(await s.page.textContent('#place'), /春季展/); assert.equal(await s.page.locator('#list .tile').count(), 1); await s.add(); await p.click('.venue .sw'); await s.page.waitForSelector('.cart .btn:has-text("暂停接单")');
 });
 
 test('账号：新建取货员、复制链接设密码、登录后只看得到订单', async (t) => {
@@ -48,7 +48,7 @@ test('登录：错了有提示，猜多了说要等多久；忘记密码没开�
 });
 
 test('主页编辑：预览实时变，刷新不丢，发布后生效；说明页、链接能改', async (t) => {
-  const s = await boot(t), p = await s.adminPage('#/home'); await p.waitForSelector('#pv'); const f = p.frameLocator('#pv'); await f.locator('#intro').waitFor(); await p.fill('[name=intro]', '改过的介绍'); await f.locator('#intro:has-text("改过的介绍")').waitFor(); p.on('dialog', (d) => d.accept());
+  const s = await boot(t), p = await s.adminPage('#/home'); await p.waitForSelector('#pv'); const f = p.frameLocator('#pv'); await f.locator('.intro').waitFor(); await p.fill('[name=intro]', '改过的介绍'); await f.locator('.intro:has-text("改过的介绍")').waitFor(); p.on('dialog', (d) => d.accept());
   await p.reload(); await p.waitForSelector('.savebar:not([hidden])'); assert.equal(await p.inputValue('[name=intro]'), '改过的介绍'); await p.click('[data-act=pg-open]'); await p.fill('[data-p=title]', '怎么买'); await p.click('[data-act=ln-add]'); await p.fill('[data-l=name]', 'B 站'); await p.fill('[data-l=url]', 'https://space.bilibili.com/1');
   await p.click('[data-act=s-save]'); await p.waitForSelector('.toast:has-text("已发布")'); const { site } = await (await fetch(s.base + '/api/site')).json(); assert.deepEqual([site.intro, site.pages[0].title, site.links], ['改过的介绍', '怎么买', [{ name: 'B 站', url: 'https://space.bilibili.com/1' }]]);
 });

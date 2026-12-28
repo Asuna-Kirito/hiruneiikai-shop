@@ -1,33 +1,32 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="{{lang}}">
 <head>
 <meta charset="utf-8">
 <style>@view-transition { navigation: auto; }</style><!-- 必须内联：放外部样式里，首次计算样式时常常还没到，换页动画会被中止并报错 -->
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#a5d8ff">
+<meta name="theme-color" content="#ffffff">
 <meta name="format-detection" content="telephone=no">
 <link rel="icon" href="/img/icon.svg" type="image/svg+xml">
 <link rel="preload" href="/fonts/smiley-ui.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/fonts/chakra-petch-latin-700-italic.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/css/fonts.css"><link rel="stylesheet" href="/css/base.css"><link rel="stylesheet" href="/css/chrome.css"><link rel="stylesheet" href="/css/shop.css"><link rel="stylesheet" href="/css/cart.css"><link rel="stylesheet" href="/css/ticket.css">
-<title>商店 {{title}}</title>
+<title>{{shop}} {{title}}</title>
 <meta name="description" content="{{desc}}">
 {{preload}}
-<script defer src="/vendor/gsap.min.js"></script><script defer src="/vendor/ScrambleTextPlugin.min.js"></script><script defer src="/vendor/Physics2DPlugin.min.js"></script>
+<script defer src="/vendor/gsap.min.js"></script><script defer src="/vendor/ScrambleTextPlugin.min.js"></script>
 </head>
 <body class="is-shop">
-<div class="sky" aria-hidden="true"><i class="cl a" data-t="150" data-at=".62"></i><i class="cl b" data-t="210" data-at=".18"></i></div>
-<header class="top"><a class="brand" href="/" aria-label="回主页" id="brand"></a><nav id="nav" aria-label="主导航"></nav></header>
+<canvas id="paper" aria-hidden="true"></canvas>
+<svg class="rings" viewBox="-500 -500 1000 1000" aria-hidden="true"><g><circle r="470" stroke-width="3"/><circle r="440" stroke-width="24" stroke-dasharray="4 14.430"/><circle r="330" stroke-width="2"/></g><g><circle r="386" stroke-width="7" stroke-dasharray="210 395"/><circle r="250" stroke-width="38" stroke-opacity=".72"/></g></svg>
+<header class="top"><a class="brand" href="/" aria-label="{{title}}" id="brand"></a><nav id="nav" aria-label="{{nav}}"></nav></header>
 <div class="notice" id="notice" hidden></div>
-<section class="shead" id="shead"><div class="band" id="band"></div><div class="tools" id="tools"></div></section>
-<main id="view"></main>
-<footer class="foot"><div class="bank" data-start="top bottom" aria-hidden="true"><b class="m" data-y="0" data-m="-18"><i data-d="1.6"></i></b><b class="n" data-y="0" data-m="-46"><i data-d="1"></i></b></div><div id="foot"></div></footer>
+<section class="shead" id="shead"><div class="band" id="band"></div><div class="tools" id="tools"></div><div class="place" id="place" hidden></div></section>
+<main id="shop"><div id="view"></div><aside class="cart" id="cart" aria-label="{{cart}}" hidden></aside></main>
+<footer id="foot" data-kind="shop"></footer>
 <div class="shade" id="shade" hidden></div>
 <button class="cart-tab" id="carttab" data-act="cart-open" hidden></button>
-<aside class="cart" id="cart" aria-label="购物车" hidden></aside>
-<button class="fb-open" data-feedback aria-label="反馈问题" title="反馈问题"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H11l-4 4v-4H4z"/></svg></button>
 <dialog class="sheet" id="sheet"><div class="grab" id="grab"></div><div class="sheet-top" id="stop"></div><div class="sheet-body" id="sbody"></div><div class="sheet-foot" id="sfoot"></div></dialog>
-<noscript><p class="empty">请打开 JavaScript</p></noscript>
+<noscript><p class="empty">JavaScript</p></noscript>
 <script type="application/json" id="boot">{{boot}}</script>
 <script type="module" src="/js/shop/main.js"></script>
 </body>

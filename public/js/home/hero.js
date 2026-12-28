@@ -1,18 +1,13 @@
 /* 首屏：社团名、介绍、设定图轮播 */
-import { $, $$, html, put, raw } from '/js/lib/dom.js';
+import { $, $$, html } from '/js/lib/dom.js';
 import { small } from '/js/lib/ui.js';
 import { lightbox } from '/js/lib/lightbox.js';
 import { calm } from '/js/lib/motion.js';
-import { conf, word } from '/js/lib/site.js';
-import { LETTERS } from '/js/home/letters.js';
+import { conf, lockup } from '/js/lib/site.js';
+import { t, tx } from '/js/lib/i18n.js';
 
-/** 名字与标志一致时用原字形拼成艺术字：深蓝外描、白边、渐变填色 */
-const logo = (name) => name !== 'HIRUNEIIKAI' ? word(name) : html`<svg viewBox="356 822 568 84" role="img" aria-label="${name}"><defs><linearGradient id="lg" gradientUnits="userSpaceOnUse" x1="369" y1="835" x2="911" y2="890"><stop stop-color="#ff86b5"/><stop offset=".5" stop-color="#b79bf0"/><stop offset="1" stop-color="#4db1ff"/></linearGradient></defs>
-  ${raw(LETTERS.map((d, i) => `<g class="l" style="--i:${i}" stroke-linejoin="round" fill-rule="evenodd"><path d="${d}" transform="translate(2.500 3.500)" fill="#27336f" stroke="#27336f" stroke-width="13"/><path d="${d}" fill="#27336f" stroke="#27336f" stroke-width="13"/></g>`).join('')
-    + LETTERS.map((d, i) => `<g class="l" style="--i:${i}" stroke-linejoin="round" fill-rule="evenodd"><path d="${d}" fill="#fff" stroke="#fff" stroke-width="8.500"/><path d="${d}" fill="url(#lg)"/></g>`).join(''))}</svg>`;
-
-let slide = 0, timer = 0, ahead = 0, key = '';
-const size = (u) => (innerWidth * (devicePixelRatio || 1) > 900 ? u : small(u));
+let slide = 0, timer = 0, ahead = 0;
+const size = (u) => (innerWidth * (devicePixelRatio || 1) > 700 ? u : small(u));
 function show(i) {
   const im = $$('#kv img'), n = conf.site.slides.length;
   if (!im.length || !n) return;
@@ -26,21 +21,18 @@ function show(i) {
 }
 function play() {
   clearInterval(timer);
-  if (conf.site.slides.length > 1 && !calm) timer = setInterval(() => { if (!document.hidden && scrollY < innerHeight && !$('#kv:hover')) show(slide + 1); }, 5000);
+  if (conf.site.slides.length > 1 && !calm) timer = setInterval(() => { if (!document.hidden && !$('#hero').inert && !$('#kv:hover')) show(slide + 1); }, 5000);
 }
-export function renderHero() {
-  const s = conf.site, slides = s.slides || [], now = JSON.stringify([s.circleName, slides]);
-  $('#tagline').textContent = s.tagline;
-  $('#intro').textContent = s.intro;
-  if (now === key) return;
-  key = now;
-  put($('#name'), logo(s.circleName));
-  put($('#kv'), slides.length ? html`<button data-kv aria-label="放大设定图">${slides.map((x, i) => i ? html`<img data-src="${size(x.image)}" alt="" decoding="async">` : html`<img src="${size(x.image)}" alt="" fetchpriority="high" decoding="async">`)}</button>${slides.length > 1 && html`<ol>${slides.map((_, i) => html`<li><button data-s="${i}" aria-label="第 ${i + 1} 张"></button></li>`)}</ol>`}` : html`<img class="now ph" src="/img/placeholder.svg" alt="">`);
-  show(0); play();
+export function heroPage() {
+  const s = conf.site, l = s.slides || [];
+  return html`<section class="page hero" id="hero" data-name="${tx(s.name)}"><div class="page-in">
+    <div class="who"><h1>${lockup()}</h1>${s.tagline && html`<p class="rib">${tx(s.tagline)}</p>`}${s.intro && html`<p class="intro pre">${tx(s.intro)}</p>`}</div>
+    <div class="kv" id="kv">${l.length ? html`<button data-kv aria-label="${t('放大图片')}">${l.map((x, i) => i ? html`<img data-src="${size(x.image)}" alt="" decoding="async" draggable="false">` : html`<img src="${size(x.image)}" alt="" fetchpriority="high" decoding="async" draggable="false">`)}</button>${l.length > 1 && html`<ol>${l.map((_, i) => html`<li><button data-s="${i}" aria-label="${i + 1} / ${l.length}"></button></li>`)}</ol>`}` : html`<img class="now ph" src="/img/placeholder.svg" alt="">`}</div></div>
+    <button class="next" data-next aria-label="${t('往下看')}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 9l7 7 7-7"/></svg></button></section>`;
 }
+export function startHero() { slide = 0; show(0); play(); }
 document.addEventListener('click', (e) => {
   const d = e.target.closest('[data-s]');
   if (d) { show(Number(d.dataset.s)); return play(); }
   if (e.target.closest('[data-kv]')) lightbox(conf.site.slides.map((x) => x.image), slide);
-  if (e.target.closest('#next')) $('#blocks').firstElementChild?.scrollIntoView({ behavior: calm ? 'auto' : 'smooth' });
 });

@@ -2,9 +2,10 @@
 import { $, $$, html, icon, put } from '/js/lib/dom.js';
 import { bump, flyTo } from '/js/lib/motion.js';
 import { toast } from '/js/lib/ui.js';
+import { t, tx } from '/js/lib/i18n.js';
 import { active, changeCart, findSku, maxOf, onCart, qtyOf, setQty } from '/js/shop/state.js';
 
-export const step = (skuId, name = '') => html`<div class="step" data-sku="${skuId}" data-name="${name}" role="group" aria-label="${name} 数量"></div>`;
+export const step = (skuId, name = '') => html`<div class="step" data-sku="${skuId}" data-name="${name}" role="group" aria-label="${name} ${t('数量')}"></div>`;
 
 export function drawSteps(root = document) {
   for (const el of $$('.step', root)) {
@@ -20,8 +21,8 @@ export function drawSteps(root = document) {
       continue;
     }
     const focus = el.contains(document.activeElement);
-    put(el, n ? html`<button data-act="dec" aria-label="减少">${icon('minus')}</button><input inputmode="numeric" maxlength="2" value="${n}" aria-label="${el.dataset.name} 数量"><button data-act="inc" class="${n >= max ? 'max' : ''}" aria-label="增加">${icon('plus')}</button>`
-      : max ? html`<button data-act="inc" class="add" aria-label="加入购物车 ${el.dataset.name}">${icon('plus')}</button>` : html`<span class="none">售罄</span>`);
+    put(el, n ? html`<button data-act="dec" aria-label="${t('减少')}">${icon('minus')}</button><input inputmode="numeric" maxlength="2" value="${n}" aria-label="${el.dataset.name} ${t('数量')}"><button data-act="inc" class="${n >= max ? 'max' : ''}" aria-label="${t('增加')}">${icon('plus')}</button>`
+      : max ? html`<button data-act="inc" class="add" aria-label="${t('加入购物车')} ${el.dataset.name}">${icon('plus')}</button>` : html`<span class="none">${t('售罄')}</span>`);
     if (!first) el.classList.add('grow');
     if (focus) $(n ? '[data-act=inc]' : 'button', el)?.focus({ preventScroll: true });
   }
@@ -33,13 +34,14 @@ export function removeSku(id) {
   const at = active().items.findIndex((i) => i.skuId === id), it = active().items[at];
   if (!it) return;
   setQty(id, 0);
-  toast(`已移除 ${it.name}`, false, { label: '撤销', run: () => changeCart((c) => { if (!c.items.some((i) => i.skuId === id)) c.items.splice(at, 0, it); }) });
+  toast(t('已移除 {name}', { name: tx(it.name) }), false, { label: t('撤销'), run: () => changeCart((c) => { if (!c.items.some((i) => i.skuId === id)) c.items.splice(at, 0, it); }) });
 }
 const skuOf = (el) => Number(el.closest('.step').dataset.sku);
 export const stepActs = {
   inc(b) {
-    const id = skuOf(b), had = qtyOf(id), n = setQty(id, had + 1);
-    if (n > had && !b.closest('.cart')) flyTo($('.shot img, .shots img', b.closest('.tile, .sheet') || document), $('#cart:not([hidden]) .bagbox') || $('#carttab:not([hidden])'));
+    // 先记下图在哪儿：数量一变，按钮会被换掉，那时再找就找到别的商品上去了
+    const id = skuOf(b), had = qtyOf(id), img = b.closest('.cart') ? null : $('.shot img, .shots img', b.closest('.tile, .sheet')), from = img && { src: img.currentSrc || img.src, rect: img.getBoundingClientRect() };
+    if (setQty(id, had + 1) > had) flyTo(from, $('#cart:not([hidden]) .bagbox') || $('#carttab:not([hidden])'));
   },
   dec(b) { const id = skuOf(b), n = qtyOf(id); if (n <= 1) removeSku(id); else setQty(id, n - 1); },
 };

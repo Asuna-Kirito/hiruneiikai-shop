@@ -43,7 +43,7 @@ export function createOrders(db, events, { pickCode = () => pad4(randomInt(10000
       id: o.id, orderNo: o.order_no, pickupCode: o.pickup_code, watchKey: o.watch_key, customerLabel: o.customer_label, email: full ? o.email : maskEmail(o.email),
       event: e ? { id: e.id, name: e.name, city: e.city, place: e.place, booth: e.booth, hours: e.hours, startsOn: e.starts_on, endsOn: e.ends_on } : null, holdUntil: holdUntil(o, e),
       items: itemsOf(o.id).map(({ held, ...i }) => i), totalAmount: o.total_amount, status: o.status, version: o.version,
-      cancelBy: o.cancel_by, createdAt: o.created_at, updatedAt: o.updated_at, pickedUpAt: o.picked_up_at, cancelledAt: o.cancelled_at,
+      cancelBy: o.cancel_by, note: o.note, createdAt: o.created_at, updatedAt: o.updated_at, pickedUpAt: o.picked_up_at, cancelledAt: o.cancelled_at,
     };
   };
   const byId = (id) => {
@@ -114,6 +114,7 @@ export function createOrders(db, events, { pickCode = () => pad4(randomInt(10000
     if (dup.request_hash !== hashOf(body, parseItems(body.items))) throw new HttpError(422, 'IDEMPOTENCY_MISMATCH', '这次提交与之前的订单不一致，请刷新购物车后重试');
     return { order: view(dup), replayed: true };
   }
+  const LANGS = new Set(['zh-CN', 'zh-TW', 'en', 'ja']), langOf = (v) => (LANGS.has(v) ? v : 'zh-CN');
   function create(body, { visitorId = '', ipTag = '', maxPending = 0, maxPerIp = 0, maxQty = 99 } = {}) {
     const items = parseItems(body.items), label = text(body.customerLabel, '称呼', 20), mail = email(body.email);
     if (!isId(body.eventId)) throw bad('还没选展会');
@@ -129,9 +130,9 @@ export function createOrders(db, events, { pickCode = () => pad4(randomInt(10000
       assertOk(q);
       const now = Date.now();
       const id = Number(db.run(
-        `INSERT INTO orders(order_no,event_id,pickup_code,watch_key,visitor_id,ip_tag,customer_label,email,total_amount,idempotency_key,request_hash,created_at,updated_at)
-         VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-        newOrderNo(), e.id, newPickupCode(e.id), rand(16), visitorId, ipTag, label, mail, q.total, body.idempotencyKey, hashOf(body, items), now, now).lastInsertRowid);
+        `INSERT INTO orders(order_no,event_id,pickup_code,watch_key,visitor_id,ip_tag,customer_label,email,total_amount,idempotency_key,request_hash,lang,created_at,updated_at)
+         VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+        newOrderNo(), e.id, newPickupCode(e.id), rand(16), visitorId, ipTag, label, mail, q.total, body.idempotencyKey, hashOf(body, items), langOf(body.lang), now, now).lastInsertRowid);
       writeItems(id, e.id, q);
       return { order: view(byId(id)), replayed: false };
     });
@@ -153,13 +154,13 @@ export function createOrders(db, events, { pickCode = () => pad4(randomInt(10000
     });
   }
 
-  function cancelRow(o, by) {
+  function cancelRow(o, by, note = '') {
     mustPending(o);
     const back = new Map();
     for (const l of itemsOf(o.id)) if (l.held) back.set(l.skuId, (back.get(l.skuId) || 0) - l.qty);
     moveStock(o.event_id, back);
     const now = Date.now();
-    db.run("UPDATE orders SET status='cancelled', cancelled_at=?, cancel_by=?, updated_at=?, version=version+1 WHERE id=?", now, by, now, o.id);
+    db.run("UPDATE orders SET status='cancelled', cancelled_at=?, cancel_by=?, note=?, updated_at=?, version=version+1 WHERE id=?", now, by, note, now, o.id);
     return view(byId(o.id));
   }
   const cancelByCustomer = (orderNo, code) => db.tx(() => cancelRow(mine(orderNo, code), 'customer'));
@@ -170,7 +171,21 @@ export function createOrders(db, events, { pickCode = () => pad4(randomInt(10000
     if (scope && !scope.includes(o.event_id)) throw new HttpError(404, 'ORDER_NOT_FOUND', '订单不存在');
     return o;
   };
-  const cancelByAdmin = (id) => db.tx(() => cancelRow(byId(id), 'admin'));
+  const cancelByAdmin = (id, note) => db.tx(() => cancelRow(byId(id), 'admin', text(note, '留言', 100)));
+  /** 某件没货了：从这笔订单里拿掉，写一句原因给顾客看。soldOut 时库存不退回，并把这一场标成售罄；全拿光了就等于取消 */
+  const removeItem = (id, { skuId, note, soldOut = true, version }) => db.tx(() => {
+    const o = byId(id), why = text(note, '留言', 100);
+    mustPending(o); mustVersion(o, version);
+    const all = itemsOf(o.id), gone = all.filter((l) => l.skuId === skuId), left = all.filter((l) => l.skuId !== skuId);
+    if (!gone.length) throw new HttpError(404, 'SKU_NOT_FOUND', '订单里没有这件商品');
+    const told = `${gone[0].name} ${gone[0].spec} ×${gone.reduce((n, l) => n + l.qty, 0)}${why ? `：${why}` : ''}`;
+    if (soldOut) db.run('UPDATE event_skus SET stock=0 WHERE event_id=? AND sku_id=?', o.event_id, skuId);
+    else moveStock(o.event_id, new Map([[skuId, -gone.filter((l) => l.held).reduce((n, l) => n + l.qty, 0)]]));
+    db.run('DELETE FROM order_items WHERE order_id=? AND sku_id=?', o.id, skuId);
+    if (!left.length) return cancelRow(o, 'admin', told);
+    db.run('UPDATE orders SET total_amount=?, note=?, version=version+1, updated_at=? WHERE id=?', left.reduce((n, l) => n + l.price * l.qty, 0), [o.note, told].filter(Boolean).join('\n').slice(-600), Date.now(), o.id);
+    return view(byId(o.id));
+  });
   const pickup = (id, version, scope = null) => db.tx(() => {
     const o = inScope(id, scope);
     mustPending(o);
@@ -188,9 +203,9 @@ export function createOrders(db, events, { pickCode = () => pad4(randomInt(10000
       Date.now(), taken ? newPickupCode(o.event_id) : o.pickup_code, Date.now(), id);
     return { order: view(byId(id)), codeChanged: !!taken };
   });
-  const bulkCancel = (ids) => {
+  const bulkCancel = (ids, note) => {
     if (!Array.isArray(ids) || !ids.length || ids.length > 200 || !ids.every(isId)) throw bad('一次最多取消 200 笔');
-    return db.tx(() => [...new Set(ids)].map((id) => db.get("SELECT * FROM orders WHERE id=? AND status='pending'", id)).filter(Boolean).map((o) => cancelRow(o, 'admin')));
+    return db.tx(() => [...new Set(ids)].map((id) => db.get("SELECT * FROM orders WHERE id=? AND status='pending'", id)).filter(Boolean).map((o) => cancelRow(o, 'admin', text(note, '留言', 100))));
   };
 
   /* ---------- 维护 ---------- */
@@ -213,6 +228,12 @@ export function createOrders(db, events, { pickCode = () => pad4(randomInt(10000
     return o ? view(o) : null;
   }
   const lookup = (no) => view(byNo(no));
-  const emailOf = (id) => byId(id).email;
-  return { recover, replay, quote, create, update, lookup, byEmail, hintsByEmail, byEmailAndCode, emailOf, cancelByCustomer, cancelByAdmin, pickup, undoPickup, bulkCancel, expire, purge, view };
+  /** 订单号和邮箱都对得上才给 */
+  function byBoth(no, e) {
+    const o = db.get('SELECT * FROM orders WHERE order_no=? AND email=?', tidyNo(no), email(e));
+    if (!o) throw new HttpError(404, 'ORDER_NOT_FOUND', '订单号和邮箱对不上，核对一下');
+    return view(o);
+  }
+  const contactOf = (id) => { const o = byId(id); return { email: o.email, lang: o.lang }; };
+  return { recover, replay, quote, create, update, lookup, byEmail, hintsByEmail, byEmailAndCode, byBoth, contactOf, removeItem, cancelByCustomer, cancelByAdmin, pickup, undoPickup, bulkCancel, expire, purge, view };
 }

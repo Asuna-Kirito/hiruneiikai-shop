@@ -60,7 +60,8 @@ test('老数据库升级：订单、库存、主页、店铺二维码都还在�
   assert.deepEqual(db.all('SELECT order_no, event_id, status, email FROM orders ORDER BY id').map((o) => Object.values(o)), [['260101-AAAAAA', e.id, 'pending', ''], ['260101-BBBBBB', e.id, 'picked_up', '']]);
   const site = JSON.parse(db.get("SELECT data FROM config WHERE k='site'").data), follow = JSON.parse(db.get("SELECT data FROM config WHERE k='follow'").data);
   assert.deepEqual(site.slides, [{ image: '/uploads/a.png' }, { image: '/uploads/hero.png' }], '立绘并进设定图');
-  assert.deepEqual(site.blocks.map((b) => b.type), ['goods', 'follow', 'text', 'events']);
+  assert.deepEqual(site.blocks.map((b) => b.type), ['news', 'goods', 'text', 'follow'], '日程并进公告，关注放最后');
+  assert.equal(db.get('SELECT note, lang FROM orders').lang, 'zh-CN');
   assert.deepEqual([follow.taobao.qr, follow.qq.no], ['/uploads/t.png', '123456']);
   assert.equal(JSON.parse(db.get("SELECT data FROM config WHERE k='rules'").data).boothKey, 'keepme');
   db.close(); db = openDb(file); assert.equal(db.all('SELECT * FROM events').length, 1, '再开一次不会重复升级'); db.close();

@@ -2,7 +2,7 @@
 import path from 'node:path';
 import { readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
-import { HttpError } from '../lib/http.js';
+import { cookies, HttpError } from '../lib/http.js';
 import { send, sendJson, serveFile } from '../lib/send.js';
 import { sniffImage } from '../domain/media.js';
 
@@ -22,21 +22,30 @@ function modules(root, entry) {
   return [...seen].map((f) => `<link rel="modulepreload" href="${f}">`).join('');
 }
 
-export function createPages({ root, users, settings, media, health }) {
+export function createPages({ root, users, settings, media, health, live }) {
+  const LOCALES = { 'zh-CN': {}, ...Object.fromEntries(['zh-TW', 'en', 'ja'].map((l) => [l, JSON.parse(readFileSync(path.join(root, 'src/locales', l + '.json'), 'utf8'))])) };
   const PUBLIC = path.join(root, 'public'), PRIVATE = path.join(root, 'private');
   const preload = { 'home.html': modules(PUBLIC, '/js/home/main.js'), 'shop.html': modules(PUBLIC, '/js/shop/main.js') };
 
   /** HTML 里直接带上站点配置：分享卡片标题正确，首屏也少一次请求 */
-  async function page(req, res, file) {
-    const data = settings.getPublic();
-    const vars = { title: esc(data.site.circleName), desc: esc(data.site.tagline), boot: JSON.stringify(data).replace(/</g, '\\u003c'), preload: preload[file] };
+  /** 图片只给本站页面用：别的网站引用、直接在地址栏打开，都不给 */
+  const direct = (req) => ['document', 'iframe', 'embed', 'object'].includes(req.headers['sec-fetch-dest']) || req.headers['sec-fetch-site'] === 'cross-site';
+
+  /** 语言：网址 ?lang= → 记住的选择 → 浏览器偏好 */
+  function langOf(req, url) {
+    const pick = (v) => (/^zh-(tw|hk|mo|hant)/i.test(v) ? 'zh-TW' : /^zh/i.test(v) ? 'zh-CN' : /^ja/i.test(v) ? 'ja' : /^en/i.test(v) ? 'en' : '');
+    return pick(url.searchParams.get('lang') || '') || pick(cookies(req).lang || '') || (req.headers['accept-language'] || '').split(',').map((x) => pick(x.trim())).find(Boolean) || 'zh-CN';
+  }
+  async function page(req, res, file, url) {
+    const lang = langOf(req, url), data = { ...settings.getPublic(), lang, t: LOCALES[lang], tr: JSON.parse(await live.trJson(lang)) }, x = (s) => data.tr[s] || s;
+    const vars = { lang, title: esc([x(data.site.name), data.site.circleName].filter(Boolean).join(' ')), desc: esc(x(data.site.tagline)), shop: esc(data.t['商店'] || '商店'), cart: esc(data.t['购物车'] || '购物车'), nav: esc(data.t['主导航'] || '主导航'), boot: JSON.stringify(data).replace(/</g, '\\u003c'), preload: preload[file] };
     const html = (await readFile(path.join(PUBLIC, file), 'utf8')).replace(/\{\{(\w+)\}\}/g, (_, k) => vars[k] ?? '');
-    send(req, res, 200, 'text/html; charset=utf-8', html, { 'Cache-Control': 'no-cache' });
+    send(req, res, 200, 'text/html; charset=utf-8', html, { 'Cache-Control': 'no-cache', Vary: 'Cookie, Accept-Language' });
   }
 
-  return async function serve(req, res, p) {
-    if (p === '/') return page(req, res, 'home.html');
-    if (p === '/shop') return page(req, res, 'shop.html');
+  return async function serve(req, res, p, url) {
+    if (p === '/') return page(req, res, 'home.html', url);
+    if (p === '/shop' || p === '/shop/online') return page(req, res, 'shop.html', url);
     if (p === '/healthz') return sendJson(req, res, health.ok ? 200 : 503, { ok: health.ok });
     if (p === '/robots.txt') return send(req, res, 200, 'text/plain; charset=utf-8', 'User-agent: *\nDisallow: /admin\nDisallow: /api/\n', { 'Cache-Control': 'public, max-age=86400' });
     if (p === '/admin') return void (await serveFile(req, res, PRIVATE, users.check(req) ? 'admin.html' : 'login.html', 'no-store'));
@@ -45,6 +54,8 @@ export function createPages({ root, users, settings, media, health }) {
       const f = p.slice(7);
       if (!OPEN_FILES.has(f) && !users.check(req)) return void res.writeHead(302, { Location: '/admin' }).end();
       if (await serveFile(req, res, PRIVATE, f, 'no-store')) return;
+    } else if (p.startsWith('/uploads/') && direct(req)) {
+      throw new HttpError(403, 'FORBIDDEN', '图片不能单独打开');
     } else if (p.startsWith('/uploads/s/')) {
       // 小图：有缩略图给缩略图，没有就给原图
       const name = p.slice(11);

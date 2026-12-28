@@ -1,7 +1,6 @@
 /* 后台入口：菜单、路由、点击分发、实时推送 */
 import { $, $$, html, icon, put, raw } from '/js/lib/dom.js';
 import { toast } from '/js/lib/ui.js';
-import { word } from '/js/lib/site.js';
 import { api, can, ctx, fail, rawApi, route } from '/admin/js/core.js';
 import { audio } from '/admin/js/sound.js';
 import { fresh, liveOrders, loadOrders, orderActs, pageOrders } from '/admin/js/orders.js';
@@ -14,15 +13,16 @@ import { feedbackActs, pageFeedback, refreshFeedback } from '/admin/js/feedback.
 import { pageUsers, userActs } from '/admin/js/users.js';
 import { meActs, pageMe } from '/admin/js/me.js';
 import { pageSettings } from '/admin/js/settings.js';
+import { pageTr, trActs } from '/admin/js/translate.js';
 
 /* 名字、图标、最低权限、页面 */
 const PAGES = {
   orders: ['订单', 'slip', 'staff', pageOrders], products: ['商品', 'grid', 'admin', pageProducts], events: ['展会', 'cal', 'admin', pageEvents], stats: ['数据', 'chart', 'admin', () => pageStats()],
-  home: ['主页', 'home', 'admin', pageHome], media: ['图片', 'image', 'admin', pageMedia], feedback: ['反馈', 'talk', 'admin', pageFeedback], settings: ['设置', 'gear', 'admin', pageSettings], users: ['账号', 'users', 'super', pageUsers], me: ['我的', 'user', 'staff', pageMe],
+  home: ['主页', 'home', 'admin', pageHome], media: ['图片', 'image', 'admin', pageMedia], feedback: ['反馈', 'talk', 'admin', pageFeedback], translate: ['翻译', 'globe', 'admin', pageTr], settings: ['设置', 'gear', 'admin', pageSettings], users: ['账号', 'users', 'super', pageUsers], me: ['我的', 'user', 'staff', pageMe],
 };
 const MAIN = 4; // 手机底部放得下的个数，其余收进“更多”
 const acts = {
-  ...orderActs, ...productActs, ...eventActs, ...homeActs, ...mediaActs, ...feedbackActs, ...userActs, ...meActs,
+  ...orderActs, ...productActs, ...eventActs, ...homeActs, ...mediaActs, ...feedbackActs, ...userActs, ...meActs, ...trActs,
   async logout() { try { await api('POST', '/api/admin/logout', {}); } catch {} location.reload(); },
   more() { $('#menu').classList.toggle('open'); },
 };
@@ -35,7 +35,7 @@ document.addEventListener('click', (e) => {
 const where = () => { const r = route(); return Object.hasOwn(PAGES, r.a) && can(PAGES[r.a][2]) ? r.a : 'orders'; };
 ctx.menu = () => {
   const cur = where(), list = Object.entries(PAGES).filter(([, p]) => can(p[2])), badge = { orders: ctx.pending, feedback: ctx.feedback }, few = list.length <= MAIN + 1;
-  put($('#menu'), html`${word(ctx.site.circleName || '后台')}${list.map(([k, [n, i]], x) => html`<a href="#/${k}" class="${!few && x >= MAIN ? 'sub' : ''}" ${raw(k === cur ? 'aria-current="page"' : '')}>${icon(i)}${n}${badge[k] > 0 && html`<span class="dot">${badge[k] > 999 ? '999+' : badge[k]}</span>`}</a>`)}${!few && html`<button class="more-btn" data-act="more" ${raw(list.findIndex(([k]) => k === cur) >= MAIN ? 'aria-current="page"' : '')}>${icon('more')}更多${ctx.feedback > 0 && html`<span class="dot">${ctx.feedback}</span>`}</button>`}`);
+  put($('#menu'), html`<span class="mark"><b>${ctx.site.name || '后台'}</b></span>${list.map(([k, [n, i]], x) => html`<a href="#/${k}" class="${!few && x >= MAIN ? 'sub' : ''}" style="--k:${x + 1};--all:${list.length}" ${raw(k === cur ? 'aria-current="page"' : '')}>${icon(i)}${n}${badge[k] > 0 && html`<span class="dot">${badge[k] > 999 ? '999+' : badge[k]}</span>`}</a>`)}${!few && html`<button class="more-btn" data-act="more" ${raw(list.findIndex(([k]) => k === cur) >= MAIN ? 'aria-current="page"' : '')}>${icon('more')}更多${ctx.feedback > 0 && html`<span class="dot">${ctx.feedback}</span>`}</button>`}`);
 };
 let last = '';
 function render() {
@@ -72,7 +72,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && ct
 
 api('GET', '/api/admin/me').then(async ({ user }) => {
   ctx.me = user;
-  if (can('admin')) { const s = await api('GET', '/api/admin/settings'); ctx.site = s.site; ctx.feedback = s.feedback; } else ctx.site = (await rawApi('GET', '/api/site')).site;
+  if (can('admin')) { const s = await api('GET', '/api/admin/settings'); ctx.site = s.site; ctx.feedback = s.feedback; ctx.mail = s.mail; } else ctx.site = (await rawApi('GET', '/api/site')).site;
   render(); connect();
   if (where() !== 'orders') loadOrders();
 }).catch(fail);

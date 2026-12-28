@@ -1,3 +1,5 @@
+import { t } from '/js/lib/i18n.js';
+
 /* ---------- 实时更新 ---------- */
 /**
  * handlers: { catalog, site, order, resume }
@@ -29,7 +31,7 @@ export function live(handlers) {
   });
   addEventListener('pageshow', (e) => { if (e.persisted) { all(); open(); } }); // 从往返缓存恢复
   const net = document.createElement('div');
-  net.className = 'net'; net.textContent = '已离线'; net.hidden = navigator.onLine; net.setAttribute('role', 'status');
+  net.className = 'net'; net.textContent = t('已离线'); net.hidden = navigator.onLine; net.setAttribute('role', 'status');
   document.body.append(net);
   addEventListener('offline', () => { net.hidden = false; });
   addEventListener('online', () => { net.hidden = true; all(); });

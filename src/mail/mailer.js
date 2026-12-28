@@ -6,7 +6,7 @@ const RETRY = [60000, 300000, 1800000];
 export function createMailer(db, settings, { send = sendMail } = {}) {
   let timer = null, running = null, closed = false, lastError = '', lastOk = 0;
   const ready = () => settings.getMail().on;
-  const name = () => settings.getSite().circleName;
+  const name = () => settings.getSite().name;
 
   /** 返回有没有真的排进去 */
   function queue(to, subject, text, ttl = 864e5) {

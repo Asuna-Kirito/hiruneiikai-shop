@@ -1,21 +1,22 @@
 /* 下单、出票、改单、取消、找回，以及各种断网断电 */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { boot, DESK, nap } from './helpers.js';
+import { boot, DESK, nap, PHONE } from './helpers.js';
 
 test('完整流程：加购 → 核对 → 出票 → 刷新还在 → 摊主取货后票变样', async (t) => {
   const s = await boot(t), p = s.page;
   await s.product(); await s.shop(); await s.add();
   await p.click('.cart [data-act=checkout]'); await p.click('[data-act=submit]');
   assert.match(await p.textContent('#mail-err'), /邮箱/); assert.equal((await s.orders()).length, 0);
-  await p.fill('#email', 'hoshino'); await p.click('.mails button:has-text("@qq.com")'); assert.equal(await p.inputValue('#email'), 'hoshino@qq.com');
+  for (const bad of ['hoshino', '11@11', 'a@b', 'a b@c.com', '@qq.com', 'a@qq.']) { await p.fill('#email', bad); await p.click('[data-act=submit]'); await p.waitForSelector('#mail-err:has-text("格式不对")'); assert.equal(await p.locator('.ask').count(), 0, bad); }
+  await p.fill('#email', 'hoshino@qq.com');
   await p.fill('#customerLabel', '小林'); await p.click('[data-act=submit]');
   assert.match(await p.textContent('.ask'), /现场[\s\S]*1 件[\s\S]*hoshino@qq\.com/); await p.click('.ask [value=no]'); assert.equal((await s.orders()).length, 0, '点“再看看”不下单');
   await p.click('[data-act=submit]'); await s.confirm(); const c = await s.ticket(), [o] = await s.orders();
   assert.deepEqual([c, o.customerLabel, o.email, await s.cart()], [o.pickupCode, '小林', 'hoshino@qq.com', []]);
-  await p.waitForFunction((x) => document.querySelector('.code').textContent === x, c);
+  await p.waitForFunction((x) => document.querySelector('.code').textContent === x, c); assert.equal(await p.locator('.sheet-foot button').count(), 1, '票上只留存图');
   await p.reload(); assert.equal(await s.ticket(), c);
-  await s.admin('POST', `/orders/${o.id}/pickup`, { version: 1 }); await p.waitForSelector('.shut');
+  await s.admin('POST', `/orders/${o.id}/pickup`, { version: 1 }); await p.waitForSelector('.stamp:has-text("取货完成")'); await p.click('.sheet-foot a'); await p.waitForSelector('.mine .picked_up:has-text("取货完成")');
 });
 
 test('出票动画：走纸时点一下能跳过；中途关掉不报错', async (t) => {
@@ -26,13 +27,14 @@ test('出票动画：走纸时点一下能跳过；中途关掉不报错', async
   await s.add(); await s.checkout(p, ''); await s.confirm(); await p.waitForSelector('#sheet[data-printing]'); await p.keyboard.press('Escape'); await nap(2500);
 });
 
-test('东西多的票先收起明细，点开能看全；邮箱手误会提醒', async (t) => {
+test('东西多的票先收起明细，点开能看全；邮箱和称呼下次自动填好', async (t) => {
   const s = await boot(t), p = s.page; for (let i = 0; i < 8; i++) await s.product({ name: '商品' + i }); await s.shop();
   for (let i = 0; i < 8; i++) await s.add(p, 0);
   await p.click('.cart [data-act=checkout]'); assert.equal(await p.locator('.bill-box[open]').count(), 0);
-  await p.fill('#email', 'a@gmial.com'); await p.click('.mails button'); assert.equal(await p.inputValue('#email'), 'a@gmail.com');
+  await p.fill('#email', 'a@gmail.com'); await p.fill('#customerLabel', '小林');
   await p.click('[data-act=submit]'); await s.confirm(); await s.ticket();
   assert.ok(await p.locator('.bill li').first().isHidden()); await p.click('.bill summary'); assert.equal(await p.locator('.bill li:visible').count(), 8);
+  await p.goto(s.base + '/shop'); await p.waitForSelector('#list'); await s.add(); await p.click('.cart [data-act=checkout]'); assert.deepEqual([await p.inputValue('#email'), await p.inputValue('#customerLabel')], ['a@gmail.com', '小林']);
 });
 
 test('疯狂连点下单：只有一单', async (t) => {
@@ -79,37 +81,45 @@ test('两人抢最后一件：后者看到售罄，一键移除，可撤销', as
 
 test('取消订单：从列表里消失；超时、摊主取消的会告诉一声', async (t) => {
   const s = await boot(t), p = s.page; await s.product(); await s.shop(); await s.buy();
-  await p.click('[data-act=cancel]'); await s.confirm(); await p.waitForSelector('.mine-none'); assert.equal((await s.orders())[0].status, 'cancelled'); assert.deepEqual(await p.evaluate(() => JSON.parse(localStorage.orders)), []);
-  await p.keyboard.press('Escape'); await s.closed(); await s.buy(p, ''); const [o] = await s.orders(); await s.admin('POST', `/orders/${o.id}/cancel`, {}); await p.waitForSelector('.shut');
-  await p.click('.sheet-foot a'); await p.waitForSelector('.mine .cancelled:has-text("摊主取消了")'); await p.click('[data-act=dismiss]'); await p.waitForSelector('.mine-none');
+  await p.keyboard.press('Escape'); await s.closed(); await p.click('.mine-open'); await p.click('[data-act=cancel]'); await s.confirm(); await p.waitForSelector('.tear'); await p.waitForSelector('.tear', { state: 'detached' }); await p.waitForSelector('.sheet .empty:has-text("还没有订单")'); assert.equal((await s.orders())[0].status, 'cancelled'); assert.deepEqual(await p.evaluate(() => JSON.parse(localStorage.orders)), []);
+  await p.keyboard.press('Escape'); await s.closed(); await s.buy(p, ''); const [o] = await s.orders(); await s.admin('POST', `/orders/${o.id}/cancel`, { note: '没货了' }); await p.waitForSelector('.toast:has-text("摊主取消了")'); await p.waitForSelector('.slip .told:has-text("没货了")');
+  await p.click('.sheet-foot a'); await p.waitForSelector('.mine .cancelled:has-text("摊主取消了")'); await p.click('[data-act=dismiss]'); await p.waitForSelector('.sheet .empty:has-text("还没有订单")');
 });
 
 test('改单：原购物车不受影响；改到一半被取货会退回并提示', async (t) => {
   const s = await boot(t, { context: DESK }), p = s.page; await s.product({ skus: [{ specName: '默认', price: 1000, stock: 3 }] }); await s.shop(); await s.buy();
   await p.keyboard.press('Escape'); await s.closed(); await s.add(); const [o] = await s.orders();
-  await p.click('.mine-open'); await p.click('.mine a'); await p.click('[data-act=edit]'); await p.waitForSelector('.cart h2:has-text("改单")'); await s.closed(); assert.equal(await p.inputValue('#cart .step input'), '1');
+  await p.click('.mine-open'); await p.click('[data-act=edit]'); await p.waitForSelector('.cart h2:has-text("修改订单")'); await s.closed(); assert.equal(await p.inputValue('#cart .step input'), '1');
   const box = p.locator('#cart .step input'); await box.fill('9'); await box.press('Enter'); assert.equal(await box.inputValue(), '3', '自己占的 1 件加上剩的 2 件');
-  await box.fill('2'); await box.press('Enter'); await p.click('.cart [data-act=checkout]'); await p.click('[data-act=submit]'); await s.confirm(); await s.ticket();
+  await box.fill('2'); await box.press('Enter'); await p.click('.cart [data-act=checkout]'); assert.equal(await p.inputValue('#email'), 'a@example.com', '改单时邮箱也带出来'); await p.click('[data-act=submit]'); await s.confirm(); await s.ticket();
   const [now] = await s.orders(); assert.deepEqual([now.items.reduce((n, i) => n + i.qty, 0), now.email, now.version], [2, 'a@example.com', 2]);
-  await p.click('[data-act=edit]'); await p.waitForSelector('.cart h2:has-text("改单")'); await s.closed(); await s.admin('POST', `/orders/${o.id}/pickup`, { version: 2 }); await nap(400);
+  await p.keyboard.press('Escape'); await s.closed(); await p.click('.mine-open'); await p.click('[data-act=edit]'); await p.waitForSelector('.cart h2:has-text("修改订单")'); await s.closed(); await s.admin('POST', `/orders/${o.id}/pickup`, { version: 2 }); await nap(400);
   await p.click('#cart .step [data-act=dec]'); await p.click('.cart [data-act=checkout]'); await p.click('[data-act=submit]'); await s.confirm(); await p.waitForSelector('.shut'); assert.deepEqual(await s.cart(), [1], '原来的购物车还在');
 });
 
-test('换手机找回：订单号直达；邮箱列出全部、取件码打开；填错有说明', async (t) => {
-  const s = await boot(t), p = s.page; await s.product(); await s.shop(); await s.buy(); const q = await (await s.context()).newPage(), [o] = await s.orders(); await s.shop('#/orders', q);
-  const find = async (v) => { await q.fill('#find input', v); await q.click('#find .btn'); };
-  await find('1234'); await q.waitForSelector('#found:has-text("这是取件码")'); await find('260101-AAAAAA'); await q.waitForSelector('#found:has-text("没有找到")'); await find('none@example.com'); await q.waitForSelector('#found:has-text("没有订单")');
-  await find('A@example.com'); await q.waitForSelector('.hints li'); assert.ok(!(await q.textContent('#found')).includes(o.pickupCode)); await q.fill('#mailpick input', o.pickupCode === '0000' ? '0001' : '0000'); await q.click('#mailpick .btn'); await q.waitForSelector('#mailpick .err:has-text("不对")');
-  await q.fill('#mailpick input', o.pickupCode); await q.click('#mailpick .btn'); assert.equal(await s.ticket(q), o.pickupCode);
-  const r = await (await s.context()).newPage(); await s.shop('#/orders', r); await r.fill('#find input', o.orderNo.toLowerCase().replace('-', '')); await r.keyboard.press('Enter'); assert.equal(await s.ticket(r), o.pickupCode);
+test('换手机找回：订单号加邮箱核对；只填一个也行；填错有说明', async (t) => {
+  const s = await boot(t), p = s.page; await s.product(); await s.shop(); await s.buy(); const q = await (await s.context()).newPage(), [o] = await s.orders(); await s.shop('#/orders', q); await q.click('.lost:has-text("没找到")');
+  const find = async (no, mail) => { await q.fill('#find [name=no]', no); await q.fill('#find [name=email]', mail); await q.click('#find .btn'); };
+  await find('', ''); await q.waitForSelector('#find .err:has-text("填订单号或邮箱")'); await find('1234', ''); await q.waitForSelector('.err:has-text("这是取件码")'); await find(o.orderNo, 'other@example.com'); await q.waitForSelector('.err:has-text("对不上")'); await find('', 'none@example.com'); await q.waitForSelector('.err:has-text("没有订单")');
+  await find('', 'A@example.com'); await q.waitForSelector('.hints li'); assert.ok(!(await q.textContent('#found')).includes(o.pickupCode)); await q.fill('#mailpick input', o.pickupCode === '0000' ? '0001' : '0000'); await q.click('#mailpick .btn'); await q.waitForSelector('#mailpick .err:has-text("不对")');
+  await find(o.orderNo.toLowerCase().replace('-', ''), 'a@example.com'); assert.equal(await s.ticket(q), o.pickupCode);
+  const r = await (await s.context()).newPage(); await s.shop('#/find/' + o.orderNo, r); assert.equal(await r.inputValue('#find [name=no]'), o.orderNo, '邮件里的链接会带上订单号'); await r.click('#find .btn'); assert.equal(await s.ticket(r), o.pickupCode);
 });
 
-test('开通邮件后：邮箱收验证码，一次找回名下全部订单', async (t) => {
+test('开通邮件后：只记得邮箱，收验证码，一次找回名下全部订单', async (t) => {
   const box = [], s = await boot(t, { app: { mailOptions: { send: async (c, m) => { box.push(m); } } } }), p = s.page; await s.product();
   await s.admin('PUT', '/mail', { on: true, host: 'h.example.com', port: 465, user: '', pass: '', from: 'a@example.com', siteUrl: s.base });
   await s.shop(); await s.buy(); await p.keyboard.press('Escape'); await s.closed(); await s.buy(p, '');
-  const q = await (await s.context()).newPage(); await s.shop('#/orders', q); await q.fill('#find input', 'a@example.com'); await q.click('#find .btn'); await q.waitForSelector('#mailcode'); for (let i = 0; i < 50 && !box.some((m) => m.subject.startsWith('验证码')); i++) await nap(50);
+  const q = await (await s.context()).newPage(); await s.shop('#/find', q); await q.fill('#find [name=email]', 'a@example.com'); await q.click('#find .btn'); await q.waitForSelector('#mailcode'); for (let i = 0; i < 50 && !box.some((m) => m.subject.startsWith('验证码')); i++) await nap(50);
   await q.fill('#mailcode input', box.find((m) => m.subject.startsWith('验证码')).subject.slice(-6)); await q.click('#mailcode .btn'); await q.waitForFunction(() => document.querySelectorAll('.mine li').length === 2);
+});
+
+test('存图：电脑直接下载；苹果设备调系统分享；微信里长按', async (t) => {
+  const s = await boot(t, { context: DESK }), p = s.page; await s.product(); await s.shop(); await s.buy(); const [o] = await s.orders();
+  const [d] = await Promise.all([p.waitForEvent('download'), p.click('[data-act=save-slip]')]); assert.equal(d.suggestedFilename(), `取件码 ${o.pickupCode}.png`); assert.equal(await p.locator('.lb').count(), 0);
+  const state = await s.ctx.storageState(), open = async (ua, script) => { const c = await s.context({ ...PHONE, userAgent: ua, storageState: state }); if (script) await c.addInitScript(script); const q = await c.newPage(); await s.shop('#/order/' + o.orderNo, q); await q.click('[data-act=save-slip]'); return q; };
+  const a = await open('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile Safari/604.1', () => { navigator.canShare = () => true; navigator.share = async (x) => { window.shared = x.files[0].type; }; }); await a.waitForFunction(() => window.shared === 'image/png');
+  const w = await open('Mozilla/5.0 (iPhone) AppleWebKit/605.1.15 MicroMessenger/8.0'); await w.waitForSelector('.lb.can-save:has-text("长按")');
 });
 
 test('摊位码：直接打开不能下单，扫码打开可以，刷新后仍有效', async (t) => {

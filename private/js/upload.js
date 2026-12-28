@@ -1,10 +1,21 @@
 /* 选图、上传。在浏览器里压缩并生成缩略图，服务器不需要图像库 */
 import { toast } from '/js/lib/ui.js';
+import { ctx } from '/admin/js/core.js';
 
-async function resize(bmp, max, q, keep) {
+/** 斜着铺满的浅色字，截图、裁边都带得走 */
+function watermark(g, w, h) {
+  const text = [ctx.site.name, ctx.site.circleName].filter(Boolean).join(' '), size = Math.max(14, Math.round(Math.min(w, h) / 22));
+  g.save(); g.font = `700 ${size}px sans-serif`; g.fillStyle = 'rgb(255 255 255 / .26)'; g.strokeStyle = 'rgb(39 51 111 / .14)'; g.lineWidth = 1.5; g.rotate(-.42);
+  const step = g.measureText(text).width + size * 4;
+  for (let y = -h; y < h * 2; y += size * 6) for (let x = -w; x < w * 2; x += step) { const at = x + (Math.round(y / (size * 6)) % 2) * step / 2; g.strokeText(text, at, y); g.fillText(text, at, y); }
+  g.restore();
+}
+async function resize(bmp, max, q, keep, mark = false) {
   const k = Math.min(1, max / Math.max(bmp.width, bmp.height));
   const c = Object.assign(document.createElement('canvas'), { width: Math.max(1, Math.round(bmp.width * k)), height: Math.max(1, Math.round(bmp.height * k)) });
-  c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+  const g = c.getContext('2d');
+  g.drawImage(bmp, 0, 0, c.width, c.height);
+  if (mark) watermark(g, c.width, c.height);
   let b = await new Promise((r) => c.toBlob(r, 'image/webp', q));
   if (b?.type !== 'image/webp') b = await new Promise((r) => c.toBlob(r, keep ? 'image/png' : 'image/jpeg', q)); // Safari 不能编码 webp
   if (!b) throw new Error('图片处理失败');
@@ -17,19 +28,19 @@ async function send(url, body) {
   if (!r.ok || !j) throw new Error(j?.error?.message || (r.status === 413 ? '图片太大' : '上传失败'));
   return j;
 }
-async function upload(file) {
+async function upload(file, plain) {
   let bmp;
   try { bmp = await createImageBitmap(file, { imageOrientation: 'from-image' }); } catch { throw new Error(`${file.name} 打不开，换成 JPG 或 PNG`); }
   const alpha = /png|webp|gif/.test(file.type);
-  const keep = file.type === 'image/gif' || (file.size < 900 * 1024 && /^image\/(png|jpeg|webp)$/.test(file.type));
-  const { url } = await send('/api/admin/upload?name=' + encodeURIComponent(file.name), keep ? file : await resize(bmp, 2000, .88, alpha));
-  const thumb = await resize(bmp, 640, .8, alpha);
+  // 原图不离开这台电脑：传上去的一律是缩到 1280 像素、重新压缩过的，拍摄信息也一并去掉。动图没法重压，原样传
+  const { url } = await send('/api/admin/upload?name=' + encodeURIComponent(file.name), file.type === 'image/gif' ? file : await resize(bmp, 1280, .72, alpha, plain !== true && ctx.site.watermark));
+  const thumb = await resize(bmp, 480, .7, alpha, plain !== true && ctx.site.watermark);
   if (thumb.size < 1024 * 1024) await send(`/api/admin/upload/${url.split('/').pop()}/thumb`, thumb).catch(() => {});
   bmp.close();
   return url;
 }
 /** 三个并发，失败的自动重试一次。返回 [{ url, name }] */
-export async function uploadAll(files) {
+export async function uploadAll(files, plain = false) {
   const list = [...files].filter((f) => f.type.startsWith('image/') || /\.(jpe?g|png|webp|gif)$/i.test(f.name));
   if (!list.length) { toast('没有可用的图片', true); return []; }
   const out = [], errs = [];
@@ -40,7 +51,7 @@ export async function uploadAll(files) {
     while (next < list.length) {
       const i = next++;
       for (let n = 0; ; n++) {
-        try { out[i] = { url: await upload(list[i]), name: list[i].name.replace(/\.\w+$/, '') }; break; } catch (e) { if (n) { errs.push(e.message); break; } }
+        try { out[i] = { url: await upload(list[i], plain), name: list[i].name.replace(/\.\w+$/, '') }; break; } catch (e) { if (n) { errs.push(e.message); break; } }
       }
       done++; say();
     }

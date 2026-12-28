@@ -26,7 +26,7 @@ function follow(el) {
     const v = (n) => x[n].value.trim();
     set.follow = (await api('PUT', '/api/admin/follow', { taobao: { url: v('taobaoUrl'), qr: qr.taobao[0] || '' }, pdd: { url: v('pddUrl'), qr: qr.pdd[0] || '' }, qq: { no: v('no'), url: v('qqUrl'), qr: qr.qq[0] || '', question: v('question'), answers: v('answers').split(/[,，、\n]/).map((s) => s.trim()).filter(Boolean) } })).follow;
   });
-  $$('[data-f]', form0).forEach((b) => pics(b, (qr[b.dataset.f] = f[b.dataset.f].qr ? [f[b.dataset.f].qr] : []), 1, () => {}));
+  $$('[data-f]', form0).forEach((b) => pics(b, (qr[b.dataset.f] = f[b.dataset.f].qr ? [f[b.dataset.f].qr] : []), 1, () => {}, true));
 }
 const whole = (x, n, name) => { const s = x[n].value.trim(); if (!/^\d+$/.test(s)) { x[n].focus(); throw new Error(`${name}填整数`); } return Number(s); };
 const putRules = async (over) => { set.rules = (await api('PUT', '/api/admin/rules', { ...set.rules, ...over })).rules; };

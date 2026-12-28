@@ -13,6 +13,7 @@ export function publicRoutes({ r, orders, settings, users, feedback, limiter, ma
   r.add('GET', '/api/site', ({ req, res }) => sendJson(req, res, 200, settings.getPublic(), { 'Cache-Control': 'no-cache' }));
   r.add('GET', '/api/catalog', ({ req, res }) => send(req, res, 200, 'application/json; charset=utf-8', live.catalogJson(), { 'Cache-Control': 'no-cache' }));
   r.add('GET', '/api/products/:id', ({ params }) => ({ product: live.publicProduct(Number(params.id)) }));
+  r.add('GET', '/api/tr/:lang', async ({ req, res, params }) => send(req, res, 200, 'application/json; charset=utf-8', await live.trJson(params.lang), { 'Cache-Control': 'no-cache' }));
   r.add('GET', '/api/stream', ({ req, res, ip }) => pub.connect(req, res, ip, 300));
 
   /** 凡是猜中了就能看到别人订单的接口都要走这里：只统计错的次数。
@@ -32,8 +33,8 @@ export function publicRoutes({ r, orders, settings, users, feedback, limiter, ma
     return b.orderNo ? guarded(ip, b.orderNo, () => orders.quote(b, maxQty)) : orders.quote(b, maxQty);
   });
   /** 每个收件人每小时最多 10 封：防止有人拿别人的邮箱反复下单来轰炸 */
-  const mailOrder = (o, changed) => {
-    const to = orders.emailOf(o.id), m = orderMail(o, settings.getMail().siteUrl, changed);
+  const mailOrder = live.mailOrder = (o, changed) => {
+    const { email: to, lang } = orders.contactOf(o.id), m = orderMail(o, settings.getMail().siteUrl, changed, lang, live.translator(lang));
     if (mailer.ready() && limiter.quiet('mail-to:' + to, 10, HOUR)) mailer.queue(to, m.subject, m.text);
   };
   r.add('POST', '/api/orders', async ({ req, res, ip }) => {
@@ -76,20 +77,22 @@ export function publicRoutes({ r, orders, settings, users, feedback, limiter, ma
   /* ---------- 找回：订单号或邮箱，二选一 ---------- */
   r.add('POST', '/api/orders/lookup', async ({ req, ip }) => { const b = await readJson(req); return { order: guarded(ip, b.orderNo, () => orders.lookup(b.orderNo)) }; });
   r.add('POST', '/api/orders/find', async ({ req, ip }) => {
-    const { q } = await readJson(req), s = typeof q === 'string' ? q.trim().slice(0, 200) : '';
-    if (!s.includes('@')) {
+    const b = await readJson(req), str = (v) => (typeof v === 'string' ? v.trim().slice(0, 200) : ''), s = str(b.orderNo), to = str(b.email);
+    if (s && to) return { kind: 'order', order: guarded(ip, s, () => orders.byBoth(s, to)) };
+    if (!s && !to) throw new HttpError(400, 'BAD_REQUEST', '填订单号或邮箱');
+    if (s) {
       const no = s.toUpperCase().replace(/[\s—–－_-]/g, '');
-      if (!ORDER_NO.test(no.slice(0, 6) + '-' + no.slice(6))) throw new HttpError(400, 'BAD_REQUEST', /^\d{4}$/.test(no) ? '这是取件码，要填订单号或邮箱' : '订单号是 6 位数字加 6 位字母数字，例如 260101-7K3M9Q');
+      if (!ORDER_NO.test(no.slice(0, 6) + '-' + no.slice(6))) throw new HttpError(400, /^\d{4}$/.test(no) ? 'IS_PICKUP_CODE' : 'BAD_ORDER_NO', /^\d{4}$/.test(no) ? '这是取件码，要填订单号' : '订单号是 6 位数字加 6 位字母数字，例如 260101-7K3M9Q');
       return { kind: 'order', order: guarded(ip, no, () => orders.lookup(no)) };
     }
-    const mail = checkEmail(s);
+    const mail = checkEmail(to);
     if (!mailer.ready()) {
       // 邮件还没开通：只告诉有哪些订单，不给取件码（知道别人邮箱的人太多了）
       limiter.take('find:' + ip, 60, 10 * MIN); limiter.take('find-mail:' + mail, 20, HOUR);
       return { kind: 'hints', email: mail, orders: orders.hintsByEmail(mail) };
     }
     limiter.take('code:' + ip, 30, HOUR); limiter.take('code-1:' + mail, 1, MIN, '刚发过，一分钟后再试'); limiter.take('code:' + mail, 6, HOUR);
-    if (orders.byEmail(mail).length) { const m = findMail(users.issueCode('find', mail)); mailer.queue(mail, m.subject, m.text, 30 * MIN); }
+    if (orders.byEmail(mail).length) { const m = findMail(users.issueCode('find', mail), b.lang); mailer.queue(mail, m.subject, m.text, 30 * MIN); }
     return { kind: 'code', email: mail }; // 有没有订单都这么回，不透露谁买过
   });
   r.add('POST', '/api/orders/find/code', async ({ req, ip }) => {

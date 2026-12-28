@@ -2,10 +2,11 @@
 import { $$, html, put } from '/js/lib/dom.js';
 import { copy } from '/js/lib/ui.js';
 import { calm } from '/js/lib/motion.js';
+import { t } from '/js/lib/i18n.js';
 
 let going = false;
 export function leave(url, name, kind = 'other') {
-  if (/MicroMessenger/i.test(navigator.userAgent) && kind !== 'booth') return copy(url, '微信里打不开，链接已复制，去浏览器粘贴'); // 微信会拦淘宝、拼多多
+  if (/MicroMessenger/i.test(navigator.userAgent) && kind !== 'booth') return copy(url, t('微信里打不开，链接已复制，去浏览器粘贴')); // 微信会拦淘宝、拼多多
   if (going) return;
   const open = () => { const w = window.open(url, '_blank'); if (w) w.opener = null; else location.href = url; }; // 弹窗被拦就在本页打开
   if (calm) return open();

@@ -11,7 +11,7 @@ let browser;
 before(async () => { browser = await chromium.launch({ channel: process.env.E2E_CHANNEL || 'msedge' }); });
 after(() => browser.close());
 export const PASS = 'test-pass-9';
-export const PHONE = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }, DESK = { viewport: { width: 1400, height: 900 } };
+export const PHONE = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, locale: 'zh-CN' }, DESK = { viewport: { width: 1400, height: 900 }, locale: 'zh-CN' };
 export const nap = (ms) => new Promise((r) => setTimeout(r, ms));
 export const day = (n = 0) => new Date(Date.now() + 288e5 + n * 864e5).toISOString().slice(0, 10);
 
@@ -30,7 +30,7 @@ export async function boot(t, { context = PHONE, app = {}, noEvent = false } = {
   s.E = noEvent ? 0 : (await s.event()).id;
   s.product = async ({ skus = [{ specName: '默认', price: 1000 }], ...o } = {}) => (await s.admin('POST', '/products', { name: '立牌', description: '', category: '', images: [], status: 'on', sort: 0, events: s.E ? [s.E] : [], ...o, skus: skus.map((k) => ({ ...k, stock: typeof k.stock === 'number' ? { [s.E]: k.stock } : k.stock })) })).product;
   const ctxs = [], errors = [];
-  s.context = async (o = context) => { const c = await browser.newContext(o); ctxs.push(c); c.on('weberror', (e) => errors.push(e.error().message)); return c; };
+  s.context = async (o = context) => { const c = await browser.newContext({ locale: 'zh-CN', ...o }); ctxs.push(c); c.on('weberror', (e) => errors.push(e.error().message)); return c; };
   s.ctx = await s.context();
   s.page = await s.ctx.newPage();
   s.shop = async (hash = '', page = s.page) => { await page.goto(s.base + '/shop' + hash); await page.waitForSelector('.tile, .empty, .shows'); };

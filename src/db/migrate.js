@@ -1,5 +1,5 @@
-/* 老库升级。版本号存在 PRAGMA user_version 里：0 = 展会功能之前的库（或空库），2 = 现在 */
-export const VERSION = 2;
+/* 老库升级。版本号存在 PRAGMA user_version 里：0 = 展会功能之前的库（或空库），2 = 展会、账号，3 = 公告、多语言 */
+export const VERSION = 3;
 
 const has = (raw, t) => !!raw.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(t);
 const addColumn = (raw, t, col, def) => {
@@ -9,11 +9,12 @@ const addColumn = (raw, t, col, def) => {
 export function migrate(raw, schema, file) {
   const from = raw.prepare('PRAGMA user_version').get().user_version;
   if (from > VERSION) throw new Error('数据库比程序新，请先更新程序');
-  if (from === 0 && has(raw, 'orders')) {
-    raw.prepare('VACUUM INTO ?').run(`${file}.v1-${Date.now()}.bak`); // 升级前留一份原样的
+  if (from < VERSION && has(raw, 'orders')) {
+    raw.prepare('VACUUM INTO ?').run(`${file}.v${from || 1}-${Date.now()}.bak`); // 升级前留一份原样的
     raw.exec('PRAGMA foreign_keys=OFF; BEGIN IMMEDIATE');
-    try { toV2(raw, schema); raw.exec(`PRAGMA user_version=${VERSION}; COMMIT`); } catch (e) { raw.exec('ROLLBACK'); throw e; }
+    try { if (from === 0) toV2(raw, schema); toV3(raw); raw.exec(`PRAGMA user_version=${VERSION}; COMMIT`); } catch (e) { raw.exec('ROLLBACK'); throw e; }
     raw.exec('PRAGMA foreign_keys=ON');
+    raw.exec(schema);
     return;
   }
   raw.exec(schema);
@@ -59,4 +60,15 @@ function siteV2({ heroImage, blocks = [], ...s }) {
   if (!goods.title || goods.title === '制品') goods.title = '商店';
   const rest = blocks.filter((b) => b.type !== 'goods').map((b) => (b.type === 'events' ? { id: b.id, type: b.type, on: b.on, title: b.title } : b));
   return { ...s, slides, blocks: [goods, { id: 'follow', type: 'follow', on: true, title: '关注' }, ...rest] };
+}
+
+/** 日程并进公告；公告放到商店前面 */
+function toV3(raw) {
+  addColumn(raw, 'orders', 'note', "TEXT NOT NULL DEFAULT ''");
+  addColumn(raw, 'orders', 'lang', "TEXT NOT NULL DEFAULT 'zh-CN'");
+  const row = raw.prepare("SELECT data FROM config WHERE k='site'").get();
+  if (!row) return;
+  const { copyright, ...s } = JSON.parse(row.data), old = s.blocks.find((b) => b.type === 'news'); // 版权声明换成新的默认文字
+  const news = { id: old?.id || 'news', type: 'news', on: true, title: '公告', items: (old?.items || []).map((n) => ({ ...n, date: /^20\d\d-\d\d-\d\d$/.test(n.date) ? n.date : '', body: '', image: '', pin: false })) };
+  raw.prepare("UPDATE config SET data=? WHERE k='site'").run(JSON.stringify({ ...s, blocks: [news, ...s.blocks.filter((b) => !['news', 'events', 'follow'].includes(b.type)), ...s.blocks.filter((b) => b.type === 'follow')] })); // 关注放最后，页脚跟着它
 }

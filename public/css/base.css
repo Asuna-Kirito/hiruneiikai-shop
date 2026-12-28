@@ -11,9 +11,12 @@
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 html { -webkit-text-size-adjust: 100%; scrollbar-color: #b9c2e8 transparent; }
+html { cursor: url(/img/cursor.svg) 4 3, auto; }
+a, button, summary, label, select, [role=button], .tile { cursor: url(/img/cursor-on.svg) 4 3, pointer; }
+input, textarea { cursor: text; } :disabled { cursor: not-allowed !important; }
 body {
   margin: 0; min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; 
-  background: #eaf5ff; color: var(--ink); font: 16px/1.6 'PingFang SC', 'HarmonyOS Sans SC', MiSans, 'Microsoft YaHei', 'Noto Sans SC', sans-serif;
+  background: #f6faff; color: var(--ink); font: 16px/1.6 'PingFang SC', 'HarmonyOS Sans SC', MiSans, 'Microsoft YaHei', 'Noto Sans SC', sans-serif;
   -webkit-tap-highlight-color: transparent; touch-action: manipulation;
   -webkit-user-select: none; user-select: none; /* 连点按钮时不会把旁边的字选中；要复制的内容单独放开 */
 }
@@ -25,7 +28,7 @@ h1, h2, h3 { line-height: 1.25; text-wrap: balance; }
 img { display: block; max-width: 100%; }
 a { color: inherit; text-decoration: none; }
 button, input, textarea, select { font: inherit; color: inherit; }
-button { padding: 0; border: 0; background: none; cursor: pointer; touch-action: manipulation; }
+button { padding: 0; border: 0; background: none; touch-action: manipulation; }
 :focus-visible { outline: 2px solid var(--rose); outline-offset: 2px; }
 .num { font-family: var(--num); font-weight: 700; font-variant-numeric: tabular-nums; }
 .mute { color: var(--mute); }
@@ -52,6 +55,21 @@ button { padding: 0; border: 0; background: none; cursor: pointer; touch-action:
 @keyframes spin { to { transform: rotate(1turn); } }
 .ico { display: inline-grid; place-items: center; min-width: 44px; height: 44px; }
 
-/* 字标：用社团标志里的原字形，颜色跟随文字 */
-.word { display: block; aspect-ratio: 542/56; background: currentColor; -webkit-mask: url(/img/word.svg) center/contain no-repeat; mask: url(/img/word.svg) center/contain no-repeat; }
-.word.txt { aspect-ratio: auto; background: none; -webkit-mask: none; mask: none; font: 400 1em/1 var(--art); }
+
+/* 繁体、日文有很多字得意黑里没有，混排会一高一低，所以整套换成同样倾斜、压窄的黑体 */
+:lang(zh-TW) { --art: ArtTW, 'PingFang TC', 'Microsoft JhengHei', sans-serif; --num: Chakra, ArtTW, 'PingFang TC', 'Microsoft JhengHei', sans-serif; }
+:lang(ja) { --art: ArtJA, 'Hiragino Sans', 'Yu Gothic', sans-serif; --num: Chakra, ArtJA, 'Hiragino Sans', 'Yu Gothic', sans-serif; }
+html:lang(zh-TW) body { font-family: 'PingFang TC', 'Microsoft JhengHei', 'Noto Sans TC', sans-serif; }
+html:lang(ja) body { font-family: 'Hiragino Sans', 'Yu Gothic UI', 'Noto Sans JP', sans-serif; }
+html:lang(en) body { font-family: system-ui, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif; }
+
+/* ---------- 字标 ---------- */
+.mark { display: inline-flex; align-items: center; gap: 10px; line-height: 1; } .mark b { font: 400 23px/1 var(--art); letter-spacing: .02em; } .mark small { font: italic 700 13px/1 var(--num); letter-spacing: .08em; color: var(--mute); }
+@media (max-width: 520px) { .mark { display: grid; justify-items: start; gap: 3px; } .mark b { font-size: 19px; } .mark small { font-size: 10px; } }
+/* 大字标：每个字三层，深蓝描边打底、白边、渐变字面 */
+.lockup { display: inline-block; line-height: 1; white-space: nowrap; } .lockup b { display: block; isolation: isolate; }
+.lockup i { position: relative; display: inline-block; font-style: inherit; color: transparent; }
+.lockup i::before, .lockup i::after { content: attr(data-c); position: absolute; left: 0; top: 0; padding: inherit; } .lockup i::before { -webkit-text-stroke: .19em var(--ink); text-shadow: .035em .055em var(--ink); } .lockup i::after { -webkit-text-stroke: .09em #fff; }
+.lockup s { position: relative; z-index: 1; text-decoration: none; padding: .08em .06em .12em 0; margin-right: -.06em; background: linear-gradient(100deg, var(--a), var(--b)); -webkit-background-clip: text; background-clip: text; }
+.lockup i::before, .lockup i::after { padding: .08em 0 .12em; }
+.l1 { font: 400 1em/1.06 var(--art); letter-spacing: .02em; } .l1.latin { font-size: .72em; } .l2 { margin-top: .3em; font: italic 700 .46em/1 Chakra, sans-serif; letter-spacing: .045em; } .l2 i::before { -webkit-text-stroke-width: .24em; } .l2 i::after { -webkit-text-stroke-width: .11em; }

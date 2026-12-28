@@ -7,6 +7,7 @@ import { decorate } from '/js/lib/motion.js';
 import { chrome, refreshSite } from '/js/lib/site.js';
 import { patchStock } from '/js/lib/goods.js';
 import '/js/lib/follow.js';
+import { t } from '/js/lib/i18n.js';
 import { active, changed, event, getEditing, product, S, setEvent } from '/js/shop/state.js';
 import { close, isAt, lock, onRoute, route, show } from '/js/shop/sheet.js';
 import { stepActs } from '/js/shop/steps.js';
@@ -30,7 +31,6 @@ async function load() {
     shown = key; Object.assign(S, next); forget();
     const edit = getEditing();
     if (edit) setEvent(edit.eventId); else if (S.events.length === 1 && !event()) setEvent(S.events[0].id); // 只有一场就不用选
-    if (!event() && !edit && !S.events.length && S.products.some((p) => Object.keys(p.links).length) && first) S.mode = 'online'; // 没有展会时直接看网购
     drawList();
     if (first) startCart(); else { changed(); }
     if (!same && ['p', 'events', 'checkout'].includes(route().a) && !lock.busy) show(); // 正在看的这件没变，不重画弹层，免得打断滑图
@@ -44,9 +44,9 @@ const site = () => refreshSite().then(() => { chrome('shop'); drawCart(); if (ro
 onRoute((a, b, fresh) => { if (fresh && (a === 'order' || a === 'orders')) syncMine(b); });
 
 visitorId(); store.del('cart'); decorate(); chrome('shop');
-if (getEditing()) { S.mode = 'pickup'; S.event = getEditing().eventId; }
+if (getEditing()) { S.event = getEditing().eventId; if (S.mode !== 'pickup') { S.mode = 'pickup'; history.replaceState(null, '', '/shop' + location.hash); } }
 drawList(); load(); show(true); recover();
-if (!canStore()) toast('无痕模式下刷新会清空购物车', true);
+if (!canStore()) toast(t('无痕模式下刷新会清空购物车'), true);
 addEventListener('storage', (e) => { // 多个标签页同步
   if (lock.busy || !['carts', 'editing', 'orders', null].includes(e.key)) return;
   dropQuote(); changed(); if (['orders', 'order', 'checkout'].includes(route().a)) show();
@@ -67,7 +67,8 @@ live({
     if (!o || lock.busy) return;
     const now = await syncOrder(o).catch(() => null);
     if (!now) return;
-    if (o.status === 'pending' && now.status === 'picked_up') toast('已取货，谢谢');
+    if (o.status === 'pending' && now.status === 'picked_up') toast(t('取货完成，谢谢'));
     if (['order', 'orders'].includes(route().a)) show();
   },
 });
+
