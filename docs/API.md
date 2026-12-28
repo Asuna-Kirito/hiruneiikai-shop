@@ -9,6 +9,7 @@
 |---|---|---|
 | GET | `/api/site` | 站点内容、规则、关注链接。群号和答案不在里面 |
 | GET | `/api/catalog` | `{events, products}`。商品的 `at` 是 `{展会ID: {规格ID: 剩余，null 不限}}`，`links` 是网购链接 |
+| GET | `/api/sync?lang=&c=&s=` | 核对有没有变。`c` `s` 是页面里 `tag` 的两个版本号，只返回变了的 `catalog`、`site`、`tr` |
 | GET | `/api/tr/:lang` | 站点内容的译文 `{中文原文: 译文}`，`lang` 为 `zh-TW` `en` `ja` |
 | GET | `/api/products/:id` | 单个商品，下架的也返回（`off: true`） |
 | GET | `/api/stream` | SSE：`catalog` 商品或展会有改动 / `stock` `{"展会ID:规格ID": 剩余}` / `site` / `order` `{keys}` |
@@ -49,7 +50,8 @@ POST /api/orders        请求头 X-Visitor-Id：浏览器生成的随机 ID（�
 | POST | `/api/admin/logout` | 取货员 |
 | GET PUT | `/api/admin/me`，PUT `/me/password` `/me/email`，POST `/me/email/code` `/me/kick` | 取货员 |
 | GET | `/api/admin/orders?q=&status=&event=&product=&from=&to=&sort=&page=` | 取货员（只返回自己的展会） |
-| POST | `/api/admin/orders/:id/pickup` `{version}`，`/undo-pickup` | 取货员 |
+| POST | `/api/admin/orders/:id/pickup` `{version, at?}`，`/undo-pickup`。`at` 是断网时记下的取货时间。已经不是待取状态时，错误里带 `now` | 取货员 |
+| GET | `/api/admin/orders/pending` 全部待取，给断网取货用，不含邮箱 | 取货员 |
 | GET | `/api/admin/events`、`/api/admin/stream` | 取货员 |
 | POST | `/api/admin/orders/:id/cancel` `{note?}`，`/orders/bulk-cancel` `{ids, note?}` | |
 | POST | `/api/admin/orders/:id/remove-item` `{skuId, note, soldOut, version}`，拿掉一件；拿光等于取消 | |
@@ -58,7 +60,7 @@ POST /api/orders        请求头 X-Visitor-Id：浏览器生成的随机 ID（�
 | GET POST | `/api/admin/products`，PUT DELETE `/products/:id`，PATCH `/products/:id/status`，PUT `/products/order`，POST `/products/drafts` | |
 | POST | `/api/admin/events`，PUT DELETE `/events/:id`，GET PUT `/events/:id/goods`，POST `/events/:id/copy`，PUT `/events/:id/accepting` | |
 | GET | `/api/admin/settings`，PUT `/site` `/accepting` `/follow` `/rules` | |
-| POST | `/api/admin/upload`，`/upload/:name/thumb`，GET `/media`，DELETE `/media/:name` | |
+| POST | `/api/admin/upload`，`/upload/:name/thumb?size=s`（或 `xs`），GET `/media`，DELETE `/media/:name` | |
 | GET | `/api/admin/feedback?done=1`，PATCH DELETE `/feedback/:id` | |
 | GET POST | `/api/admin/users`，PUT DELETE `/users/:id`，POST `/users/:id/link` | 超级管理员 |
 | GET PUT | `/api/admin/mail`，POST `/mail/test`；GET `/audit` | 超级管理员 |

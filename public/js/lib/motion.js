@@ -1,10 +1,25 @@
 /* 动效：点击、纸花、撕票、飞入购物车、列表切换。用 GSAP 和 canvas-confetti；减弱动态或库没加载到时全部静止 */
 import { $$ } from '/js/lib/dom.js';
 import { backdrop } from '/js/lib/backdrop.js';
-import { create, shapeFromPath } from '/vendor/confetti.js';
+import { boot } from '/js/lib/i18n.js';
+import { fonts, offline, script, worth } from '/js/lib/load.js';
 
-const { gsap } = window;
-export const calm = matchMedia('(prefers-reduced-motion: reduce)').matches || !gsap;
+/** 用户要求减弱动态 */
+export const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+/** 动画库，页面显示出来之后才加载。没到之前是空的，用到它的地方一律跳过动画 */
+export let gsap = window.gsap;
+let loading, paperBits = null;
+/** 返回动画库有没有到位 */
+export const animate = () => (loading ||= (async () => {
+  if (calm || !(await worth(boot.libs || []))) return false;
+  try { for (const s of boot.libs) await script(s); } catch { return false; }
+  if (!window.gsap) return false;
+  gsap = window.gsap;
+  gsap.registerPlugin(...['Draggable', 'InertiaPlugin', 'ScrambleTextPlugin'].map((n) => window[n]).filter(Boolean));
+  clicks();
+  import('/vendor/confetti.js').then((m) => { paperBits = m; }, () => {});
+  return true;
+})());
 export const OUT = 'cubic-bezier(.16,1,.3,1)';
 const COLORS = ['#ff9cc3', '#7cc7ff', '#ffcf5c', '#ffffff', '#b79bf0'];
 const topLayer = () => $$('dialog[open]').at(-1) || document.body; // 有弹窗时要画在弹窗里，否则会被盖住
@@ -16,12 +31,9 @@ export const reveal = (root = document) => $$('.hd, .rv', root).forEach((el) => 
 export let paper = null; // 背景网点，翻页时可以推它一把
 export function decorate() {
   document.documentElement.classList.add('js');
-  document.head.append(Object.assign(document.createElement('link'), { rel: 'stylesheet', href: '/fonts/smiley.css' })); // 完整字库不挡首屏
   const c = document.querySelector('#paper');
   if (c) paper = backdrop(c);
-  if (calm) return;
-  gsap.registerPlugin(...['Draggable', 'InertiaPlugin', 'ScrambleTextPlugin'].map((n) => window[n]).filter(Boolean));
-  clicks();
+  fonts(); offline();
 }
 
 /** 点击：一圈网点从指尖散开，越远越小。元素提前建好反复用，不会边点边创建 */
@@ -47,8 +59,8 @@ function clicks() {
 
 /** 彩色三角纸花，从某一点迸开 */
 export function confetti(x, y, n = 90) {
-  if (calm) return;
-  const c = document.createElement('canvas');
+  if (calm || !paperBits) return;
+  const c = document.createElement('canvas'), { create, shapeFromPath } = paperBits;
   c.className = 'fx'; topLayer().append(c);
   const fire = create(c, { resize: true, useWorker: false }), tri = shapeFromPath({ path: 'M0 10L5 0L10 10Z' }); // 不开 worker：安全策略不允许 blob 脚本
   const o = { ticks: 170, gravity: 1.05, decay: .92, colors: COLORS, disableForReducedMotion: true, origin: { x: x / innerWidth, y: y / innerHeight }, shapes: [tri, 'circle', 'square'] };
@@ -62,7 +74,7 @@ const PIECES = [
 ];
 /** 撕碎：先裂一条缝，再各自翻转落下。只有 6 片、只动位移和旋转，手机上也不掉帧 */
 export function tear(el) {
-  if (calm) return Promise.resolve();
+  if (calm || !gsap) return Promise.resolve();
   const r = el.getBoundingClientRect(), box = document.createElement(el.parentElement.tagName);
   box.className = `tear ${el.parentElement.className}`; // 套上原来父级的类名，复制品的样式才不会丢
   box.setAttribute('aria-hidden', 'true');
@@ -81,14 +93,15 @@ export function tear(el) {
 }
 /** 裂口处掉的碎纸屑 */
 function confettiPaper(r) {
+  if (!paperBits) return;
   const c = document.createElement('canvas');
   c.className = 'fx'; topLayer().append(c);
-  create(c, { resize: true, useWorker: false })({ particleCount: 34, spread: 170, startVelocity: 16, gravity: 1.3, ticks: 90, decay: .9, scalar: .7, shapes: ['square'], colors: ['#ffffff', '#ffd3e4', '#cfe8ff', '#27336f'], origin: { x: (r.left + r.width / 2) / innerWidth, y: (r.top + r.height * .42) / innerHeight } }).then(() => c.remove());
+  paperBits.create(c, { resize: true, useWorker: false })({ particleCount: 34, spread: 170, startVelocity: 16, gravity: 1.3, ticks: 90, decay: .9, scalar: .7, shapes: ['square'], colors: ['#ffffff', '#ffd3e4', '#cfe8ff', '#27336f'], origin: { x: (r.left + r.width / 2) / innerWidth, y: (r.top + r.height * .42) / innerHeight } }).then(() => c.remove());
 }
 
 /** 商品图飞进购物车：横向匀速、纵向先抬再落，合起来是一条抛物线。from 要在界面更新之前取好 */
 export function flyTo(from, to) {
-  if (calm || !from || !to) return;
+  if (calm || !gsap || !from || !to) return;
   const a = from.rect || from.getBoundingClientRect(), b = to.getBoundingClientRect();
   if (!a.width || !b.width) return;
   const s = Math.min(a.width, 130), el = document.createElement('div'), img = Object.assign(new Image(), { src: from.src, alt: '' });

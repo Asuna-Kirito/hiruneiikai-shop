@@ -74,10 +74,12 @@ function pager(n) {
   l.forEach((x, i) => { if (i && x - l[i - 1] === 2) out.push(x - 1); else if (i && x - l[i - 1] > 2) out.push(0); out.push(x); });
   return html`<nav class="pager" aria-label="${t('页码')}"><button class="ico" data-act="page" data-p="${S.page - 1}" aria-label="${t('上一页')}" ${raw(S.page <= 1 ? 'disabled' : '')}>${icon('left')}</button>${out.map((x) => (x ? html`<button class="num" data-act="page" data-p="${x}" ${raw(x === S.page ? 'aria-current="page"' : '')}>${x}</button>` : html`<i>…</i>`))}<button class="ico" data-act="page" data-p="${S.page + 1}" aria-label="${t('下一页')}" ${raw(S.page >= n ? 'disabled' : '')}>${icon('right')}</button>${n > 5 && html`<form id="jump"><input inputmode="numeric" maxlength="3" aria-label="${t('跳到第几页')}" placeholder="${S.page}"><button class="btn sm soft">${t('跳转')}</button></form>`}</nav>`;
 }
+const ghosts = () => html`<div class="grid" aria-busy="true">${Array(8).fill(html`<div class="ghost"></div>`)}</div>`;
 export function drawList(dir = 1) {
   keepFilter(); drawHead();
-  if (!S.products) return put(view, S.failed ? empty(S.failed, html`<button class="btn" data-act="reload">${t('重试')}</button>`) : html`<div class="grid" aria-busy="true">${Array(10).fill(html`<div class="ghost"></div>`)}</div>`);
+  if (!S.products) return put(view, S.failed ? empty(S.failed, html`<button class="btn" data-act="reload">${t('重试')}</button>`) : ghosts());
   if (S.mode === 'pickup' && !event()) {
+    if (!S.sure && (S.event || !S.events.length) && !getEditing()) return put(view, ghosts()); // 等核对完再说这场在不在
     if (getEditing()) return put(view, empty(t('这场已经结束，不能再加商品')));
     if (S.event && S.events.length) setEvent(0); // 上次选的那场结束了
     if (S.events.length) { shown = 'events'; put(view, html`<h2 class="ask-h">${t('在哪儿取货')}</h2>${pickEvent()}`); return swap(view, dir); }

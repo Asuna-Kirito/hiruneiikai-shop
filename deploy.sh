@@ -125,7 +125,7 @@ fi
 id "$RUN_USER" >/dev/null 2>&1 || useradd --system --user-group --home-dir "$DIR" --shell "$(command -v nologin || echo /bin/false)" "$RUN_USER"
 mkdir -p "$DIR/data" "$DIR/backups"
 FIRST=0; [ -f "$DIR/server.js" ] || FIRST=1
-CODE="server.js package.json src public private tools"
+CODE="server.js package.json src build public private tools"
 if [ "$FIRST" = 0 ]; then
   say "更新前先备份数据"
   (cd "$DIR" && "$NODE" tools/backup.js >/dev/null) || warn "备份没成功，继续更新"
@@ -251,6 +251,15 @@ if [ "$WEB" = nginx ]; then OPEN="80 443"; elif [ "$(env_get HOST)" = 127.0.0.1 
 if have ufw && ufw status 2>/dev/null | grep -q '^Status: active'; then for p in $OPEN; do ufw allow "$p/tcp" >/dev/null; done; fi
 if have firewall-cmd && firewall-cmd --state >/dev/null 2>&1; then for p in $OPEN; do firewall-cmd -q --permanent --add-port="$p/tcp"; done; firewall-cmd -q --reload; fi
 
+# ---------- 弱网 ----------
+# BBR：手机信号差、丢包多时，默认算法一丢包就大幅降速，BBR 不会。内核不支持就跳过，不影响部署
+modprobe tcp_bbr >/dev/null 2>&1 || true
+if grep -qw bbr /proc/sys/net/ipv4/tcp_available_congestion_control 2>/dev/null; then
+  printf 'net.core.default_qdisc=fq\nnet.ipv4.tcp_congestion_control=bbr\nnet.ipv4.tcp_slow_start_after_idle=0\n' > "/etc/sysctl.d/90-$APP.conf"
+  echo tcp_bbr > "/etc/modules-load.d/$APP.conf" 2>/dev/null || true
+  if sysctl -q -p "/etc/sysctl.d/90-$APP.conf" >/dev/null 2>&1; then say "已开启 BBR"; else warn "BBR 没开成，不影响使用"; fi
+fi
+
 # ---------- Nginx ----------
 if [ "$WEB" = nginx ]; then
   have nginx || { say "安装 Nginx"; pkg nginx; }
@@ -310,7 +319,7 @@ limit_conn_zone $binary_remote_addr zone=shop_conn:10m;'
   write_https() { { echo "# domain=$DOMAIN"; echo "# cdn=$CDN"; echo "$zones"
     echo "server {"; listen80; echo "    server_name $DOMAIN;"; echo "    location ^~ /.well-known/acme-challenge/ { root /var/www/html; }"; echo "    location / { return 301 https://\$host\$request_uri; }"; echo "}"
     echo "server {"; echo "    listen 443 ssl http2;"; if [ "$V6" = 1 ]; then echo "    listen [::]:443 ssl http2;"; fi; echo "    server_name $DOMAIN;"
-    echo "    ssl_certificate $cert/fullchain.pem;"; echo "    ssl_certificate_key $cert/privkey.pem;"; echo "    ssl_protocols TLSv1.2 TLSv1.3;"; echo "    ssl_session_cache shared:shop_ssl:5m;"
+    echo "    ssl_certificate $cert/fullchain.pem;"; echo "    ssl_certificate_key $cert/privkey.pem;"; echo "    ssl_protocols TLSv1.2 TLSv1.3;"; echo "    ssl_session_cache shared:shop_ssl:5m;"; echo "    ssl_session_timeout 1d;"
     echo "    add_header Strict-Transport-Security \"max-age=15552000\" always;"; body; echo "}"; } > "$conf"; }
   prev="$(mktemp)"; if [ -f "$conf" ]; then cp "$conf" "$prev"; fi
   apply() { nginx -t 2>/tmp/$APP-nginx.log || { cat /tmp/$APP-nginx.log; if [ -s "$prev" ]; then cp "$prev" "$conf"; else rm -f "$conf"; fi; die "Nginx 配置没通过，已还原"; }; systemctl enable -q nginx; systemctl reload-or-restart nginx; }

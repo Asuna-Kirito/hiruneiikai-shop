@@ -1,0 +1,74 @@
+/* 离线缓存 {{build}}
+   页面：先给本机存的，同时在后台取新的，下次打开就是新的；商品、价格由页面自己再核对一遍
+   图片：小图最多留 80 张、大图 12 张，旧的自动删，合计不超过 5MB 左右
+   接口、下单、后台数据一律不碰 */
+const PAGE = 'page', ASSET = 'asset', SMALL = 'small', LARGE = 'large', ADMIN = 'admin';
+const CAP = { [ASSET]: 60, [SMALL]: 80, [LARGE]: 12, [ADMIN]: 30 }, PAGES = ['/', '/shop', '/shop/online'];
+
+self.addEventListener('install', () => self.skipWaiting());
+self.addEventListener('activate', (e) => e.waitUntil((async () => {
+  for (const k of await caches.keys()) if (![PAGE, ASSET, SMALL, LARGE, ADMIN].includes(k)) await caches.delete(k);
+  await clients.claim();
+})()));
+
+const find = async (name, key) => (await caches.open(name)).match(key, { ignoreVary: true });
+async function store(name, key, res) {
+  const c = await caches.open(name);
+  await c.put(key, res);
+  if (CAP[name]) { const all = await c.keys(); for (const k of all.slice(0, Math.max(0, all.length - CAP[name]))) await c.delete(k); }
+}
+const bin = (p) => (p.startsWith('/admin/a/') ? ADMIN : /^\/uploads\/(xs|s)\//.test(p) ? SMALL : p.startsWith('/uploads/') ? LARGE : /^\/(a|fonts|img|vendor)\//.test(p) ? ASSET : '');
+
+async function asset(req, name, url) {
+  const hit = await find(name, req.url);
+  if (hit) return hit;
+  try {
+    const res = await fetch(req);
+    if (res.status === 200 && res.type === 'basic') store(name, req.url, res.clone()).catch(() => {});
+    return res;
+  } catch (e) {
+    const m = /^\/uploads\/(?:(?:xs|s)\/)?([^/]+)$/.exec(url.pathname); // 没网：同一张图别的尺寸也行
+    if (m) for (const [n, p] of [[SMALL, '/uploads/s/'], [LARGE, '/uploads/'], [SMALL, '/uploads/xs/']]) { const r = await find(n, url.origin + p + m[1]); if (r) return r; }
+    throw e;
+  }
+}
+/** 只存确实是本站给的页面：会场 Wi-Fi 的登录页之类不能混进来 */
+async function fetchPage(path, name = PAGE) {
+  const res = await fetch(path, { cache: 'no-cache', credentials: 'same-origin' });
+  if (res.status === 200 && !res.redirected && res.headers.get('X-Page') && res.headers.get('X-Page') !== 'login') await store(name, path, res.clone());
+  return res;
+}
+self.addEventListener('fetch', (e) => {
+  const { request: req } = e, url = new URL(req.url);
+  if (req.method !== 'GET' || url.origin !== location.origin) return;
+  if (req.mode === 'navigate') {
+    if (url.pathname === '/admin') e.respondWith(fetchPage('/admin', ADMIN).catch(async () => (await find(ADMIN, '/admin')) || Response.error()));
+    if (!PAGES.includes(url.pathname) || url.searchParams.has('preview')) return;
+    if (url.searchParams.has('lang')) { // 换语言：旧语言的页面全部作废
+      e.respondWith((async () => { const res = await fetch(req); if (res.ok) await caches.delete(PAGE); return res; })());
+      return;
+    }
+    e.respondWith((async () => {
+      const hit = await find(PAGE, url.pathname), next = fetchPage(url.pathname);
+      if (!hit) return next;
+      e.waitUntil(next.catch(() => {}));
+      return hit;
+    })());
+    return;
+  }
+  const name = bin(url.pathname);
+  if (name) e.respondWith(asset(req, name, url));
+});
+self.addEventListener('message', (e) => {
+  if (e.data?.clear) return e.waitUntil(caches.delete(e.data.clear));
+  if (!Array.isArray(e.data?.keep)) return;
+  e.waitUntil((async () => {
+    for (const u of e.data.keep.slice(0, 120)) {
+      const url = new URL(u, location.origin), name = bin(url.pathname);
+      try {
+        if (PAGES.includes(url.pathname)) { if (!(await find(PAGE, url.pathname))) await fetchPage(url.pathname); } else if (url.pathname === '/admin') await fetchPage('/admin', ADMIN);
+        else if (name && !(await find(name, url.href))) { const r = await fetch(url.href, { cache: 'force-cache' }); if (r.status === 200) await store(name, url.href, r); } // 浏览器刚下过，这里不会再走网络
+      } catch { /* 少存一个不要紧 */ }
+    }
+  })());
+});

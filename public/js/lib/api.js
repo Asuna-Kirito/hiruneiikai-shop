@@ -1,4 +1,5 @@
-import { errorText, t } from '/js/lib/i18n.js';
+import { boot, errorText, lang, t } from '/js/lib/i18n.js';
+import { measured } from '/js/lib/net.js';
 
 export class ApiError extends Error { constructor(e, status) { super(e.message); Object.assign(this, e, { status }); } }
 const nap = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -10,6 +11,12 @@ export async function api(method, url, body, headers) {
       await nap(500 * 2 ** i);
     }
   }
+}
+/** 页面打开时就带着商品和站点内容，这里只问“变了没”：没变就几十个字节。页面若是从本机缓存秒开的，新内容也靠它补上 */
+export async function sync() {
+  const t0 = performance.now(), tag = boot.tag || {}, r = await api('GET', `/api/sync?${new URLSearchParams({ c: tag.c || '', s: tag.s || '', lang })}`);
+  measured(Math.round(performance.now() - t0));
+  return r;
 }
 async function once(method, url, body, headers = {}) {
   const ctl = new AbortController();

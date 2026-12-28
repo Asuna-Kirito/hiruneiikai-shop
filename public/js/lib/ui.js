@@ -1,6 +1,7 @@
 /* 图片、提示、确认框 */
 import { $, $$, html, put, raw } from '/js/lib/dom.js';
 import { t } from '/js/lib/i18n.js';
+import { level } from '/js/lib/net.js';
 
 /* ---------- 图片兜底：全站任何 img 加载失败都换成占位图 ---------- */
 document.addEventListener('error', (e) => {
@@ -9,10 +10,17 @@ document.addEventListener('error', (e) => {
   el.dataset.failed = '1';
   el.src = '/img/placeholder.svg';
 }, true);
-/** 列表用小图，弹层看原图 */
-export const small = (u) => (u && u.startsWith('/uploads/') ? '/uploads/s/' + u.slice(9) : u);
+/** 三档：xs 240 像素（约 8KB，网慢时的列表）、s 480 像素（列表、详情）、原图 1280 像素（点开放大才下载） */
+const tier = (size) => (u) => (u && u.startsWith('/uploads/') ? `/uploads/${size}/` + u.slice(9) : u);
+export const small = tier('s'), tiny = tier('xs');
+/** 这次访问里先用哪档就一直用哪档，免得同一张图下两遍 */
+let slow = null;
+export const thumb = (u) => ((slow ??= level() > 0) ? tiny(u) : small(u));
 export const pic = (src, alt = '', lazy = true) =>
-  html`<img src="${small(src) || '/img/placeholder.svg'}" alt="${alt}" ${raw(lazy ? 'loading="lazy"' : '')} decoding="async" draggable="false">`;
+  html`<img src="${thumb(src) || '/img/placeholder.svg'}" alt="${alt}" ${raw(lazy ? 'loading="lazy"' : '')} decoding="async" draggable="false">`;
+
+/** 详情里的图：先把列表里已经有的那张垫在底下，清楚的到了再盖上去，不会先空着 */
+export const sharp = (src, alt = '', lazy = true) => html`<img src="${small(src) || '/img/placeholder.svg'}" alt="${alt}" ${raw(src && thumb(src) !== small(src) ? `style="background:url('${encodeURI(thumb(src))}') center/contain no-repeat"` : '')} ${raw(lazy ? 'loading="lazy"' : 'fetchpriority="high"')} decoding="async" draggable="false">`;
 
 /* 作品图是花钱约的稿：不给右键、拖走、长按另存。二维码和取件单例外 */
 for (const ev of ['contextmenu', 'dragstart']) document.addEventListener(ev, (e) => { if (e.target.closest?.('.lb:not(.can-save), .kv') || (e.target.tagName === 'IMG' && e.target.src.includes('/uploads/') && !e.target.closest('.qr-box, .panel, .lib, .can-save'))) e.preventDefault(); });

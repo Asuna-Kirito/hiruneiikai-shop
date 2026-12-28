@@ -4,7 +4,7 @@ import { store } from '/js/lib/store.js';
 import { api } from '/js/lib/api.js';
 import { ask, busy, copy, toast } from '/js/lib/ui.js';
 import { lightbox } from '/js/lib/lightbox.js';
-import { calm, confetti, tear } from '/js/lib/motion.js';
+import { calm, confetti, gsap, tear } from '/js/lib/motion.js';
 import { conf, mark } from '/js/lib/site.js';
 import { t, tx } from '/js/lib/i18n.js';
 import { eventDays, eventPlace } from '/js/lib/goods.js';
@@ -15,7 +15,7 @@ import { dropQuote } from '/js/shop/cart.js';
 import { fresh } from '/js/shop/checkout.js';
 import { dropOrder, getOrder, STATUS, syncOrder, why } from '/js/shop/mine.js';
 
-const { gsap } = window, FEW = 3; // 明细超过这么多行就先收起来
+const FEW = 3; // 明细超过这么多行就先收起来
 function slip(o) {
   const p = o.status === 'pending', e = o.event, n = o.items.reduce((s, i) => s + i.qty, 0), line = (i) => html`<li><span>${tx(i.name)} <span class="mute">${tx(i.spec)} ×${i.qty}</span></span><b class="num">${yuan(i.price * i.qty)}</b></li>`;
   const info = e ? [[t('时间'), [eventDays(e), tx(e.hours)].filter(Boolean).join(' ')], [t('地点'), eventPlace(e)]].filter(([, v]) => v) : [];
@@ -38,7 +38,7 @@ page('order', 'slip', (no) => {
 
 /** 走纸：转一段停一下，共 7 段；最后撕下来弹一弹，再滚出四位数字。点一下可以跳过走纸 */
 function print(o) {
-  if (calm) return;
+  if (calm || !gsap) return;
   const el = $('.slip'), code = $('.code', el), digits = [...code.children], tl = gsap.timeline(), N = 7;
   sheetEl.dataset.printing = '1';
   gsap.set(el, { yPercent: -101 }); gsap.set(digits, { opacity: 0 });

@@ -1,7 +1,9 @@
 /* 后台入口：菜单、路由、点击分发、实时推送 */
 import { $, $$, html, icon, put, raw } from '/js/lib/dom.js';
-import { toast } from '/js/lib/ui.js';
+import { ask, toast } from '/js/lib/ui.js';
+import { fonts, offline } from '/js/lib/load.js';
 import { api, can, ctx, fail, rawApi, route } from '/admin/js/core.js';
+import { forget, lost, read } from '/admin/js/away.js';
 import { audio } from '/admin/js/sound.js';
 import { fresh, liveOrders, loadOrders, orderActs, pageOrders } from '/admin/js/orders.js';
 import { pageStats } from '/admin/js/stats.js';
@@ -23,7 +25,7 @@ const PAGES = {
 const MAIN = 4; // 手机底部放得下的个数，其余收进“更多”
 const acts = {
   ...orderActs, ...productActs, ...eventActs, ...homeActs, ...mediaActs, ...feedbackActs, ...userActs, ...meActs, ...trActs,
-  async logout() { try { await api('POST', '/api/admin/logout', {}); } catch {} location.reload(); },
+  async logout() { if (read().queue.length && !(await ask({ title: `还有 ${read().queue.length} 笔取货没同步`, body: '现在退出会丢掉这些记录。等网络恢复、同步完再退。', ok: '仍然退出', danger: true }))) return; try { await api('POST', '/api/admin/logout', {}); } catch {} forget(); location.reload(); },
   more() { $('#menu').classList.toggle('open'); },
 };
 document.addEventListener('click', (e) => {
@@ -70,9 +72,18 @@ function connect() {
 setInterval(() => { if (!document.hidden && !up) { loadOrders(); if (es?.readyState === 2) connect(); } }, 15000); // 长连接不通时改为轮询
 document.addEventListener('visibilitychange', () => { if (!document.hidden && ctx.me) refresh(); });
 
-api('GET', '/api/admin/me').then(async ({ user }) => {
+addEventListener('online', () => { if (ctx.me) loadOrders(); });
+addEventListener('offline', () => { if (ctx.me) loadOrders(); });
+fonts(); offline();
+const start = () => api('GET', '/api/admin/me').then(async ({ user }) => {
   ctx.me = user;
   if (can('admin')) { const s = await api('GET', '/api/admin/settings'); ctx.site = s.site; ctx.feedback = s.feedback; ctx.mail = s.mail; } else ctx.site = (await rawApi('GET', '/api/site')).site;
   render(); connect();
   if (where() !== 'orders') loadOrders();
-}).catch(fail);
+}).catch((e) => {
+  const a = read();
+  if (!lost(e) || !a.me) return fail(e);
+  if (!ctx.me) { ctx.me = a.me; ctx.site = a.site; render(); } // 没网时刷新了页面：先用本机名单干活，连上再换回来
+  setTimeout(() => (navigator.onLine ? start() : addEventListener('online', start, { once: true })), 5000);
+});
+start();

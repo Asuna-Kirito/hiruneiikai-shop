@@ -5,8 +5,10 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
+const b = spawnSync(process.execPath, ['tools/build.js'], { cwd: root, stdio: 'inherit' }); // 先打包前端，保证装进去的是最新的
+if (b.status !== 0) { console.error('前端打包失败'); process.exit(1); }
 mkdirSync(path.join(root, 'dist'), { recursive: true });
-const files = ['package.json', 'server.js', 'deploy.sh', '.env.example', 'README.md', 'src', 'public', 'private', 'tools', 'deploy', 'docs'];
+const files = ['package.json', 'server.js', 'deploy.sh', '.env.example', 'README.md', 'src', 'build', 'public', 'private', 'tools', 'deploy', 'docs'];
 const r = spawnSync('tar', ['-czf', 'dist/shop.tar.gz', ...files], { cwd: root, stdio: 'inherit' });
 if (r.status !== 0) { console.error('打包失败', r.error || ''); process.exit(1); }
 console.log(`dist/shop.tar.gz  ${(statSync(path.join(root, 'dist/shop.tar.gz')).size / 1e6).toFixed(1)} MB

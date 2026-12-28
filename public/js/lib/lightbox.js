@@ -1,5 +1,6 @@
 import { $, html, icon, put } from '/js/lib/dom.js';
 import { t } from '/js/lib/i18n.js';
+import { small } from '/js/lib/ui.js';
 
 /* ---------- 看图弹层：双指缩放、双击放大、拖动、左右切换、下滑关闭、返回键关闭 ---------- */
 export function lightbox(images, index = 0, caption = '', save = false) {
@@ -31,7 +32,11 @@ export function lightbox(images, index = 0, caption = '', save = false) {
     s = 1; x = y = 0; paint();
     delete img.dataset.failed;
     el.classList.add('wait');
-    img.src = images[index] || '/img/placeholder.svg';
+    // 先放小图（多半已经在手机里），原图到了再换，尺寸按原图撑好，不会跳
+    const want = images[index] || '/img/placeholder.svg', low = small(want), big = new Image(), now = index;
+    img.classList.toggle('low', low !== want);
+    img.src = low;
+    if (low !== want) { big.onload = () => { if (el.isConnected && index === now) { img.classList.remove('low'); img.src = want; } }; big.src = want; }
     $('p', el).textContent = [caption, many ? `${index + 1} / ${images.length}` : ''].filter(Boolean).join('　');
   };
   /** 以屏幕上某一点为中心缩放 */

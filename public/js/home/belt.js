@@ -2,14 +2,15 @@
 import { $, $$, html, icon, put } from '/js/lib/dom.js';
 import { tile } from '/js/lib/goods.js';
 import { t as say } from '/js/lib/i18n.js';
-import { calm } from '/js/lib/motion.js';
+import { calm, gsap } from '/js/lib/motion.js';
 
-const SPEED = 46, { gsap, Draggable } = window; // 每秒像素
+const SPEED = 46; // 每秒像素
 export function belt(root, products) {
   root.classList.add('belt');
   put(root, html`<div class="belt-view"><div class="belt-run"></div></div>${products.length > 1 && html`<div class="belt-btn"><button class="ico" data-d="-1" aria-label="${say('往前')}">${icon('left')}</button><button class="ico" data-d="1" aria-label="${say('往后')}">${icon('right')}</button></div>`}`);
   const view = $('.belt-view', root), run = $('.belt-run', root);
-  if (calm) { // 减弱动态：普通横向滚动
+  const { Draggable } = window;
+  if (calm || !gsap || !Draggable) { // 减弱动态、动画库没到：普通横向滚动
     const draw = () => put(run, products.map((p) => tile(p)));
     view.classList.add('still'); draw();
     root.addEventListener('click', (e) => { const b = e.target.closest('[data-d]'); if (b) view.scrollBy({ left: b.dataset.d * view.clientWidth * .8 }); });

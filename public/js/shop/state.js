@@ -6,7 +6,8 @@ import { toast } from '/js/lib/ui.js';
 import { online, soldAt, stockAt } from '/js/lib/goods.js';
 import { t } from '/js/lib/i18n.js';
 
-export const S = { products: null, events: [], failed: null, mode: 'pickup', event: 0, q: '', cat: '', sort: '', page: 1 };
+/* sure：手上的展会列表是不是刚从服务器来的。页面从本机缓存秒开时带的是上次的，核对完之前不能据此替顾客改选展会 */
+export const S = { sure: !performance.getEntriesByType('navigation')[0]?.workerStart, products: null, events: [], failed: null, mode: 'pickup', event: 0, q: '', cat: '', sort: '', page: 1 };
 export const FAV = '♥';
 /* 现场取货和网购各有自己的网址，可以直接分享 */
 export const PATHS = { pickup: '/shop', online: '/shop/online' };

@@ -10,14 +10,17 @@ function watermark(g, w, h) {
   for (let y = -h; y < h * 2; y += size * 6) for (let x = -w; x < w * 2; x += step) { const at = x + (Math.round(y / (size * 6)) % 2) * step / 2; g.strokeText(text, at, y); g.fillText(text, at, y); }
   g.restore();
 }
-async function resize(bmp, max, q, keep, mark = false) {
+async function resize(bmp, max, q, mark = false) {
   const k = Math.min(1, max / Math.max(bmp.width, bmp.height));
   const c = Object.assign(document.createElement('canvas'), { width: Math.max(1, Math.round(bmp.width * k)), height: Math.max(1, Math.round(bmp.height * k)) });
   const g = c.getContext('2d');
   g.drawImage(bmp, 0, 0, c.width, c.height);
   if (mark) watermark(g, c.width, c.height);
   let b = await new Promise((r) => c.toBlob(r, 'image/webp', q));
-  if (b?.type !== 'image/webp') b = await new Promise((r) => c.toBlob(r, keep ? 'image/png' : 'image/jpeg', q)); // Safari 不能编码 webp
+  if (b?.type !== 'image/webp') { // 苹果设备不能编码 WebP，会给出好几 MB 的 PNG：改成 JPEG，透明的地方垫白
+    g.globalCompositeOperation = 'destination-over'; g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+    b = await new Promise((r) => c.toBlob(r, 'image/jpeg', q));
+  }
   if (!b) throw new Error('图片处理失败');
   return b;
 }
@@ -31,11 +34,12 @@ async function send(url, body) {
 async function upload(file, plain) {
   let bmp;
   try { bmp = await createImageBitmap(file, { imageOrientation: 'from-image' }); } catch { throw new Error(`${file.name} 打不开，换成 JPG 或 PNG`); }
-  const alpha = /png|webp|gif/.test(file.type);
   // 原图不离开这台电脑：传上去的一律是缩到 1280 像素、重新压缩过的，拍摄信息也一并去掉。动图没法重压，原样传
-  const { url } = await send('/api/admin/upload?name=' + encodeURIComponent(file.name), file.type === 'image/gif' ? file : await resize(bmp, 1280, .72, alpha, plain !== true && ctx.site.watermark));
-  const thumb = await resize(bmp, 480, .7, alpha, plain !== true && ctx.site.watermark);
-  if (thumb.size < 1024 * 1024) await send(`/api/admin/upload/${url.split('/').pop()}/thumb`, thumb).catch(() => {});
+  const { url } = await send('/api/admin/upload?name=' + encodeURIComponent(file.name), file.type === 'image/gif' ? file : await resize(bmp, 1280, .72, plain !== true && ctx.site.watermark));
+  for (const [size, max, q] of [['s', 480, .68], ['xs', 240, .55]]) { // 列表图、弱网小图
+    const b = await resize(bmp, max, q, plain !== true && ctx.site.watermark);
+    if (b.size < 1024 * 1024) await send(`/api/admin/upload/${url.split('/').pop()}/thumb?size=${size}`, b).catch(() => {});
+  }
   bmp.close();
   return url;
 }

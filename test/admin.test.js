@@ -8,7 +8,7 @@ test('管理接口和页面全部需要登录', async (t) => {
     ['PUT', 'follow'], ['GET', 'users'], ['PUT', 'mail'], ['GET', 'me'], ['PUT', 'site'], ['POST', 'upload'], ['GET', 'settings'], ['GET', 'events'], ['GET', 'stream'], ['GET', '不存在的']]) {
     assert.equal((await guest(m, '/api/admin/' + encodeURI(u))).status, 401, u);
   }
-  assert.match((await guest('GET', '/admin')).text, /js\/login\.js/);
+  assert.match((await guest('GET', '/admin')).text, /js[/-]login[-.]/);
   assert.equal((await guest('GET', '/admin/js/main.js')).status, 302);
   assert.equal((await guest('GET', '/admin/admin.html')).status, 302);
   assert.equal((await guest('GET', '/admin/js/login.js')).status, 200);

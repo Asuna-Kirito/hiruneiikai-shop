@@ -32,10 +32,10 @@ export function createMedia(db, dir, settings) {
       return '/uploads/' + name;
     },
     /** 缩略图由后台页面在浏览器里生成后一起上传，服务器不装图像库 */
-    async addThumb(name, buf) {
+    async addThumb(name, buf, tiny = false) {
       if (!exists(name)) throw new HttpError(404, 'NOT_FOUND', '原图不存在');
       if (!sniffImage(buf)) throw bad('缩略图格式不正确');
-      await write(name + '.thumb', buf);
+      await write(name + (tiny ? '.xs' : '.thumb'), buf);
     },
     list(before) {
       const rows = db.all('SELECT name, original, size, created_at AS createdAt FROM media WHERE created_at<? ORDER BY created_at DESC, name LIMIT 121', before || Number.MAX_SAFE_INTEGER);
@@ -46,7 +46,7 @@ export function createMedia(db, dir, settings) {
       const url = '/uploads/' + name;
       if (JSON.stringify([settings.getSite(), settings.getFollow()]).includes(url) || db.get("SELECT 1 FROM products WHERE status<>'deleted' AND instr(images, ?)", url)) throw new HttpError(409, 'IN_USE', '图片正在使用，先从商品或主页里移除');
       db.run('DELETE FROM media WHERE name=?', name);
-      await Promise.all([name, name + '.thumb'].map((f) => rm(path.join(dir, f), { force: true })));
+      await Promise.all([name, name + '.thumb', name + '.xs'].map((f) => rm(path.join(dir, f), { force: true })));
     },
   };
 }

@@ -1,13 +1,13 @@
 import { $ } from '/js/lib/dom.js';
-import { api } from '/js/lib/api.js';
+import { api, sync } from '/js/lib/api.js';
 import { live } from '/js/lib/live.js';
-import { decorate } from '/js/lib/motion.js';
-import { chrome, conf, openFromUrl, refreshSite } from '/js/lib/site.js';
-import { tx } from '/js/lib/i18n.js';
+import { animate, decorate } from '/js/lib/motion.js';
+import { chrome, conf, openFromUrl, refreshSite, takeSite } from '/js/lib/site.js';
+import { boot, tx } from '/js/lib/i18n.js';
 import { data, focusPage, renderPages } from '/js/home/blocks.js';
 import { createDeck } from '/js/home/deck.js';
 
-const root = $('#deck'), foot = $('#foot');
+const root = $('#deck'), foot = $('#foot'), preview = new URLSearchParams(location.search).has('preview');
 let deck = null;
 function render() {
   const id = deck?.id;
@@ -16,19 +16,33 @@ function render() {
   const moved = renderPages(root);
   root.lastElementChild.querySelector('.page-in').append(foot);
   chrome('home');
-  if (!deck) { deck = createDeck(root, $('#dots'), (i, el) => { focusPage(el); document.body.dataset.page = el?.id || ''; }); deck.settle(); } else if (moved) deck.keep(id);
+  if (deck && moved) deck.keep(id);
 }
 async function goods() { try { Object.assign(data, await api('GET', '/api/catalog')); render(); } catch { /* 拿不到商品时主页照常显示 */ } }
-decorate(); render(); openFromUrl();
-goods().then(() => { if (location.hash.length > 1) deck.to(location.hash.slice(1), true); }); // /#follow 这类链接
 
-if (new URLSearchParams(location.search).has('preview')) {
+Object.assign(data, boot.catalog); decorate(); root.classList.add('flow'); render(); openFromUrl();
+let moved = false; // 人自己滚过。/#follow 这种链接会让浏览器自动滚，不算
+const mark = (e) => { if (e.isTrusted) moved = true; };
+for (const ev of ['wheel', 'touchmove']) addEventListener(ev, mark, { passive: true, once: true });
+const paging = (async () => {
+  // 内容已经显示了，动画库在后面跟着来。等太久、或者人已经自己往下滚了，这次就保持普通滚动，不半路换方式
+  const ok = await Promise.race([animate(), new Promise((r) => setTimeout(r, 5000))]), page = ok && !moved;
+  if (page) { scrollTo(0, 0); renderPages(root, true); root.lastElementChild.querySelector('.page-in').append(foot); }
+  deck = createDeck(root, $('#dots'), (i, el) => { focusPage(el); document.body.dataset.page = el?.id || ''; }, !page);
+  deck.settle();
+  if (location.hash.length > 1) deck.to(location.hash.slice(1), true); // /#follow 这类链接
+})();
+
+if (preview) {
   // 后台预览：直接显示正在编辑、还没保存的内容
   addEventListener('message', (e) => {
     if (e.origin !== location.origin || e.data?.type !== 'preview') return;
     conf.site = { ...e.data.site, blocks: e.data.site.blocks.filter((b) => b.on) };
     render();
-    if (e.data.at) deck.to(e.data.at, true);
+    if (e.data.at) paging.then(() => deck.to(e.data.at, true));
   });
   parent.postMessage({ type: 'preview-ready' }, location.origin);
-} else live({ catalog: goods, site: () => refreshSite().then(render).catch(() => {}) });
+} else {
+  sync().then((r) => { if (r.catalog) Object.assign(data, r.catalog); if (r.site) takeSite(r); if (r.catalog || r.site) render(); }).catch(() => {});
+  live({ catalog: goods, site: () => refreshSite().then(render).catch(() => {}) });
+}

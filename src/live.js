@@ -1,8 +1,10 @@
 /* 商品缓存与实时推送：改了什么，就让前台和后台各自更新什么 */
+import { createHash } from 'node:crypto';
 import { collect, createTranslator } from './domain/translate.js';
 
 export function createLive({ catalog, events, settings, pub, adm }) {
-  let cache = null, known = catalog.stocks(), stockTimer = 0, keyTimer = 0;
+  const tagOf = (s) => createHash('sha1').update(s).digest('base64url').slice(0, 12);
+  let cache = null, cacheTag = '', known = catalog.stocks(), stockTimer = 0, keyTimer = 0;
   const keys = new Set();
   const day = () => Math.floor((Date.now() + 288e5) / 864e5);
   let cachedDay = 0;
@@ -20,11 +22,22 @@ export function createLive({ catalog, events, settings, pub, adm }) {
   const strings = () => collect(settings, catalog.list({ admin: true }), events.list());
   const tr = createTranslator(settings, strings);
   return {
-    strings, trJson: tr.json, translator: tr.lookup,
+    build: 'src', strings, trJson: tr.json, translator: tr.lookup,
     mailOrder() {}, // 由访客接口那边装上真正的发信函数
     catalogJson() {
       if (cachedDay !== day()) { cache = null; cachedDay = day(); } // 过了零点，结束的展会要消失
-      return (cache ??= JSON.stringify({ events: events.listPublic(), products: catalog.list() }));
+      if (!cache) { cache = JSON.stringify({ events: events.listPublic(), products: catalog.list() }); cacheTag = tagOf(cache); }
+      return cache;
+    },
+    /** 页面首屏要的全部数据，和它们各自的版本号 */
+    async snapshot(lang) {
+      const site = JSON.stringify(settings.getPublic()), tr1 = await tr.json(lang), text = this.catalogJson();
+      return { site, tr: tr1, catalog: text, tag: { c: cacheTag, s: tagOf(site + tr1) } }; // 都是 JSON 文本，直接拼进页面，不反复解析
+    },
+    /** 页面拿着版本号来问“变了没”：没变的不重发，几十个字节就够 */
+    async sync(lang, c, s) {
+      const now = await this.snapshot(lang);
+      return `{"tag":${JSON.stringify(now.tag)},"build":"${this.build}"${now.tag.c !== c ? `,"catalog":${now.catalog}` : ''}${now.tag.s !== s ? `,"site":${now.site},"tr":${now.tr}` : ''}}`;
     },
     publicProduct(id) { const { status, sort, ...p } = catalog.get(id, true); return { ...p, off: status !== 'on' }; },
     catalogChanged() { cache = null; tr.reset(); known = catalog.stocks(); pub.emitSoon('catalog'); adm.emitSoon('catalog'); },

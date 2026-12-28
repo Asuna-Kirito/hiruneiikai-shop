@@ -1,5 +1,6 @@
 /* 订单查询、核销、统计、导出。取货员只能查和核销自己那几场 */
 import { bad, readJson } from '../lib/http.js';
+import { sendJson } from '../lib/send.js';
 
 export function adminOrderRoutes({ r, orders, reader, live, settings, catalog, db, audit, limiter }) {
   const filter = (req, query) => ({
@@ -13,9 +14,10 @@ export function adminOrderRoutes({ r, orders, reader, live, settings, catalog, d
     if (req.user.role === 'staff') { out.orders = out.orders.map((o) => trim(req.user, o)); delete out.sum; delete out.stats.todayPicked; }
     return out;
   }, 'staff');
+  r.add('GET', '/api/admin/orders/pending', async ({ req, res }) => sendJson(req, res, 200, { orders: await reader.call('pending', { scope: req.user.events }) }, { 'Cache-Control': 'no-cache' }), 'staff');
   r.add('POST', '/api/admin/orders/:id/pickup', async ({ req, params }) => {
-    const { version } = await readJson(req);
-    const order = orders.pickup(Number(params.id), version, req.user.events); live.orderChanged(order); audit(req, '取件', order.orderNo); return { order: trim(req.user, order) };
+    const { version, at } = await readJson(req);
+    const order = orders.pickup(Number(params.id), version, req.user.events, at); live.orderChanged(order); audit(req, '取件', order.orderNo); return { order: trim(req.user, order) };
   }, 'staff');
   r.add('POST', '/api/admin/orders/:id/undo-pickup', ({ req, params }) => {
     const out = orders.undoPickup(Number(params.id), req.user.events); live.orderChanged(out.order); audit(req, '撤回取件', out.order.orderNo); return { ...out, order: trim(req.user, out.order) };

@@ -12,6 +12,7 @@ const sha = (s) => createHash('sha256').update(String(s ?? '')).digest();
 export function publicRoutes({ r, orders, settings, users, feedback, limiter, mailer, pub, live, ipTag, adm }) {
   r.add('GET', '/api/site', ({ req, res }) => sendJson(req, res, 200, settings.getPublic(), { 'Cache-Control': 'no-cache' }));
   r.add('GET', '/api/catalog', ({ req, res }) => send(req, res, 200, 'application/json; charset=utf-8', live.catalogJson(), { 'Cache-Control': 'no-cache' }));
+  r.add('GET', '/api/sync', async ({ req, res, query }) => send(req, res, 200, 'application/json; charset=utf-8', await live.sync(query.get('lang') || 'zh-CN', query.get('c'), query.get('s')), { 'Cache-Control': 'no-cache' }));
   r.add('GET', '/api/products/:id', ({ params }) => ({ product: live.publicProduct(Number(params.id)) }));
   r.add('GET', '/api/tr/:lang', async ({ req, res, params }) => send(req, res, 200, 'application/json; charset=utf-8', await live.trJson(params.lang), { 'Cache-Control': 'no-cache' }));
   r.add('GET', '/api/stream', ({ req, res, ip }) => pub.connect(req, res, ip, 300));

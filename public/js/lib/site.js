@@ -3,9 +3,11 @@ import { $, html, icon, put, raw } from '/js/lib/dom.js';
 import { api } from '/js/lib/api.js';
 import { store } from '/js/lib/store.js';
 import { busy, toast } from '/js/lib/ui.js';
-import { lang, LANGS, setLang, setTable, t, tx } from '/js/lib/i18n.js';
+import { boot, lang, LANGS, setLang, setTable, t, tx } from '/js/lib/i18n.js';
 
-export const conf = JSON.parse($('#boot')?.textContent || 'null') || { site: { blocks: [], pages: [], links: [] }, rules: {}, follow: { taobao: {}, pdd: {}, qq: {} } };
+export const conf = boot.site ? boot : { site: { blocks: [], pages: [], links: [] }, rules: {}, follow: { taobao: {}, pdd: {}, qq: {} } };
+/** 收下新的站点内容和译文 */
+export const takeSite = (r) => { Object.assign(conf, r.site); setTable(r.tr); };
 export async function refreshSite() {
   const [site, tr] = await Promise.all([api('GET', '/api/site'), lang === 'zh-CN' ? {} : api('GET', '/api/tr/' + lang)]);
   Object.assign(conf, site); setTable(tr);

@@ -1,13 +1,13 @@
 /* 翻页：一屏一页，带阻尼。滚一下只会把页面“拽”动一点，松手弹回；接着多滚几下才翻过去。
    一页里内容放不下时，先在页内滚到头，再开始计算阻尼。减弱动态时就是普通的上下滚动 */
 import { $, $$, html, put, raw } from '/js/lib/dom.js';
-import { calm, paper } from '/js/lib/motion.js';
+import { calm, gsap, paper } from '/js/lib/motion.js';
 
-const NEED = 320, { gsap } = window; // 滚轮一格约 100，大约三四格才翻
-export function createDeck(root, dots, onChange = () => {}) {
+const NEED = 320; // 滚轮一格约 100，大约三四格才翻
+export function createDeck(root, dots, onChange = () => {}, plain = false) {
   let at = 0, pull = 0, lock = false, quiet = 0, last = 0, relax = 0;
   const pages = () => [...root.children];
-  const flow = calm;
+  const flow = plain || calm || !gsap;
   root.classList.toggle('flow', flow);
   const scroller = (p) => p.querySelector('.page-in');
   const canScroll = (p, dir) => { const s = scroller(p); return dir > 0 ? s.scrollTop + s.clientHeight < s.scrollHeight - 2 : s.scrollTop > 2; };

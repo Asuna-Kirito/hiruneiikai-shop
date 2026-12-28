@@ -1,13 +1,14 @@
 /* 首屏：社团名、介绍、设定图轮播 */
 import { $, $$, html } from '/js/lib/dom.js';
 import { small } from '/js/lib/ui.js';
+import { level } from '/js/lib/net.js';
 import { lightbox } from '/js/lib/lightbox.js';
 import { calm } from '/js/lib/motion.js';
 import { conf, lockup } from '/js/lib/site.js';
 import { t, tx } from '/js/lib/i18n.js';
 
 let slide = 0, timer = 0, ahead = 0;
-const size = (u) => (innerWidth * (devicePixelRatio || 1) > 700 ? u : small(u));
+const size = (u) => (innerWidth * (devicePixelRatio || 1) > 700 && level() === 0 ? u : small(u));
 function show(i) {
   const im = $$('#kv img'), n = conf.site.slides.length;
   if (!im.length || !n) return;

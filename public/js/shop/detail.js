@@ -1,7 +1,7 @@
 /* 商品详情：每个规格一行，直接加减；有网购链接的给出店铺按钮 */
 import { $, $$, cost, html, icon, put } from '/js/lib/dom.js';
 import { api } from '/js/lib/api.js';
-import { pic } from '/js/lib/ui.js';
+import { sharp } from '/js/lib/ui.js';
 import { lightbox } from '/js/lib/lightbox.js';
 import { eventDays, eventPlace, linksOf, soldAt, stockAt, tile } from '/js/lib/goods.js';
 import { t, tx } from '/js/lib/i18n.js';
@@ -51,7 +51,7 @@ page('p', 'mid', async (idText) => {
   const imgs = p.images.length ? p.images : [''], prices = p.skus.map((s) => s.price), lo = Math.min(...prices), hi = Math.max(...prices);
   const old = $('.shots'), left = old?.dataset.id === idText ? old.scrollLeft : 0, links = linksOf(p), way = pickup(p, p.off);
   title('');
-  fill(html`<div class="duo"><div><div class="shots" data-id="${id}">${imgs.map((s, i) => html`<button data-act="zoom" data-i="${i}" aria-label="${t('放大图片')}">${pic(s, tx(p.name), i > 0)}</button>`)}</div>
+  fill(html`<div class="duo"><div><div class="shots" data-id="${id}">${imgs.map((s, i) => html`<button data-act="zoom" data-i="${i}" aria-label="${t('放大图片')}">${sharp(s, tx(p.name), i > 0)}</button>`)}</div>
       ${imgs.length > 1 && html`<div class="pips">${imgs.map((_, i) => html`<i class="${i ? '' : 'on'}"></i>`)}</div>`}</div>
     <div class="info"><h1>${tx(p.name)}</h1><span class="num">${cost(lo)}${hi > lo && ` – ${cost(hi)}`}</span>${p.description && html`<p class="pre">${tx(p.description)}</p>`}
       ${S.mode === 'online' ? '' : way}${links.length > 0 && !p.off && html`<section class="way"><h2>${icon('bag')}${t('网购')}<small>${t('在店铺里付款发货')}</small></h2>${buys(p)}</section>`}${S.mode === 'online' && way}

@@ -1,14 +1,17 @@
 /* 页面与静态文件 */
+import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { cookies, HttpError } from '../lib/http.js';
 import { send, sendJson, serveFile } from '../lib/send.js';
+import { LIBS, loadBuild, sheets } from '../lib/assets.js';
 import { sniffImage } from '../domain/media.js';
 
+const ENTRY = { home: '/js/home/main.js', shop: '/js/shop/main.js', admin: '/admin/js/main.js', login: '/admin/js/login.js', reset: '/admin/js/reset.js' };
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 /** 没登录也能拿到的后台文件，其余一律要登录 */
-const OPEN_FILES = new Set(['js/login.js', 'js/reset.js', 'css/login.css']);
+const OPEN_FILES = new Set(['js/login.js', 'js/reset.js', 'css/login.css']), FOREVER = 'public, max-age=31536000, immutable';
 
 /** 顺着 import 找出一个入口用到的全部模块，写成 modulepreload：不打包也能一次并行取完，不会一层层等 */
 function modules(root, entry) {
@@ -25,9 +28,28 @@ function modules(root, entry) {
 export function createPages({ root, users, settings, media, health, live }) {
   const LOCALES = { 'zh-CN': {}, ...Object.fromEntries(['zh-TW', 'en', 'ja'].map((l) => [l, JSON.parse(readFileSync(path.join(root, 'src/locales', l + '.json'), 'utf8'))])) };
   const PUBLIC = path.join(root, 'public'), PRIVATE = path.join(root, 'private');
-  const preload = { 'home.html': modules(PUBLIC, '/js/home/main.js'), 'shop.html': modules(PUBLIC, '/js/shop/main.js') };
+  const built = loadBuild(root), man = built?.manifest;
+  live.build = man?.id || 'src';
+  if (man) for (const l of [ENTRY.login, ENTRY.reset]) for (const f of [man.js[l], ...man.preload[l]]) OPEN_FILES.add(f.slice(7)); // 登录页用到的打包文件，不登录也要能拿
+  /** 模板：打包过的，把一串样式换成一个，入口脚本换成带指纹的 */
+  function template(dir, file) {
+    const entry = ENTRY[file.replace('.html', '')], raw = readFileSync(path.join(dir, file), 'utf8'), all = sheets(raw);
+    if (!man) return () => readFileSync(path.join(dir, file), 'utf8').replace('{{preload}}', dir === PUBLIC ? modules(PUBLIC, entry) : ''); // 开发时改了就生效
+    const css = man.css[`${path.basename(dir)}/${file}`];
+    let n = 0;
+    const html = raw.replace(/<link rel="stylesheet" href="([^"]+)">/g, () => (n++ ? '' : `<link rel="stylesheet" href="${css}">`)).replace(`src="${entry}"`, `src="${man.js[entry]}"`)
+      .replace(/(<link rel="preload" href=")(\/fonts\/[^"]+)"/g, (_, h, u) => `${h}${u}?v=${stamp(u)}"`);
+    const pre = [man.js[entry], ...man.preload[entry]].map((f) => `<link rel="modulepreload" href="${f}">`).join('');
+    const done = html.includes('{{preload}}') ? html.replace('{{preload}}', pre) : html.replace('</head>', pre + '</head>');
+    if (!all.length) throw new Error(file + ' 没有样式');
+    return () => done;
+  }
+  const stamp = (u) => createHash('sha256').update(readFileSync(path.join(PUBLIC, u))).digest('hex').slice(0, 10); // 和 tools/build.js 里算法一致，否则预加载的字体会下两遍
+  const pages = { home: template(PUBLIC, 'home.html'), shop: template(PUBLIC, 'shop.html'), admin: template(PRIVATE, 'admin.html'), login: template(PRIVATE, 'login.html'), reset: template(PRIVATE, 'reset.html') };
+  const inner = (req, res, name) => send(req, res, 200, 'text/html; charset=utf-8', pages[name]().replace('{{boot}}', JSON.stringify({ sw: !!man, fonts: ['/fonts/smiley.css'] })), { 'Cache-Control': 'no-cache', 'X-Page': name });
+  /** 离线脚本：版本号写进去，发新版时浏览器才知道要更新 */
+  const sw = () => readFileSync(path.join(PUBLIC, 'sw.js'), 'utf8').replace('{{build}}', live.build);
 
-  /** HTML 里直接带上站点配置：分享卡片标题正确，首屏也少一次请求 */
   /** 图片只给本站页面用：别的网站引用、直接在地址栏打开，都不给 */
   const direct = (req) => ['document', 'iframe', 'embed', 'object'].includes(req.headers['sec-fetch-dest']) || req.headers['sec-fetch-site'] === 'cross-site';
 
@@ -37,36 +59,57 @@ export function createPages({ root, users, settings, media, health, live }) {
     return pick(url.searchParams.get('lang') || '') || pick(cookies(req).lang || '') || (req.headers['accept-language'] || '').split(',').map((x) => pick(x.trim())).find(Boolean) || 'zh-CN';
   }
   async function page(req, res, file, url) {
-    const lang = langOf(req, url), data = { ...settings.getPublic(), lang, t: LOCALES[lang], tr: JSON.parse(await live.trJson(lang)) }, x = (s) => data.tr[s] || s;
-    const vars = { lang, title: esc([x(data.site.name), data.site.circleName].filter(Boolean).join(' ')), desc: esc(x(data.site.tagline)), shop: esc(data.t['商店'] || '商店'), cart: esc(data.t['购物车'] || '购物车'), nav: esc(data.t['主导航'] || '主导航'), boot: JSON.stringify(data).replace(/</g, '\\u003c'), preload: preload[file] };
-    const html = (await readFile(path.join(PUBLIC, file), 'utf8')).replace(/\{\{(\w+)\}\}/g, (_, k) => vars[k] ?? '');
-    send(req, res, 200, 'text/html; charset=utf-8', html, { 'Cache-Control': 'no-cache', Vary: 'Cookie, Accept-Language' });
+    const lang = langOf(req, url), kind = file.replace('.html', ''), first = await live.snapshot(lang);
+    const key = [kind, lang, first.tag.c, first.tag.s].join('|');
+    if (!man || !made.has(key)) {
+      if (made.size > 24) made.clear();
+      made.set(key, make(kind, lang, first));
+    }
+    send(req, res, 200, 'text/html; charset=utf-8', made.get(key), { 'Cache-Control': 'no-cache', Vary: 'Cookie, Accept-Language', 'X-Page': kind });
   }
-
+  const made = new Map(); // 拼好的页面。商品、站点内容、语言都没变就直接用，几百人一起刷也不用重算
+  function make(kind, lang, first) {
+    // 商品直接写进页面：弱网一个来回要一两秒，少一次请求就早一两秒看到东西
+    const { site } = JSON.parse(first.site), tr = JSON.parse(first.tr), T = LOCALES[lang], x = (s) => tr[s] || s;
+    const extra = { lang, t: T, tag: first.tag, build: live.build, sw: !!man, libs: man ? man.libs[kind] : LIBS[kind], fonts: man ? [man.fonts] : ['/fonts/smiley.css', '/css/fonts-more.css', '/css/fonts.css'], ...(man && kind === 'home' && { shop: [man.js[ENTRY.shop], ...man.preload[ENTRY.shop], man.css['public/shop.html']] }) };
+    const boot = `${first.site.slice(0, -1)},"tr":${first.tr},"catalog":${first.catalog},${JSON.stringify(extra).slice(1)}`.replace(/</g, '\\u003c');
+    const vars = { lang, title: esc([x(site.name), site.circleName].filter(Boolean).join(' ')), desc: esc(x(site.tagline)), shop: esc(T['商店'] || '商店'), cart: esc(T['购物车'] || '购物车'), nav: esc(T['主导航'] || '主导航'), boot };
+    return pages[kind]().replace(/\{\{(\w+)\}\}/g, (_, k) => vars[k] ?? '');
+  }
   return async function serve(req, res, p, url) {
     if (p === '/') return page(req, res, 'home.html', url);
     if (p === '/shop' || p === '/shop/online') return page(req, res, 'shop.html', url);
+    const f = built?.files.get(p);
+    if (f && (!p.startsWith('/admin/') || OPEN_FILES.has(p.slice(7)) || users.check(req))) {
+      const accept = req.headers['accept-encoding'] || '', enc = /\bbr\b/.test(accept) ? 'br' : /\bgzip\b/.test(accept) ? 'gzip' : '', body = f[enc] || f.raw;
+      res.writeHead(200, { 'Content-Type': f.type, 'Cache-Control': p.startsWith('/admin/') ? 'private, max-age=31536000, immutable' : FOREVER, Vary: 'Accept-Encoding', 'Content-Length': body.length, ...(enc && { 'Content-Encoding': enc }) });
+      return void res.end(req.method === 'HEAD' ? undefined : body);
+    }
+    if (p === '/sw.js') return send(req, res, 200, 'text/javascript; charset=utf-8', sw(), { 'Cache-Control': 'no-cache' });
     if (p === '/healthz') return sendJson(req, res, health.ok ? 200 : 503, { ok: health.ok });
     if (p === '/robots.txt') return send(req, res, 200, 'text/plain; charset=utf-8', 'User-agent: *\nDisallow: /admin\nDisallow: /api/\n', { 'Cache-Control': 'public, max-age=86400' });
-    if (p === '/admin') return void (await serveFile(req, res, PRIVATE, users.check(req) ? 'admin.html' : 'login.html', 'no-store'));
-    if (p === '/admin/reset') return void (await serveFile(req, res, PRIVATE, 'reset.html', 'no-store'));
+    if (p === '/admin') return inner(req, res, users.check(req) ? 'admin' : 'login');
+    if (p === '/admin/reset') return inner(req, res, 'reset');
     if (p.startsWith('/admin/')) {
       const f = p.slice(7);
       if (!OPEN_FILES.has(f) && !users.check(req)) return void res.writeHead(302, { Location: '/admin' }).end();
       if (await serveFile(req, res, PRIVATE, f, 'no-store')) return;
     } else if (p.startsWith('/uploads/') && direct(req)) {
       throw new HttpError(403, 'FORBIDDEN', '图片不能单独打开');
-    } else if (p.startsWith('/uploads/s/')) {
-      // 小图：有缩略图给缩略图，没有就给原图
-      const name = p.slice(11);
+    } else if (/^\/uploads\/(xs|s)\//.test(p)) {
+      // xs 弱网用的小图，s 列表图。没有对应的一档就给大一档的，最后给原图
+      const [, , size, name] = p.split('/');
       if (!/^[a-f0-9]{32}\.\w+$/.test(name)) throw new HttpError(404, 'NOT_FOUND', '图片不存在');
-      const buf = await readFile(path.join(media.dir, name + '.thumb')).catch(() => null);
-      if (buf) return send(req, res, 200, 'image/' + sniffImage(buf).replace('jpg', 'jpeg'), buf, { 'Cache-Control': 'public, max-age=31536000, immutable' });
+      for (const ext of size === 'xs' ? ['.xs', '.thumb'] : ['.thumb']) {
+        const buf = await readFile(path.join(media.dir, name + ext)).catch(() => null);
+        if (buf) return send(req, res, 200, 'image/' + sniffImage(buf).replace('jpg', 'jpeg'), buf, { 'Cache-Control': ext === '.xs' || size === 's' ? FOREVER : 'no-cache' });
+      }
       if (await serveFile(req, res, media.dir, name, 'no-cache')) return;
     } else if (p.startsWith('/uploads/')) {
-      if (await serveFile(req, res, media.dir, p.slice(9), 'public, max-age=31536000, immutable')) return;
+      if (await serveFile(req, res, media.dir, p.slice(9), FOREVER)) return;
     } else if (!p.endsWith('.html')) {
-      const cc = /^\/fonts\/(s\/|chakra)/.test(p) ? 'public, max-age=31536000, immutable' : 'no-cache'; // 会重新生成的字体文件不能长缓存
+      // 带指纹的永久缓存；图标、动画库几乎不变，存一周；其余每次核对
+      const cc = url.searchParams.has('v') || p.startsWith('/fonts/s/') ? FOREVER : man && /^\/(img|vendor)\//.test(p) ? 'public, max-age=604800, stale-while-revalidate=2592000' : 'no-cache';
       if (await serveFile(req, res, PUBLIC, p.slice(1), cc)) return;
     }
     if ((req.headers.accept || '').includes('text/html')) return void res.writeHead(302, { Location: '/' }).end();

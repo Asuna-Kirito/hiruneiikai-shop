@@ -63,5 +63,5 @@ test('四种语言：切换后全站跟着变、记得住、没有漏翻的中�
 
 test('减弱动态、动画库没加载到：普通滚动，内容完整、能下单', async (t) => {
   const s = await boot(t); await s.product(); const a = await s.context({ ...PHONE, reducedMotion: 'reduce' }), p = await a.newPage(); await s.shop('', p); await s.buy(p); await p.goto(s.base + '/'); await p.waitForSelector('#deck.flow .belt-view.still .tile'); await p.evaluate(() => scrollTo(0, 1e6)); await nap(200); assert.ok(await p.evaluate(() => scrollY) > 500);
-  const b = await s.context(PHONE); await b.route('**/vendor/*.min.js', (r) => r.abort()); const q = await b.newPage(); await q.goto(s.base + '/'); await q.waitForSelector('#deck.flow .belt .tile'); await s.shop('', q); await s.buy(q, 'b@b.com'); assert.equal((await s.orders()).length, 2);
+  const b = await s.context(PHONE); await b.route('**/a/anim-*', (r) => r.abort()); const q = await b.newPage(); await q.goto(s.base + '/'); await q.waitForSelector('#deck.flow .belt .tile'); await s.shop('', q); await s.buy(q, 'b@b.com'); assert.equal((await s.orders()).length, 2);
 });

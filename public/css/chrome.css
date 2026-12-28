@@ -50,7 +50,7 @@ main { flex: 1 0 auto; overflow-x: clip; }
 
 /* ---------- 页脚：一行说清版权，其余只有两个入口 ---------- */
 #foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 28px; padding: 12px var(--pad) calc(12px + env(safe-area-inset-bottom)); background: #fff; border-top: 2px solid var(--ink); font-size: 13px; line-height: 1.6; color: var(--mute); }
-#foot .mark b { color: var(--ink); } #foot .legal { flex: 1 1 300px; } #foot nav { display: flex; flex-wrap: wrap; gap: 0 18px; } #foot nav > * { display: inline-flex; align-items: center; min-height: 40px; font-size: 13px; } @media (hover: hover) { #foot nav > *:hover { color: var(--rose); } }
+#foot:empty { visibility: hidden; } #foot .mark b { color: var(--ink); } #foot .legal { flex: 1 1 300px; } #foot nav { display: flex; flex-wrap: wrap; gap: 0 18px; } #foot nav > * { display: inline-flex; align-items: center; min-height: 40px; font-size: 13px; } @media (hover: hover) { #foot nav > *:hover { color: var(--rose); } }
 .fb-open { display: none; }
 
 /* ---------- 语言 ---------- */
@@ -102,6 +102,7 @@ dialog { padding: 0; border: 0; background: none; color: var(--ink); max-width: 
 .lb { position: fixed; inset: 0; width: 100vw; height: 100vh; height: 100dvh; display: grid; place-items: center; background: rgb(12 15 42 / .95); touch-action: none; user-select: none; -webkit-user-select: none; overflow: hidden; }
 .lb::backdrop { background: none; }
 .lb > img { max-width: 94vw; max-height: 82vh; max-height: 82dvh; will-change: transform; -webkit-user-drag: none; -webkit-touch-callout: default; }
+.lb > img.low { width: min(94vw, 82vh); width: min(94vw, 82dvh); height: min(94vw, 82vh); height: min(94vw, 82dvh); object-fit: contain; }
 .lb.wait::before { content: ''; position: absolute; width: 34px; height: 34px; border: 3px solid #fff; border-right-color: transparent; border-radius: 50%; animation: spin .7s linear infinite; }
 .lb-qr > img, .none-x { width: min(80vw, 60vh, 420px); width: min(80vw, 60dvh, 420px); padding: 16px; background: #fff; }
 .lb button { position: absolute; z-index: 1; display: grid; place-items: center; width: 48px; height: 48px; border-radius: 50%; background: rgb(255 255 255 / .14); color: #fff; }

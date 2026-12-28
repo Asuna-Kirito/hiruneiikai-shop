@@ -6,31 +6,34 @@ import { conf, popup } from '/js/lib/site.js';
 import { t, tx } from '/js/lib/i18n.js';
 import { leave } from '/js/lib/leave.js';
 import { confetti } from '/js/lib/motion.js';
-import { qrcode } from '/vendor/qrcode.js';
 
 export const FOLLOW = { taobao: ['淘宝', '淘'], pdd: ['拼多多', '拼'], qq: ['QQ 群', 'Q'] };
 /** 传了二维码图就用图，没传就按链接现画一个 */
-const qr = ({ qr: src, url }, name) => {
+const qr = async ({ qr: src, url }, name) => {
   if (src) return html`<img class="qr-img" src="${src}" alt="${name}">`;
   if (!url) return '';
+  const { qrcode } = await import('/vendor/qrcode.js'); // 点开才下载
   const q = qrcode(0, 'M'); q.addData(url); q.make();
   const n = q.getModuleCount(); let d = '';
   for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (q.isDark(y, x)) d += `M${x + 3} ${y + 3}h1v1h-1z`;
   return html`<svg class="qr-img" viewBox="0 0 ${n + 6} ${n + 6}" role="img" aria-label="${name}"><path fill="#27336f" d="${d}"/></svg>`;
 };
+const drawQr = (d, f, name) => qr(f, name).then((h) => { if (d.isConnected) put($('.qr-box', d), h); }, () => $('.qr-box', d)?.remove()); // 画不出来也不挡下面的按钮
 let group = null; // 答对过一次，这次访问就不再问
 export function openFollow(kind) {
   if (kind === 'qq') return openQq();
   const f = conf.follow[kind], name = t(FOLLOW[kind][0]);
   if (!f?.url && !f?.qr) return toast(t('{name}还没开，过几天再来', { name }));
-  popup('fo ' + kind, html`<h2>${name}</h2><div class="qr-box">${qr(f, name)}</div><p class="mute">${f.url ? t('扫码，或直接打开') : t('扫码关注')}</p>${f.url && html`<button class="btn" data-leave="${f.url}" data-name="${name}" data-kind="${kind}">${t('打开{name}', { name })}${icon('out')}</button>`}`);
+  const d = popup('fo ' + kind, html`<h2>${name}</h2><div class="qr-box"></div><p class="mute">${f.url ? t('扫码，或直接打开') : t('扫码关注')}</p>${f.url && html`<button class="btn" data-leave="${f.url}" data-name="${name}" data-kind="${kind}">${t('打开{name}', { name })}${icon('out')}</button>`}`);
+  drawQr(d, f, name);
 }
 function openQq() {
   const q = conf.follow.qq;
   if (!q.on) return toast(t('群还没建好，过几天再来'));
   const d = popup('fo qq', html`<h2>${t('QQ 群')}</h2><div id="qq"></div>`), box = $('#qq', d);
   const show = (first) => {
-    put(box, html`${(group.qr || group.url) && html`<div class="qr-box">${qr(group, t('QQ 群'))}</div>`}${group.no && html`<button class="group" data-copy="${group.no}" aria-label="${t('复制群号')} ${group.no}"><b class="num">${group.no}</b>${icon('copy')}</button>`}${group.url && html`<button class="btn" data-leave="${group.url}" data-name="QQ" data-kind="qq">${t('加群')}${icon('out')}</button>`}`);
+    put(box, html`${(group.qr || group.url) && html`<div class="qr-box"></div>`}${group.no && html`<button class="group" data-copy="${group.no}" aria-label="${t('复制群号')} ${group.no}"><b class="num">${group.no}</b>${icon('copy')}</button>`}${group.url && html`<button class="btn" data-leave="${group.url}" data-name="QQ" data-kind="qq">${t('加群')}${icon('out')}</button>`}`);
+    if (group.qr || group.url) drawQr(d, group, t('QQ 群'));
     if (first) { const r = box.getBoundingClientRect(); confetti(r.left + r.width / 2, r.top + 60, 50); }
   };
   const ask = async (answer) => { group = await api('POST', '/api/follow/qq', { answer }); show(true); };

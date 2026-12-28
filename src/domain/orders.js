@@ -90,8 +90,8 @@ export function createOrders(db, events, { pickCode = () => pad4(randomInt(10000
     moveStock(eventId, q.deltas);
   }
   const mustPending = (o) => {
-    if (o.status === 'picked_up') throw new HttpError(409, 'ORDER_CLOSED', '订单已取件，不能再改动');
-    if (o.status === 'cancelled') throw new HttpError(409, 'ORDER_CLOSED', '订单已取消，不能再改动');
+    if (o.status === 'picked_up') throw new HttpError(409, 'ORDER_CLOSED', '订单已取件，不能再改动', { now: o.status });
+    if (o.status === 'cancelled') throw new HttpError(409, 'ORDER_CLOSED', '订单已取消，不能再改动', { now: o.status });
   };
   const mustVersion = (o, v) => {
     if (v !== o.version) throw new HttpError(409, 'ORDER_CHANGED', '订单内容刚刚变动过，请查看最新内容后再操作');
@@ -186,12 +186,13 @@ export function createOrders(db, events, { pickCode = () => pad4(randomInt(10000
     db.run('UPDATE orders SET total_amount=?, note=?, version=version+1, updated_at=? WHERE id=?', left.reduce((n, l) => n + l.price * l.qty, 0), [o.note, told].filter(Boolean).join('\n').slice(-600), Date.now(), o.id);
     return view(byId(o.id));
   });
-  const pickup = (id, version, scope = null) => db.tx(() => {
+  /** at：断网时先在店员设备上记下的取货时间，恢复后补交 */
+  const pickup = (id, version, scope = null, at = 0) => db.tx(() => {
     const o = inScope(id, scope);
     mustPending(o);
     mustVersion(o, version); // 顾客刚改过单时，不让店员按旧内容核销
-    const now = Date.now();
-    db.run("UPDATE orders SET status='picked_up', picked_up_at=?, updated_at=?, version=version+1 WHERE id=?", now, now, id);
+    const now = Date.now(), when = Number.isInteger(at) && at >= o.created_at && at <= now && now - at < 3 * 864e5 ? at : now;
+    db.run("UPDATE orders SET status='picked_up', picked_up_at=?, updated_at=?, version=version+1 WHERE id=?", when, now, id);
     return view(byId(id));
   });
   /** 误点“已取件”时撤回；原码若已被新订单占用则换一个新码 */

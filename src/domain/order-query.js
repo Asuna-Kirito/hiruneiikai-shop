@@ -30,6 +30,12 @@ export function createOrderQuery(db, view) {
     const rows = db.all(`SELECT o.* FROM orders o ${sql} ORDER BY ${Object.hasOwn(SORT, f.sort) ? SORT[f.sort] : SORT.new} LIMIT ? OFFSET ?`, ...args, size, (page - 1) * size);
     return { orders: rows.map((o) => ({ ...view(o, { full: true }), visitor: o.visitor_id.slice(0, 8), source: o.ip_tag.slice(0, 6) })), total: n, sum, page, pages: Math.ceil(n / size), stats: counts(f.scope, f.event) };
   }
+  /** 店员设备上留的待取名单，断网时查码用。只给取货需要的，不含邮箱 */
+  function pending({ scope }) {
+    const rows = db.all(`SELECT o.id, o.version, o.order_no, o.pickup_code, o.customer_label, o.total_amount, o.created_at, o.event_id, (SELECT name FROM events WHERE id=o.event_id) AS event FROM orders o WHERE o.status='pending'${only(scope, 0).replace('event_id', 'o.event_id')} ORDER BY o.id DESC LIMIT 3000`);
+    const items = Map.groupBy(rows.length ? db.all("SELECT order_id, name, spec, qty FROM order_items WHERE order_id IN (SELECT id FROM orders WHERE status='pending' AND id>=?) ORDER BY id", rows.at(-1).id) : [], (l) => l.order_id);
+    return rows.map((o) => ({ id: o.id, version: o.version, orderNo: o.order_no, pickupCode: o.pickup_code, customerLabel: o.customer_label, totalAmount: o.total_amount, createdAt: o.created_at, status: 'pending', event: { id: o.event_id, name: o.event || '' }, items: (items.get(o.id) || []).map(({ name, spec, qty }) => ({ name, spec, qty })) }));
+  }
   /** 每次产出 1000 行 CSV 和下一批的起点；last 为 0 表示开头，返回 0 表示结束 */
   function csv({ f, last }) {
     const time = (t) => (t ? new Date(t + 288e5).toISOString().slice(0, 19).replace('T', ' ') : '');
@@ -74,5 +80,5 @@ export function createOrderQuery(db, view) {
       cancelled: get('cancelled', 'n'), average: orders ? Math.round(amount / orders) : 0, waitMs: Math.round(wait || 0),
     };
   }
-  return { search, stats, csv };
+  return { search, stats, csv, pending };
 }

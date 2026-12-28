@@ -13,6 +13,9 @@ input::placeholder { color: #6c77a6; }
 .band .hd { min-height: 92px; margin: 0; padding-bottom: 16px; } .band .hd h2 { color: #fff; text-shadow: none; font-size: 50px; } .band .hd h2::after { background: linear-gradient(100deg, #e8437f, #ff9cc3); }
 .band .hd em { -webkit-mask: linear-gradient(90deg, transparent calc(var(--pad) + 90px), #000 calc(var(--pad) + 230px)); mask: linear-gradient(90deg, transparent calc(var(--pad) + 90px), #000 calc(var(--pad) + 230px)); left: calc(var(--pad) * -1); margin: 0; bottom: 0; line-height: 92px; font-size: 104px; } .band .hd em span { opacity: .85; line-height: 92px; padding: 0; }
 .tools { display: flex; align-items: center; gap: 10px 14px; min-height: 66px; padding: 9px var(--pad); background: #fff; border-bottom: 2px solid var(--ink); } .gap { flex: 1; }
+/* 脚本到之前先把位置占好，内容出来时页面不跳 */
+#band:empty { min-height: 92px; background: var(--night); } #tools:empty { min-height: 66px; }
+@media (max-width: 1180px) { #tools:empty { min-height: 158px; } } @media (max-width: 640px) { #band:empty { min-height: 72px; } #tools:empty { display: block; min-height: 164px; } }
 /* 两个切换按钮一样宽、一样斜，选中的那块滑过去 */
 .seg { position: relative; display: grid; grid-template-columns: 1fr 1fr; flex: none; background: #e6f1fe; clip-path: var(--cut); }
 .seg a { display: grid; place-items: center; min-width: 118px; min-height: 46px; padding: 0 20px; font: 400 18px/1 var(--art); color: var(--mute); white-space: nowrap; transition: color .2s; } .seg [aria-selected=true] { background: var(--ink); color: #fff; clip-path: var(--cut); } .seg .off { opacity: .35; pointer-events: none; }
