@@ -139,3 +139,5 @@ dialog { padding: 0; border: 0; background: none; color: var(--ink); max-width: 
 @keyframes enter { from { clip-path: polygon(130% 0, 130% 0, 100% 100%, 100% 100%); } to { clip-path: polygon(0 0, 130% 0, 100% 100%, -30% 100%); } }
 .fx-btn { display: grid; place-items: center; width: 44px; height: 44px; } .fx-btn .i { width: 22px; height: 22px; } .fx-btn[aria-pressed=true] .i { fill: var(--gold); } .fx-btn[aria-pressed=false] { color: var(--mute); }
 @media (max-width: 420px) { .top nav .fx-btn .i { display: block; } .top nav a { padding: 0 8px; } }
+.md { display: flex; justify-content: center; gap: 16px; } .md label { display: flex; align-items: center; gap: 8px; font: 400 24px/1 var(--art); } .pop .md input { width: 84px; min-height: 64px; padding: 0; text-align: center; font: 700 32px/1 var(--num); }
+.see .article h2, .notice-pop .article h2 { margin-right: 0; font-size: 23px; } .full .btn { margin-top: 18px; } .full > img { width: 100%; max-height: 46vh; margin-bottom: 16px; object-fit: contain; background: #f3f7ff; }

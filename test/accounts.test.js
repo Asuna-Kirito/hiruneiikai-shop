@@ -32,7 +32,7 @@ test('取货员：只能查和核销自己的展会，其他接口全部 403', a
     ['GET', 'orders.csv'], ['GET', 'stats'], ['GET', 'system'], ['GET', 'settings'], ['PUT', 'site'], ['PUT', 'rules'], ['PUT', 'follow'], ['PUT', 'accepting'], ['POST', 'upload'], ['GET', 'media'], ['GET', 'feedback'], ['GET', 'users'], ['POST', 'users'], ['GET', 'mail'], ['PUT', 'mail'], ['GET', 'audit']]) {
     assert.equal(code(await call(m, '/api/admin/' + u, m === 'GET' ? undefined : {})), 'FORBIDDEN', `${m} ${u}`);
   }
-  assert.equal((await admin('GET', '/api/admin/audit')).json.audit.find((x) => x.action === '取件').who, 'helper', '谁核销的有记录');
+  assert.equal((await admin('GET', '/api/admin/orders?q=' + mine.orderNo)).json.orders[0].log.find((x) => x.action === '收款取货').who, 'helper', '谁核销的，写在这笔订单的经过里');
 });
 
 test('管理员能管内容，动不了别的管理员和邮箱服务', async (t) => {
@@ -45,7 +45,7 @@ test('设密码链接：只能用一次、30 分钟过期、新的一出旧的�
   const s = await boot(t), { app, guest, admin } = s;
   const { user, link } = (await admin('POST', '/api/admin/users', { username: 'new.one', role: 'admin' })).json, t1 = link.path.split('#')[1], set = (token, password) => guest('POST', '/api/admin/reset', { token, password });
   assert.ok(!app.db.all('SELECT hash FROM tokens').some((x) => x.hash === t1), '库里只存哈希');
-  await assert.rejects(s.login('new.one', ''), '没设密码前不能登录');
+  await assert.rejects(s.login('new.one', ''), '空密码不能登录');
   for (const bad of ['short', '12345678', 'aaaaaaaaaa', 'new.one2026', 'password1']) assert.equal((await set(t1, bad)).status, 400, bad);
   assert.equal((await set(t1, 'good-pass-1')).status, 200);
   assert.equal(code(await set(t1, 'good-pass-2')), 'LINK_EXPIRED');

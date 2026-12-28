@@ -14,7 +14,7 @@ test('输入取件码直达并取货，可撤回；新单实时出现，手放�
 test('新建商品：填错有提示，填到一半刷新能恢复，存好前台马上有', async (t) => {
   const s = await boot(t, { noEvent: true }); await s.event({ name: '甲场' }); await s.event({ name: '乙场' }); const p = await s.adminPage('#/products/new'); await p.waitForSelector('dialog.panel');
   const save = () => p.click('[data-k=save]'); await save(); await p.waitForSelector('.toast:has-text("名称")'); await p.fill('[name=name]', '新立牌'); await p.fill('[data-n=price]', '12.345'); await save(); await p.waitForSelector('.toast:has-text("两位小数")');
-  await p.fill('[data-n=price]', '12.5'); await p.click('.spot:has-text("乙场") label.check'); await p.fill('.stocks input', '8'); await p.fill('[name=taobao]', '看看这个 https://m.tb.cn/h.abc 「立牌」');
+  await p.fill('[data-n=price]', '12.5'); await p.click('.spot:has-text("乙场") label.check'); await p.fill('.stocks input', '8'); assert.ok(await p.locator('[name=taobao]').isHidden()); await p.click('.sw:has([name=online])'); await p.fill('[name=taobao]', '看看这个 https://m.tb.cn/h.abc 「立牌」');
   await p.reload(); await p.waitForSelector('dialog.panel'); assert.deepEqual([await p.inputValue('[name=name]'), await p.inputValue('.stocks input')], ['新立牌', '8']);
   await save(); await p.waitForSelector('dialog.panel', { state: 'detached' }); const { products, events } = await (await fetch(s.base + '/api/catalog')).json(), e = events.find((y) => y.name === '乙场').id;
   assert.deepEqual([products[0].links.taobao, products[0].skus[0].price, products[0].at], ['https://m.tb.cn/h.abc', 1250, { [e]: { [products[0].skus[0].id]: 8 } }]);
@@ -35,7 +35,7 @@ test('新建展会 → 勾商品 → 前台马上能选；暂停接单、改日�
 
 test('账号：新建取货员、复制链接设密码、登录后只看得到订单', async (t) => {
   const s = await boot(t), x = await s.product(); await buy(s, x.skus[0].id); const p = await s.adminPage('#/users/new'); await p.waitForSelector('dialog.panel .roles');
-  await p.click('.roles label:has-text("取货员")'); await p.fill('[name=username]', 'xiaomei'); await p.click('[data-k=save]'); const link = await p.locator('.ask .link-url').textContent(); await p.click('.ask [value=no]');
+  await p.click('.roles label:has-text("取货员")'); await p.fill('[name=username]', 'xiaomei'); await p.click('[data-k=save]'); await p.waitForSelector('.give-pop'); const link = (await p.locator('.give-pop .give').allTextContents()).find((x) => x.includes('/admin/reset#')); await p.click('.pop-x');
   const q = await (await s.context()).newPage(); await q.goto(link); await q.waitForSelector('text=xiaomei'); await q.fill('[name=password]', 'strong-pass-1'); await q.fill('[name=again]', 'other-pass-1'); await q.click('.btn'); await q.waitForSelector('.err:has-text("不一样")'); await q.fill('[name=again]', 'strong-pass-1'); await q.click('.btn');
   await q.waitForSelector('#f [name=password]'); await q.fill('[name=user]', 'xiaomei'); await q.fill('[name=password]', 'strong-pass-1'); await q.click('#f .btn'); await q.waitForSelector('.card'); assert.deepEqual(await q.locator('#menu a').allTextContents().then((l) => l.map((y) => y.replace(/\d+/, ''))), ['订单', '我的']);
   assert.equal(await q.locator('[data-act=o-cancel]').count(), 0); await q.goto(s.base + '/admin#/users'); await q.waitForSelector('.codebox'); await q.goto(link); await q.waitForSelector('text=过期'); await p.waitForSelector('.people .box:has-text("xiaomei")');
@@ -56,10 +56,10 @@ test('主页编辑：预览实时变，刷新不丢，发布后生效；说明�
 test('每一页在电脑和手机上都打得开、不横向溢出；登录失效回登录页', async (t) => {
   const s = await boot(t), x = await s.product({ links: { taobao: 'https://item.taobao.com/1' } }); await buy(s, x.skus[0].id); await fetch(s.base + '/api/feedback', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"kind":"bug","body":"坏了"}' });
   for (const o of [{ viewport: { width: 1280, height: 850 } }, { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }]) {
-    const p = await s.adminPage('', o); for (const [h, sel] of [['orders', '.card'], ['products', '.row'], ['events', '.venue'], ['stats', '.nums'], ['home', '.savebar'], ['media', '.drop'], ['feedback', '.fbs .box'], ['settings/follow', '.with-qr'], ['settings/rules', '[name=maxQty]'], ['settings/booth', 'canvas'], ['settings/mail', '[name=host]'], ['users', '.people .box'], ['me', '.kvs'], ['products/' + x.id, 'dialog.panel'], ['events/' + s.E, 'dialog.panel']]) {
+    const p = await s.adminPage('', o); for (const [h, sel] of [['orders', '.card'], ['products', '.row'], ['events', '.venue'], ['stats', '.nums'], ['home', '.savebar'], ['media', '.drop'], ['feedback', '.fbs .box'], ['settings/follow', '.with-qr'], ['settings/rules', '[name=maxQty]'], ['settings/booth', 'canvas'], ['settings/mail', '[name=host]'], ['users', '.people .box'], ['posts', '.head .btn'], ['posts/new', '.ProseMirror'], ['translate', '.trs, .none'], ['settings/translator', '[name=pick]'], ['me', '.kvs'], ['products/' + x.id, 'dialog.panel'], ['events/' + s.E, 'dialog.panel']]) {
       await p.evaluate((y) => { location.hash = '#/' + y; }, h); await p.waitForSelector(sel, { state: 'attached' }); await nap(150); assert.ok(await p.evaluate(() => document.documentElement.scrollWidth - innerWidth) <= 0, `${o.viewport.width} ${h}`);
     }
-    if (o.isMobile) { await p.keyboard.press('Escape'); await nap(200); await p.click('[data-act=more]'); await p.click('.menu a:has-text("反馈")'); await p.waitForSelector('h1:has-text("反馈")'); }
+    if (o.isMobile) { await p.keyboard.press('Escape'); await nap(200); p.on('dialog', (d) => d.accept()); await p.click('[data-act=more]'); await p.click('.menu a:has-text("反馈")'); await p.waitForSelector('h1:has-text("反馈")'); }
   }
   const p = await s.adminPage(); s.app.db.run('DELETE FROM sessions'); await p.evaluate(() => { location.hash = '#/events'; }); await p.waitForSelector('#f [name=password]');
 });
@@ -71,7 +71,7 @@ test('手机后台：右滑取货、可撤回；滑一半弹回；左滑选原�
   await swipe(list[0].id, 60); assert.equal((await s.orders('?status=picked_up')).length, 0, '没划够'); await swipe(list[0].id, 20, -160); assert.equal((await s.orders('?status=picked_up')).length, 0, '竖着划是滚动');
   await swipe(list[0].id, 170); await p.waitForSelector('.toast:has-text("已取货")'); assert.equal((await s.orders('?status=picked_up'))[0].id, list[0].id); await p.click('.toast button'); await p.waitForSelector(`.card.pending[data-id="${list[0].id}"]`); await nap(400);
   await swipe(list[1].id, -170); await p.waitForSelector('dialog.panel'); await p.click('[data-k=save]'); await p.waitForSelector('.toast:has-text("已取消")'); assert.equal((await s.orders('?status=cancelled'))[0].id, list[1].id);
-  await p.click(`.card[data-id="${list[0].id}"] [data-act=o-log]`); assert.match(await p.textContent(`.card[data-id="${list[0].id}"] .hist ol`), /下单[\s\S]*收款取货[\s\S]*撤回取货/);
+  await p.click(`.card[data-id="${list[0].id}"] .more`); assert.match(await p.textContent(`.card[data-id="${list[0].id}"] ol.hist`), /下单[\s\S]*收款取货[\s\S]*撤回取货/);
 });
 
 test('两个人同时改同一件商品：后保存的收到提示，选看最新的或用自己的', async (t) => {
@@ -80,11 +80,11 @@ test('两个人同时改同一件商品：后保存的收到提示，选看最�
   await p.goto(s.base + '/admin#/products/' + x.id); await p.waitForSelector('dialog.panel [name=name]'); assert.equal(await p.inputValue('dialog.panel [name=name]'), '别人改的'); await s.admin('PUT', '/products/' + x.id, { ...x, name: '又改了' }); await edit('就用我的'); await p.click('.ask [value=ok]'); await p.waitForSelector('dialog.panel', { state: 'detached' }); assert.equal(await name(), '就用我的');
 });
 
-test('平板两列订单：滑动的底板平时不露出，不会盖住旁边那张', async (t) => {
+test('平板上的订单：滑动的底板平时不露出，每一行都看得见、点得到', async (t) => {
   const s = await boot(t); await s.product(); await s.shop(); for (let i = 0; i < 4; i++) { await s.buy(s.page, ''); await s.page.keyboard.press('Escape'); await s.closed(); }
   for (const viewport of [{ width: 820, height: 1180 }, { width: 1180, height: 820 }]) {
     const p = await s.adminPage('', { viewport, isMobile: true, hasTouch: true }); await p.waitForSelector('.card'); await nap(500);
     const r = await p.evaluate(() => { const l = [...document.querySelectorAll('.card')]; return { cols: new Set(l.map((c) => Math.round(c.getBoundingClientRect().left))).size, bad: l.filter((c) => { const b = c.querySelector('.c').getBoundingClientRect(), h = document.elementFromPoint(b.left + 20, b.top + 10); return !c.contains(h) || h === c; }).length, wide: document.documentElement.scrollWidth > innerWidth }; });
-    assert.ok(r.cols > 1, '要有两列才测得到'); assert.equal(r.bad, 0); assert.equal(r.wide, false);
+    assert.equal(r.cols, 1); assert.equal(r.bad, 0); assert.equal(r.wide, false);
   }
 });

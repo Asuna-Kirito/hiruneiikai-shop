@@ -15,8 +15,10 @@ APP=shop
 DIR=/opt/shop
 RUN_USER=shop
 PORT=3000
-NODE_MIN=22.13.0
-NODE_LINE=v24.x
+NODE_MIN=26.15.1    # 26 是长期支持版；这个版本补上了 2026 年 12 月的两批安全漏洞。低于它就自动升级
+NODE_LINE=v26.x
+NODE_MIN2=24.24.0   # 系统太旧跑不了 26 时，退而用 24 的安全版本
+NODE_LINE2=v24.x
 SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CMD=install DOMAIN="" EMAIL="" CDN=0 IMG="" WWW=""
 
@@ -101,25 +103,36 @@ have xz   || { [ "$PM" = apt-get ] && pkg xz-utils || pkg xz; }
 # ---------- Node.js：装到独立目录，不碰系统里已有的版本 ----------
 ver_ge() { [ "$(printf '%s\n%s\n' "$2" "$1" | sort -V | head -n 1)" = "$2" ]; }
 NODE=/opt/node/bin/node
-if [ -x "$NODE" ] && ver_ge "$("$NODE" -p 'process.versions.node')" "$NODE_MIN"; then
+HAVE=""; if [ -x "$NODE" ]; then HAVE="$("$NODE" -p 'process.versions.node' 2>/dev/null || true)"; fi
+# /opt/node/.old-os：上次试过 26 跑不起来，记下来，不用每次更新都重下
+if [ -n "$HAVE" ] && { ver_ge "$HAVE" "$NODE_MIN" || { [ -f /opt/node/.old-os ] && [ "${HAVE%%.*}" = 24 ] && ver_ge "$HAVE" "$NODE_MIN2"; }; }; then
   say "Node.js $("$NODE" -v) 已就绪"
 else
   case "$(uname -m)" in x86_64|amd64) A=x64 ;; aarch64|arm64) A=arm64 ;; *) die "不支持的 CPU：$(uname -m)" ;; esac
   if ldd --version 2>&1 | grep -qi musl; then die "Alpine 等 musl 系统不支持，请换 Debian 或 Ubuntu"; fi
+  [ -z "$HAVE" ] || say "Node.js $HAVE 有已知漏洞，升级"
   T="$(mktemp -d)"; ok=0
+  fetch_node() { # 下载这一条线的最新版，校验，解压到 /opt/node.new，试跑
+  local line="$1" min="$2"; ok=0
   for base in https://nodejs.org/dist https://npmmirror.com/mirrors/node; do
     say "下载 Node.js（$base）"
-    url="$base/latest-$NODE_LINE"
+    url="$base/latest-$line"
     curl -fsSL --retry 3 -m 60 "$url/SHASUMS256.txt" -o "$T/sum" || continue
     f="$(awk '{print $2}' "$T/sum" | grep -E "^node-v[0-9.]+-linux-$A\.tar\.xz$" | head -n 1)" || continue
     curl -fL --retry 3 -m 900 --progress-bar "$url/$f" -o "$T/$f" || continue
     (cd "$T" && grep " $f\$" sum | sha256sum -c --quiet -) || { warn "校验不通过，换源"; continue; }
+    v="${f#node-v}"; v="${v%%-*}"; ver_ge "$v" "$min" || { warn "这个源还停在 $v，换源"; continue; }
     ok=1; break
   done
-  [ "$ok" = 1 ] || die "Node.js 下载失败，检查服务器能不能访问外网"
+  [ "$ok" = 1 ] || return 2
   rm -rf /opt/node.new; mkdir -p /opt/node.new
   tar -xJf "$T/$f" -C /opt/node.new --strip-components=1 --no-same-owner
-  /opt/node.new/bin/node -e 'require("node:sqlite")' 2>/dev/null || die "Node.js 在这个系统上跑不起来（多半是系统太旧），请用 Debian 11+ / Ubuntu 20.04+ / Rocky 8+"
+  /opt/node.new/bin/node -e 'require("node:sqlite")' >/dev/null 2>&1 || return 3
+  }
+  rc=0; fetch_node "$NODE_LINE" "$NODE_MIN" || rc=$?
+  if [ "$rc" = 3 ]; then warn "这个系统跑不了 Node.js 26，改用 24 的安全版本"; rc=0; fetch_node "$NODE_LINE2" "$NODE_MIN2" || rc=$?; [ "$rc" != 0 ] || touch /opt/node.new/.old-os; fi
+  [ "$rc" != 2 ] || die "Node.js 下载失败，检查服务器能不能访问外网"
+  [ "$rc" = 0 ] || die "Node.js 在这个系统上跑不起来（多半是系统太旧），请用 Debian 11+ / Ubuntu 20.04+ / Rocky 8+"
   rm -rf /opt/node; mv /opt/node.new /opt/node; rm -rf "$T"
   say "Node.js $("$NODE" -v) 已安装"
 fi
@@ -236,11 +249,20 @@ U
 if have restorecon; then restorecon -RF /opt/node "$DIR" >/dev/null 2>&1 || true; fi
 systemctl daemon-reload
 systemctl enable -q "$APP" "$APP-backup.timer" "$APP-health.timer"
+if [ "$FIRST" = 1 ] && [ -f "$SRC/DEMO" ] && [ ! -f "$DIR/data/shop.db" ]; then
+  say "放入示例内容"
+  (cd "$DIR" && setpriv --reuid="$RUN_USER" --regid="$RUN_USER" --clear-groups "$NODE" tools/demo.js) || warn "示例没放进去，不影响使用"
+fi
+STAMP="$(mktemp)"
 systemctl restart "$APP"
 if ! wait_up; then
   journalctl -u "$APP" -n 30 --no-pager || true
   if [ "$FIRST" = 0 ]; then
     warn "新版本没起来，退回旧版本"
+    systemctl stop "$APP" || true
+    # 新版可能已经把数据库升级过了，旧程序打不开。换回升级前自动留的那份，期间网站没起来，不会丢订单
+    bak="$(find "$DIR/data" -maxdepth 1 -name 'shop.db.v*.bak' -newer "$STAMP" | sort | head -n 1)"
+    if [ -n "$bak" ]; then warn "数据库也退回升级前"; rm -f "$DIR/data/shop.db-wal" "$DIR/data/shop.db-shm"; cp "$bak" "$DIR/data/shop.db"; chown "$RUN_USER:$RUN_USER" "$DIR/data/shop.db"; fi
     put_code "$DIR/.old"; systemctl restart "$APP"
     if wait_up; then die "已退回旧版本并恢复服务。把上面的日志发给我"; fi
   fi
@@ -284,7 +306,7 @@ if [ "$WEB" = nginx ]; then
   fi
   body() { cat <<N
 $REAL
-    client_max_body_size 10m;
+    client_max_body_size 26m;
     client_body_timeout 20s;
     client_header_timeout 15s;
     limit_conn shop_conn 600;
@@ -359,7 +381,7 @@ IP="$(curl -4fsS -m 5 https://api.ipify.org 2>/dev/null || hostname -I | awk '{p
 if [ "$WEB" = none ]; then BASE="http://$IP:$PORT"; elif [ -n "$DOMAIN" ] && [ -f "$cert/fullchain.pem" ]; then BASE="https://$DOMAIN"; else BASE="http://${DOMAIN:-$IP}"; fi
 echo; say "部署完成"
 echo "  主页  $BASE/"
-echo "  后台  $BASE/admin   账号 $(env_get ADMIN_USER)"
+echo "  后台  $BASE/admin   账号 $(env_get ADMIN_USER)   第一次登录会要求改密码"
 if [ -n "${PW:-}" ]; then echo "  密码  $PW   （只显示这一次，也在 $DIR/.env 里）"; else echo "  密码  没有改动，忘了就运行 sudo bash deploy.sh password"; fi
 if [ "$WEB" = none ] && [ "$(env_get HOST)" != 127.0.0.1 ]; then warn "这台机器的 80 端口归${owner:-面板}管。请在它的面板里把域名反向代理到 127.0.0.1:$PORT，再把 $DIR/.env 里的 HOST 改成 127.0.0.1、TRUST_PROXY 改成 1，然后 sudo bash deploy.sh restart"; fi
 if [ -n "$OPEN" ]; then echo "  打不开时，先去云服务商控制台的安全组放行端口：$OPEN"; fi

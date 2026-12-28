@@ -1,6 +1,11 @@
-/* 老库升级。版本号存在 PRAGMA user_version 里：0 = 展会功能之前的库（或空库），2 = 展会、账号，3 = 公告、多语言，4 = 场次负责人、临时账号、订单留痕 */
+/* 老库升级。版本号存在 PRAGMA user_version 里：0 = 展会功能之前的库（或空库），2 = 展会、账号，3 = 公告、多语言，4 = 场次负责人、临时账号、订单留痕，5 = 归档、独立的公告、网购开关、手动售罄 */
+import { randomBytes } from 'node:crypto';
+import { readdirSync, rmSync } from 'node:fs';
+import path from 'node:path';
+import { fromText } from '../domain/doc.js';
+
 export const PRIVACY = '邮箱是选填的，只用来找回订单。不发广告，不给任何人，订单结束 30 天后自动从我们这里删除。\n\n订单只记你买了什么、取件码和时间，不需要名字和电话。\n\n为防止刷单，订单里会存一个网络来源标记，从它还原不出 IP 地址。\n\n想提前删除，用「反馈问题」把订单号告诉我们。';
-export const VERSION = 4;
+export const VERSION = 5;
 
 const has = (raw, t) => !!raw.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(t);
 const addColumn = (raw, t, col, def) => {
@@ -12,10 +17,10 @@ export function migrate(raw, schema, file) {
   if (from > VERSION) throw new Error('数据库比程序新，请先更新程序');
   if (from < VERSION && has(raw, 'orders')) {
     raw.prepare('VACUUM INTO ?').run(`${file}.v${from || 1}-${Date.now()}.bak`); // 升级前留一份原样的
+    tidyBaks(file);
     raw.exec('PRAGMA foreign_keys=OFF; BEGIN IMMEDIATE');
-    try { if (from === 0) toV2(raw, schema); if (from < 3) toV3(raw); toV4(raw); raw.exec(`PRAGMA user_version=${VERSION}; COMMIT`); } catch (e) { raw.exec('ROLLBACK'); throw e; }
+    try { if (from === 0) toV2(raw, schema); if (from < 3) toV3(raw); if (from < 4) toV4(raw); columnsV5(raw); raw.exec(schema); newsToPosts(raw); askBirthday(raw); raw.exec(`PRAGMA user_version=${VERSION}; COMMIT`); } catch (e) { raw.exec('ROLLBACK'); throw e; }
     raw.exec('PRAGMA foreign_keys=ON');
-    raw.exec(schema);
     return;
   }
   raw.exec(schema);
@@ -32,6 +37,7 @@ function toV2(raw, schema) {
     ['order_items', 'held', 'INTEGER NOT NULL DEFAULT 1'],
   ]) addColumn(raw, t, c, d);
   if (has(raw, 'audit')) addColumn(raw, 'audit', 'who', "TEXT NOT NULL DEFAULT ''");
+  columnsV5(raw); // 下面建索引要用到
   for (const i of ['ux_orders_active_code', 'ix_orders_status', 'ix_orders_created', 'ix_items_order', 'ix_orders_time', 'ix_orders_picked']) raw.exec(`DROP INDEX IF EXISTS ${i}`);
   raw.exec('DROP TABLE IF EXISTS sessions');
   raw.exec(schema);
@@ -79,4 +85,37 @@ function toV4(raw) {
   if (has(raw, 'users')) { addColumn(raw, 'users', 'lead', 'INTEGER NOT NULL DEFAULT 0'); addColumn(raw, 'users', 'expires_at', 'INTEGER NOT NULL DEFAULT 0'); }
   const row = raw.prepare("SELECT data FROM config WHERE k='site'").get(), s = row && JSON.parse(row.data), p = s?.pages?.find((x) => x.body?.startsWith(OLD_PRIVACY)); // 没改过的隐私说明换成新的
   if (p) { p.body = PRIVACY; raw.prepare("UPDATE config SET data=? WHERE k='site'").run(JSON.stringify(s)); }
+}
+
+function columnsV5(raw) {
+  addColumn(raw, 'orders', 'archived_at', 'INTEGER NOT NULL DEFAULT 0');
+  if (has(raw, 'products')) { // 已经填了网购链接的，就是网上在卖的
+    const fresh = !raw.prepare('PRAGMA table_info(products)').all().some((c) => c.name === 'online');
+    addColumn(raw, 'products', 'online', 'INTEGER NOT NULL DEFAULT 0');
+    if (fresh && raw.prepare('PRAGMA table_info(products)').all().some((c) => c.name === 'links')) raw.exec("UPDATE products SET online=1 WHERE links NOT IN ('', '{}')");
+  }
+  if (has(raw, 'event_skus')) { addColumn(raw, 'event_skus', 'out_at', 'INTEGER NOT NULL DEFAULT 0'); addColumn(raw, 'event_skus', 'was', 'INTEGER'); }
+  if (has(raw, 'users')) for (const c of ['must_change', 'nudge']) addColumn(raw, 'users', c, 'INTEGER NOT NULL DEFAULT 0');
+  if (has(raw, 'audit')) addColumn(raw, 'audit', 'times', 'INTEGER NOT NULL DEFAULT 1');
+}
+/** 公告从主页配置里搬到自己的表。编号不变，以前分享出去的链接照样能开 */
+function newsToPosts(raw) {
+  const row = raw.prepare("SELECT data FROM config WHERE k='site'").get(), s = row && JSON.parse(row.data), b = s?.blocks?.find((x) => x.type === 'news');
+  if (!b?.items) return;
+  const put = raw.prepare('INSERT OR IGNORE INTO posts(id,title,tag,date,cover,url,body,pin,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)'), now = Date.now();
+  b.items.forEach((n, i) => put.run(/^[a-z0-9]{8}$/.test(n.id) ? n.id : randomBytes(4).toString('hex'), n.text || '未命名', n.tag || '', n.date || '', n.image || '', n.url || '', n.body ? JSON.stringify(fromText(n.body)) : '', n.pin ? 1 : 0, 'on', now - i, now - i));
+  delete b.items;
+  raw.prepare("UPDATE config SET data=? WHERE k='site'").run(JSON.stringify(s));
+}
+/** QQ 群的问题统一成生日：月、日两个框 */
+function askBirthday(raw) {
+  const row = raw.prepare("SELECT data FROM config WHERE k='follow'").get(), f = row && JSON.parse(row.data);
+  if (!f?.qq) return;
+  Object.assign(f.qq, { kind: 'date', question: '星野的生日是几月几号？', answers: ['1-2'] });
+  raw.prepare("UPDATE config SET data=? WHERE k='follow'").run(JSON.stringify(f));
+}
+/** 升级前的备份只留最近三份，免得越攒越多 */
+function tidyBaks(file) {
+  const dir = path.dirname(file), own = path.basename(file) + '.v', when = (f) => Number(/-(\d+)\.bak$/.exec(f)?.[1] || 0);
+  for (const f of readdirSync(dir).filter((x) => x.startsWith(own) && x.endsWith('.bak')).sort((a, b) => when(b) - when(a)).slice(3)) rmSync(path.join(dir, f), { force: true });
 }

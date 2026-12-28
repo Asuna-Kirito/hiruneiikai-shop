@@ -1,19 +1,24 @@
 /* 内容翻译。原文当键：同一个词只翻一次，商品、订单、票据里都能用。
-   繁体由 OpenCC 自动转换（台湾用词），英文、日文用后台填的；没填的显示原文 */
+   繁体由 OpenCC 自动转换（台湾用词）；英文、日文先用后台填的，再查常用词表，都没有就显示原文 */
 import { PRIVACY } from '../db/migrate.js';
+import { known, norm } from './glossary.js';
 
-/** 站点、商品、展会里所有顾客看得到的文字，去重，按出现顺序 */
-export function collect(settings, products, events) {
-  const out = new Set(), add = (...l) => { for (const s of l) if (typeof s === 'string' && s.trim() && /\p{Script=Han}/u.test(s)) out.add(s.trim()); };
+const han = (s) => typeof s === 'string' && /\p{Script=Han}/u.test(s);
+/** 随页面走的文字：站点、商品、展会、公告标题。去重，按出现顺序。公告正文另算，点开那一篇才需要 */
+export function collect(settings, products, events, posts) {
+  const out = new Set(), add = (...l) => { for (const s of l) if (han(s)) out.add(s.trim()); };
   const s = settings.getSite();
-  add(s.name, s.tagline, s.intro, s.notice, s.copyright, settings.getFollow().qq.question);
-  for (const b of s.blocks) { add(b.title, b.body); for (const n of b.items || []) add(n.tag, n.text, n.body); for (const g of b.images || []) add(g.title); }
+  add(s.name, s.tagline, s.intro, s.notice, s.copyright, settings.getFollow().qq.question, settings.getMaint().text);
+  for (const b of s.blocks) { add(b.title, b.body); for (const g of b.images || []) add(g.title); }
   for (const p of s.pages) add(p.title, p.body);
   for (const l of s.links) add(l.name);
-  for (const e of events) add(e.name, e.city, e.place, e.booth, e.hours, e.note);
+  for (const n of posts) add(n.tag, n.text);
+  for (const e of events) if (!e.ended) add(e.name, e.city, e.place, e.booth, e.hours, e.note);
   for (const p of products) { add(p.name, p.category, p.description, p.links.otherName); for (const k of p.skus) add(k.specName); }
   return [...out];
 }
+/** 只差空格、全角半角、末尾标点的合成一条，后台不用重复翻 */
+export function unique(list) { const seen = new Map(); for (const s of list) if (han(s) && !seen.has(norm(s))) seen.set(norm(s), s.trim()); return [...seen.values()]; }
 
 let convert = null;
 /** 字典有一兆多，第一次有人用繁体时才载入 */
@@ -21,18 +26,21 @@ const toTw = async () => { if (!convert) { const m = await import('../vendor/ope
 
 export function createTranslator(settings, strings) {
   const cache = new Map();
-  async function table(lang) {
-    const all = settings.getTr(), own = Object.hasOwn(all, lang) && all[lang];
-    if (!own) return {};
-    if (lang !== 'zh-TW') return own;
-    const tw = await toTw();
-    return { ...Object.fromEntries(strings().map((x) => [x, tw(x)])), ...own };
+  /** 查一句：原样 → 忽略空格标点 → 常用词表 */
+  function finder(lang) {
+    const own = settings.getTr()[lang] || {}, loose = new Map(Object.entries(own).filter(([, v]) => v).map(([k, v]) => [norm(k), v]));
+    return (s) => own[s] || loose.get(norm(s)) || (lang === 'zh-TW' ? '' : known(s)?.[lang]) || '';
+  }
+  async function table(lang, list) {
+    if (!['zh-TW', 'en', 'ja'].includes(lang)) return {};
+    const find = finder(lang), tw = lang === 'zh-TW' ? await toTw() : null;
+    return Object.fromEntries(list.filter(han).map((x) => x.trim()).map((x) => [x, find(x) || tw?.(x) || '']).filter(([k, v]) => v && v !== k));
   }
   return {
-    reset: () => cache.clear(),
-    async json(lang) { if (!cache.has(lang)) cache.set(lang, JSON.stringify(await table(lang))); return cache.get(lang); },
+    reset: () => cache.clear(), table,
+    async json(lang) { if (!cache.has(lang)) cache.set(lang, JSON.stringify(await table(lang, strings()))); return cache.get(lang); },
     /** 发邮件用，同步查；繁体没载入过字典时先用原文 */
-    lookup: (lang) => { const own = settings.getTr()[lang] || {}; return (x) => own[x] || (lang === 'zh-TW' && typeof convert === 'function' ? convert(x) : x); },
+    lookup: (lang) => { const find = finder(lang); return (x) => (x && find(x)) || (lang === 'zh-TW' && typeof convert === 'function' ? convert(x) : x); },
   };
 }
 

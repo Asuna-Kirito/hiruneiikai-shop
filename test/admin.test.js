@@ -72,10 +72,9 @@ test('健康检查：数据库写不进去时返回 503', async (t) => {
 
 test('动态里的链接只允许 https', async (t) => {
   const { admin } = await boot(t);
-  const { site } = (await admin('GET', '/api/admin/settings')).json;
-  const save = (url) => admin('PUT', '/api/admin/site', { ...site, blocks: [{ id: 'n', type: 'news', on: true, title: '', items: [{ date: '', tag: '', text: 'x', url }] }] });
+  const save = (url) => admin('POST', '/api/admin/posts', { title: 'x', url, status: 'on' });
   assert.equal((await save('javascript:alert(1)')).status, 400);
-  assert.equal((await save('https://a.example/"onclick=1')).json.site.blocks[0].items[0].url, 'https://a.example/', '引号后面的内容不会进网址');
+  assert.equal((await save('https://a.example/"onclick=1')).json.post.url, 'https://a.example/', '引号后面的内容不会进网址');
   assert.equal((await save('https://a.example/x')).status, 200);
 });
 

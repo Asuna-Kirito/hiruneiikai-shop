@@ -20,7 +20,7 @@ export const day = (n = 0) => new Date(Date.now() + 288e5 + n * 864e5).toISOStri
 
 export async function boot(t, { context = PHONE, app = {}, noEvent = false } = {}) {
   const dataDir = mkdtempSync(path.join(os.tmpdir(), 'e2e-'));
-  const start = (port) => new Promise((ok) => { const a = createApp({ dataDir, adminPassword: PASS, withSeed: false, ...app }); a.server.listen(port, '127.0.0.1', () => ok(a)); });
+  const start = (port) => new Promise((ok) => { const a = createApp({ dataDir, adminPassword: PASS, withSeed: false, forceChange: false, ...app }); a.server.listen(port, '127.0.0.1', () => ok(a)); });
   const s = { app: await start(0) }, port = s.app.server.address().port;
   s.base = `http://127.0.0.1:${port}`;
   s.stop = () => s.app.close();
@@ -32,6 +32,8 @@ export async function boot(t, { context = PHONE, app = {}, noEvent = false } = {
   s.event = async (o = {}) => (await s.admin('POST', '/events', { name: '现场', status: 'on', accepting: true, ...o })).event;
   s.E = noEvent ? 0 : (await s.event()).id;
   s.product = async ({ skus = [{ specName: '默认', price: 1000 }], ...o } = {}) => (await s.admin('POST', '/products', { name: '立牌', description: '', category: '', images: [], status: 'on', sort: 0, events: s.E ? [s.E] : [], ...o, skus: skus.map((k) => ({ ...k, stock: typeof k.stock === 'number' ? { [s.E]: k.stock } : k.stock })) })).product;
+  /** 发一条公告，body 是纯文字 */
+  s.post = async ({ body = '', ...o }) => (await s.admin('POST', '/posts', { title: '公告', tag: '', date: day(), status: 'on', body: body ? { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: body }] }] } : null, ...o })).post;
   const ctxs = [], errors = [];
   s.context = async (o = context) => { const c = await browser.newContext({ locale: 'zh-CN', ...o }); ctxs.push(c); c.on('weberror', (e) => errors.push(e.error().message)); return c; };
   s.ctx = await s.context();

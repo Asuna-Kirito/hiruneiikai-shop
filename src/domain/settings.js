@@ -21,7 +21,7 @@ export const DEFAULT_SITE = {
     { id: 'privacy', title: '隐私说明', body: PRIVACY },
   ],
   blocks: [
-    { id: 'news', type: 'news', on: true, title: '公告', items: [] },
+    { id: 'news', type: 'news', on: true, title: '公告' },
     { id: 'goods', type: 'goods', on: true, title: '商店' },
     { id: 'gallery', type: 'gallery', on: true, title: '图集', images: [] },
     { id: 'about', type: 'text', on: true, title: '关于', body: '', image: '' },
@@ -38,23 +38,20 @@ const BLOCKS = {
   }),
   text: (b) => ({ body: text(b.body, '正文', 3000), image: image(b.image, '配图') }),
   banner: (b) => ({ image: image(b.image, '横幅') }),
-  news: (b) => ({
-    items: list(b.items, '公告', 300).map((n) => ({
-      id: /^[a-z0-9]{8}$/.test(n.id) ? n.id : randomBytes(4).toString('hex'),
-      date: date(n.date, '公告日期'), tag: text(n.tag, '标签', 6), text: text(n.text, '公告标题', 80, { required: true }), body: text(n.body, '公告内容', 3000), image: image(n.image, '公告图'), url: link(n.url, '链接'), pin: n.pin === true,
-    })),
-  }),
+  news: () => ({}), // 内容在公告表里，见 posts.js
 };
 
 /** 下单规则。只有管理端能看到，不下发给访客 */
-export const DEFAULT_RULES = { boothOn: false, boothKey: '', expireHours: 168, maxPending: 5, maxPerIp: 500, maxQty: 20, keepDays: 1095, mailDays: 30, lowStock: 5 };
-const DEFAULT_FOLLOW = { taobao: { url: '', qr: '' }, pdd: { url: '', qr: '' }, qq: { no: '', url: '', qr: '', question: '', answers: [] } };
+export const DEFAULT_RULES = { boothOn: false, boothKey: '', expireHours: 168, maxPending: 5, maxPerIp: 500, maxQty: 20, keepDays: 1095, mailDays: 30, lowStock: 5, archiveDays: 7 };
+const DEFAULT_FOLLOW = { taobao: { url: '', qr: '' }, pdd: { url: '', qr: '' }, qq: { no: '', url: '', qr: '', kind: 'date', question: '星野的生日是几月几号？', answers: ['1-2'] } };
+const DEFAULT_MAINT = { on: false, text: '', since: 0 };
+export const DEFAULT_AUTO = { kind: '', url: '', model: '', key: '', auto: true };
 export const DEFAULT_MAIL = { on: false, host: '', port: 465, user: '', pass: '', from: '', siteUrl: '' };
 const newKey = () => Array.from({ length: 8 }, () => 'abcdefghjkmnpqrstuvwxyz23456789'[randomInt(31)]).join('');
 /** 答案不计较大小写、全半角、空格 */
 const plain = (s) => String(s ?? '').normalize('NFKC').toLowerCase().replace(/\s+/g, '');
 
-export function createSettings(db) {
+export function createSettings(db, posts) {
   const cache = new Map();
   const read = (k, d) => { if (!cache.has(k)) { const r = db.get('SELECT data FROM config WHERE k=?', k); cache.set(k, r ? { ...d, ...JSON.parse(r.data) } : null); } return structuredClone(cache.get(k) ?? d); };
   const write = (k, v) => { db.run('INSERT INTO config(k,data) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET data=excluded.data', k, JSON.stringify(v)); cache.delete(k); };
@@ -75,17 +72,34 @@ export function createSettings(db) {
       if (e.length > 5000) throw bad('翻译太多了');
       out[l] = Object.fromEntries(e.map(([k, v]) => [text(k, '原文', 5000), text(v, '译文', 5000)]).filter(([k, v]) => k && (v || DEFAULT_TR[l][k])));
     }
+    const was = read('tr', {}).auto || {}; // 哪些是机器翻的：人改过就不再算
+    write('tr', { ...out, auto: Object.fromEntries(['en', 'ja'].map((l) => [l, Object.fromEntries(Object.entries(was[l] || {}).filter(([k, v]) => out[l][k] === v))])) });
+    return getTr();
+  }
+  /** 只改几条，别的不动：两个人同时翻不会互相盖掉。auto 表示是机器翻的，不盖掉人填的 */
+  function mergeTr(b, auto = false) {
+    const t = read('tr', {}), out = { ...t, auto: { en: { ...t.auto?.en }, ja: { ...t.auto?.ja } } };
+    for (const l of ['zh-TW', 'en', 'ja']) for (const [k0, v0] of Object.entries(b[l] ?? {})) {
+      const k = text(k0, '原文', 5000), v = text(v0, '译文', 5000);
+      if (!k) continue;
+      out[l] = { ...out[l] };
+      if (auto && out[l][k]) continue;
+      if (v || DEFAULT_TR[l][k]) out[l][k] = v; else delete out[l][k];
+      if (l !== 'zh-TW') { if (auto && v) out.auto[l][k] = v; else delete out.auto[l][k]; }
+    }
+    if (Object.keys(out.en || {}).length > 8000 || Object.keys(out.ja || {}).length > 8000) throw bad('翻译太多了');
     write('tr', out);
     return getTr();
   }
+  const autoTr = () => read('tr', {}).auto || { en: {}, ja: {} };
 
   /** 发给所有访客的内容：群号、答案不在里面 */
   function getPublic() {
     const site = getSite(), f = getFollow(), { boothOn, expireHours, maxPending, maxQty, mailDays } = getRules();
     return {
-      site: { ...site, blocks: site.blocks.filter((b) => b.on) },
+      site: { ...site, blocks: site.blocks.filter((b) => b.on).map((b) => (b.type === 'news' ? { ...b, items: posts.index() } : b)) },
       rules: { booth: boothOn, expireHours, maxPending, maxQty, mailDays },
-      follow: { taobao: f.taobao, pdd: f.pdd, qq: { on: !!(f.qq.no || f.qq.url || f.qq.qr), question: f.qq.question } },
+      follow: { taobao: f.taobao, pdd: f.pdd, qq: { on: !!(f.qq.no || f.qq.url || f.qq.qr), question: f.qq.question, kind: f.qq.kind || '' } },
       mail: getMail().on,
     };
   }
@@ -112,7 +126,7 @@ export function createSettings(db) {
     const r = {
       boothOn: b.boothOn, boothKey: b.renewKey === true ? newKey() : getRules().boothKey,
       expireHours: int(b.expireHours, '保留小时数', 0, 8760), maxPending: int(b.maxPending, '每人待取上限', 1, 50), maxPerIp: int(b.maxPerIp, '同一网络待取上限', 10, 8000),
-      maxQty: int(b.maxQty, '每种最多件数', 1, 99), keepDays: int(b.keepDays, '订单保存天数', 30, 3650), lowStock: int(b.lowStock, '低库存提醒', 0, 999), mailDays: int(b.mailDays ?? 30, '邮箱保留天数', 0, 3650),
+      maxQty: int(b.maxQty, '每种最多件数', 1, 99), keepDays: int(b.keepDays, '订单保存天数', 30, 3650), lowStock: int(b.lowStock, '低库存提醒', 0, 999), mailDays: int(b.mailDays ?? 30, '邮箱保留天数', 0, 3650), archiveDays: int(b.archiveDays ?? getRules().archiveDays, '自动归档天数', 0, 3650),
     };
     write('rules', r);
     return r;
@@ -120,12 +134,13 @@ export function createSettings(db) {
   function saveFollow(b) {
     const q = b.qq || {}, no = text(q.no, 'QQ 群号', 12), answers = list((q.answers || []).map((a) => ({ a })), '答案', 10).map(({ a }) => text(a, '答案', 40)).filter(Boolean);
     if (no && !/^\d{5,12}$/.test(no)) throw bad('QQ 群号应为 5 到 12 位数字');
-    const question = text(q.question, '问题', 60);
+    const question = text(q.question, '问题', 60), kind = q.kind === 'date' ? 'date' : '';
     if (question && !answers.length) throw bad('填了问题就要填至少一个答案');
+    if (question && kind && !answers.every((a) => /^(1[0-2]|[1-9])-(3[01]|[12]\d|[1-9])$/.test(a))) throw bad('答案填几月几号');
     const f = {
       taobao: { url: link(b.taobao?.url, '淘宝店铺链接', 'taobao'), qr: image(b.taobao?.qr, '淘宝二维码') },
       pdd: { url: link(b.pdd?.url, '拼多多店铺链接', 'pdd'), qr: image(b.pdd?.qr, '拼多多二维码') },
-      qq: { no, url: link(q.url, '加群链接', 'qq'), qr: image(q.qr, 'QQ 群二维码'), question, answers },
+      qq: { no, url: link(q.url, '加群链接', 'qq'), qr: image(q.qr, 'QQ 群二维码'), kind, question, answers },
     };
     write('follow', f);
     return f;
@@ -150,8 +165,41 @@ export function createSettings(db) {
     write('mail', m);
     return m;
   }
+  /* ---------- 维护：整站换成维护页，后台照常 ---------- */
+  const getMaint = () => read('maint', DEFAULT_MAINT);
+  function setMaint(b) {
+    if (typeof b.on !== 'boolean') throw bad('开关不正确');
+    const old = getMaint(), m = { on: b.on, text: text(b.text ?? old.text, '维护说明', 200), since: b.on ? (old.on ? old.since : Date.now()) : 0 };
+    write('maint', m);
+    return m;
+  }
+  /* ---------- 图片：要不要留原图 ---------- */
+  const getImg = () => read('img', { keep: false });
+  function saveImg(b) { if (typeof b.keep !== 'boolean') throw bad('开关不正确'); write('img', { keep: b.keep }); return getImg(); }
+  /* ---------- 商品模板 ---------- */
+  const getTpl = () => read('tpl', { list: [] }).list;
+  function saveTpl(l) {
+    const out = list(l, '模板', 60).map((t) => {
+      if (!Array.isArray(t.skus) || !t.skus.length || t.skus.length > 30) throw bad('模板的规格需要 1 到 30 个');
+      return { id: /^[a-z0-9]{8}$/.test(t.id) ? t.id : randomBytes(4).toString('hex'), title: text(t.title, '模板名', 20, { required: true }), category: text(t.category, '分类', 12), description: text(t.description, '介绍', 3000), limit: int(t.limit ?? 0, '每单限购', 0, 99), online: t.online === true,
+        skus: t.skus.map((s) => ({ specName: text(s?.specName, '规格名', 60, { required: true }), price: int(s?.price, '价格', 0, 1e8) })) };
+    });
+    write('tpl', { list: out });
+    return out;
+  }
+  /* ---------- 自动翻译的接口。密钥只写不读 ---------- */
+  const getAuto = () => read('auto', DEFAULT_AUTO);
+  function saveAuto(b) {
+    const old = getAuto(), kind = ['', 'deepl', 'openai'].includes(b.kind) ? b.kind : '', url = kind === 'openai' ? link(b.url, '接口地址').replace(/\/+$/, '') : '';
+    const a = { kind, url, model: kind === 'openai' ? text(b.model, '模型名', 80, { required: true }) : '', key: b.key ? text(b.key, '密钥', 300) : old.kind === kind && old.url === url ? old.key : '', auto: b.auto !== false };
+    if (kind === 'openai' && !url) throw bad('填接口地址');
+    if (kind && !a.key) throw bad('填密钥');
+    write('auto', a);
+    return a;
+  }
   return {
-    rev, getSite, getRules, getFollow, getMail, getTr, saveTr, getPublic, saveSite, saveRules, saveFollow, saveMail, openQq,
+    getMaint, setMaint, getImg, saveImg, getTpl, saveTpl, getAuto, saveAuto,
+    rev, getSite, getRules, getFollow, getMail, getTr, saveTr, mergeTr, autoTr, getPublic, saveSite, saveRules, saveFollow, saveMail, openQq,
     setAccepting(on) { if (typeof on !== 'boolean') throw bad('接单开关不正确'); write('site', { ...getSite(), acceptingOrders: on }); },
   };
 }

@@ -7,7 +7,7 @@ const like = (q) => q.replace(/[\\%_]/g, '\\$&');
 
 export function createOrderQuery(db, view) {
   /** scope：取货员只能看到自己那几场；null 为不限 */
-  function where({ q = '', status = '', from = 0, to = 0, product = 0, event = 0, scope = null }) {
+  function where({ q = '', status = '', shelf = '', from = 0, to = 0, product = 0, event = 0, scope = null }) {
     const w = [], a = [];
     q = q.trim();
     const Q = q.toUpperCase();
@@ -17,6 +17,7 @@ export function createOrderQuery(db, view) {
     else if (q.includes('@')) { const e = q.toLowerCase(); w.push("o.email<>'' AND o.email>=? AND o.email<?"); a.push(e, e + '\uffff'); }
     else if (q) { w.push("((o.customer_label<>'' AND o.customer_label LIKE ? ESCAPE '\\') OR (o.email<>'' AND o.email LIKE ? ESCAPE '\\'))"); a.push('%' + like(q) + '%', like(q.toLowerCase()) + '%'); }
     if (Object.hasOwn(NAMES, status)) { w.push('o.status=?'); a.push(status); }
+    if (shelf === '1') w.push('o.archived_at>0'); else if (shelf === '0') w.push('o.archived_at=0');
     if (from > 0) { w.push('o.created_at>=?'); a.push(from); }
     if (to > 0) { w.push('o.created_at<?'); a.push(to); }
     if (isId(event)) { w.push('o.event_id=?'); a.push(event); }
@@ -29,7 +30,12 @@ export function createOrderQuery(db, view) {
     const { n, sum } = db.get(`SELECT COUNT(*) n, COALESCE(SUM(o.total_amount),0) sum FROM orders o ${sql}`, ...args);
     const rows = db.all(`SELECT o.* FROM orders o ${sql} ORDER BY ${Object.hasOwn(SORT, f.sort) ? SORT[f.sort] : SORT.new} LIMIT ? OFFSET ?`, ...args, size, (page - 1) * size);
     const logs = Map.groupBy(rows.length ? db.all(`SELECT order_id, at, who, action, detail FROM order_log WHERE order_id IN (${rows.map((o) => o.id).join(',')}) ORDER BY id`) : [], (l) => l.order_id);
-    return { orders: rows.map((o) => ({ ...view(o, { full: true }), log: (logs.get(o.id) || []).map(({ order_id, ...l }) => l), visitor: o.visitor_id.slice(0, 8), source: o.ip_tag.slice(0, 6) })), total: n, sum, page, pages: Math.ceil(n / size), stats: counts(f.scope, f.event) };
+    return { orders: rows.map((o) => ({ ...view(o, { full: true }), log: (logs.get(o.id) || []).map(({ order_id, ...l }) => l), visitor: o.visitor_id.slice(0, 8), source: o.ip_tag.slice(0, 6) })), total: n, sum, page, pages: Math.ceil(n / size), stats: counts(f.scope, f.event), ...(f.shelf === '1' && !f.event && !f.q ? { folders: folders(f) } : {}) };
+  }
+  /** 归档按展会分成一个个文件夹：每场多少笔、收了多少 */
+  function folders(f) {
+    const { sql, args } = where({ ...f, q: '' });
+    return db.all(`SELECT t.*, e.name, e.city, e.starts_on AS startsOn, e.ends_on AS endsOn FROM (SELECT o.event_id AS id, COUNT(*) n, SUM(o.status='picked_up') picked, SUM(o.status='cancelled') cancelled, SUM(CASE WHEN o.status='picked_up' THEN o.total_amount ELSE 0 END) got, MAX(o.id) last FROM orders o ${sql} GROUP BY o.event_id) t LEFT JOIN events e ON e.id=t.id ORDER BY t.last DESC LIMIT 200`, ...args);
   }
   /** 店员设备上留的待取名单，断网时查码用。只给取货需要的，不含邮箱 */
   function pending({ scope }) {
@@ -58,6 +64,7 @@ export function createOrderQuery(db, view) {
     const since = Math.floor((Date.now() + 288e5) / 864e5) * 864e5 - 288e5, at = only(scope, event); // 北京时间今天零点
     return {
       pending: db.get(`SELECT COUNT(*) n FROM orders WHERE status='pending'${at}`).n,
+      done: db.get(`SELECT COUNT(*) n FROM orders WHERE archived_at=0 AND status<>'pending'${at}`).n,
       today: db.get(`SELECT COUNT(*) n FROM orders WHERE created_at>=? AND status<>'cancelled'${at}`, since).n,
       todayPicked: db.get(`SELECT COALESCE(SUM(total_amount),0) n FROM orders WHERE picked_up_at>=?${at}`, since).n,
     };

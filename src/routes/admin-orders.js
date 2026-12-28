@@ -4,7 +4,7 @@ import { sendJson } from '../lib/send.js';
 
 export function adminOrderRoutes({ r, orders, reader, live, settings, catalog, db, audit, limiter }) {
   const filter = (req, query) => ({
-    q: (query.get('q') || '').slice(0, 100), status: query.get('status') || '', sort: query.get('sort') || 'new', event: Number(query.get('event')) || 0,
+    q: (query.get('q') || '').slice(0, 100), shelf: query.get('shelf') || '', status: query.get('status') || '', sort: query.get('sort') || 'new', event: Number(query.get('event')) || 0,
     from: Number(query.get('from')) || 0, to: Number(query.get('to')) || 0, product: Number(query.get('product')) || 0, page: Number(query.get('page')) || 1, scope: req.user.events,
   });
   /** 取货员看不到邮箱、来源，也看不到金额合计 */
@@ -18,10 +18,10 @@ export function adminOrderRoutes({ r, orders, reader, live, settings, catalog, d
   r.add('GET', '/api/admin/orders/pending', async ({ req, res }) => sendJson(req, res, 200, { orders: await reader.call('pending', { scope: req.user.events }) }, { 'Cache-Control': 'no-cache' }), 'staff');
   r.add('POST', '/api/admin/orders/:id/pickup', async ({ req, params }) => {
     const { version, at } = await readJson(req);
-    const order = orders.pickup(Number(params.id), version, req.user.events, at, whoIs(req.user)); live.orderChanged(order); audit(req, '取件', order.orderNo); return { order: trim(req.user, order) };
+    const order = orders.pickup(Number(params.id), version, req.user.events, at, whoIs(req.user)); live.orderChanged(order); return { order: trim(req.user, order) };
   }, 'staff');
   r.add('POST', '/api/admin/orders/:id/undo-pickup', ({ req, params }) => {
-    const out = orders.undoPickup(Number(params.id), req.user.events, whoIs(req.user)); live.orderChanged(out.order); audit(req, '撤回取件', out.order.orderNo); return { ...out, order: trim(req.user, out.order) };
+    const out = orders.undoPickup(Number(params.id), req.user.events, whoIs(req.user)); live.orderChanged(out.order); return { ...out, order: trim(req.user, out.order) };
   }, 'staff');
   r.add('POST', '/api/admin/orders/:id/cancel', async ({ req, params }) => {
     const order = orders.cancelByAdmin(Number(params.id), (await readJson(req)).note, whoIs(req.user), req.user.events); live.orderChanged(order); live.mailOrder(order, true); audit(req, '取消订单', `${order.orderNo} ${order.note}`); return { order };
@@ -34,6 +34,19 @@ export function adminOrderRoutes({ r, orders, reader, live, settings, catalog, d
     done.forEach((o) => live.orderChanged(o));
     audit(req, '批量取消', `${done.length} 笔`);
     return { cancelled: done.length };
+  });
+  /** 归档、放回：{ ids, on } 或 { all: true, event } */
+  r.add('POST', '/api/admin/orders/archive', async ({ req }) => {
+    const b = await readJson(req);
+    if (b.all === true) { const n = orders.archiveAll(Number(b.event) || 0, req.user.events); if (n) audit(req, '归档订单', `${n} 笔`); return { count: n }; }
+    if (typeof b.on !== 'boolean') throw bad('参数不正确');
+    return { count: orders.archive(b.ids, b.on, req.user.events) };
+  }, 'lead');
+  r.add('POST', '/api/admin/orders/delete', async ({ req }) => {
+    const done = orders.remove((await readJson(req)).ids);
+    done.forEach((o) => live.orderChanged(o)); // 顾客那边也会跟着没有
+    audit(req, '删除订单', done.length === 1 ? `${done[0].orderNo} ${done[0].totalAmount / 100} 元` : `${done.length} 笔`);
+    return { count: done.length };
   });
   r.add('GET', '/api/admin/orders.csv', async ({ req, res, query }) => {
     limiter.take('csv:' + req.user.id, 10, 60000);
@@ -55,5 +68,8 @@ export function adminOrderRoutes({ r, orders, reader, live, settings, catalog, d
     const { lowStock } = settings.getRules();
     return { ...await reader.call('stats', { from, to, event: Number(query.get('event')) || 0, scope: req.user.events }), from, to, lowStock, low: catalog.lowStock(lowStock, req.user.events) };
   }, 'lead');
-  r.add('GET', '/api/admin/audit', () => ({ audit: db.all('SELECT at, who, action, detail FROM audit ORDER BY id DESC LIMIT 200') }), 'super');
+  r.add('GET', '/api/admin/audit', ({ query }) => {
+    const before = Number(query.get('before')) || Number.MAX_SAFE_INTEGER, rows = db.all('SELECT id, at, who, action, detail, times FROM audit WHERE id<? ORDER BY id DESC LIMIT 41', before);
+    return { audit: rows.slice(0, 40), more: rows.length > 40 };
+  }, 'super');
 }

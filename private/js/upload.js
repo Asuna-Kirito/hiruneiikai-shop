@@ -24,6 +24,12 @@ async function resize(bmp, max, q, mark = false) {
   if (!b) throw new Error('图片处理失败');
   return b;
 }
+/** 先按几乎看不出差别的质量压，实在太大再降一点点 */
+async function fine(bmp, max, mark, limit) {
+  let b;
+  for (const q of [.88, .82, .76]) { b = await resize(bmp, max, q, mark); if (b.size <= limit) break; }
+  return b;
+}
 async function send(url, body) {
   const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': body.type || 'application/octet-stream' }, body });
   const j = await r.json().catch(() => null);
@@ -34,9 +40,11 @@ async function send(url, body) {
 async function upload(file, plain) {
   let bmp;
   try { bmp = await createImageBitmap(file, { imageOrientation: 'from-image' }); } catch { throw new Error(`${file.name} 打不开，换成 JPG 或 PNG`); }
-  // 原图不离开这台电脑：传上去的一律是缩到 1280 像素、重新压缩过的，拍摄信息也一并去掉。动图没法重压，原样传
-  const { url } = await send('/api/admin/upload?name=' + encodeURIComponent(file.name), file.type === 'image/gif' ? file : await resize(bmp, plain === 'wide' ? 2560 : 1280, plain === 'wide' ? .86 : .78, plain !== true && ctx.site.watermark));
-  for (const [size, max, q] of [['s', 480, .68], ['xs', 240, .55], ...(plain === 'wide' ? [['m', 1600, .8]] : [])]) { // 列表图、弱网小图
+  // 平时原图不离开这台电脑：缩到网页够用的尺寸、高质量重压，拍摄信息也一并去掉。打开“保留原图”才原样传。动图没法重压，一直原样
+  const raw = plain !== 'wide' && ctx.img?.keep && /^image\/(jpeg|png|webp)$/.test(file.type), kept = raw || file.type === 'image/gif';
+  if (kept && file.size > 25e6) throw new Error(`${file.name} 超过 25 MB`);
+  const { url } = await send('/api/admin/upload?name=' + encodeURIComponent(file.name), kept ? file : await fine(bmp, plain === 'wide' ? 2560 : 1600, plain !== true && ctx.site.watermark, plain === 'wide' ? 900e3 : 420e3));
+  for (const [size, max, q] of [['s', 480, .74], ['xs', 240, .55], ...(plain === 'wide' ? [['m', 1600, .82]] : raw ? [['m', 1600, .84]] : [])]) { // 列表图、弱网小图
     const b = await resize(bmp, max, q, plain !== true && ctx.site.watermark);
     if (b.size < 1024 * 1024) await send(`/api/admin/upload/${url.split('/').pop()}/thumb?size=${size}`, b).catch(() => {});
   }

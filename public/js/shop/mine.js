@@ -11,6 +11,16 @@ export const STATUS = { pending: t('待取货'), picked_up: t('取货完成'), c
 export const why = (o) => (o.status !== 'cancelled' ? STATUS[o.status] : o.cancelBy === 'expired' ? t('超时未取，已取消') : o.cancelBy === 'admin' ? t('摊主取消了') : STATUS.cancelled);
 export const getOrders = () => { const l = store.get('orders', []); return Array.isArray(l) ? l.filter((o) => o?.orderNo && Array.isArray(o.items)) : []; };
 export const getOrder = (no) => getOrders().find((o) => o.orderNo === no);
+/** 移除的只留编号，不再显示。摊主误点“已取”又撤回时，这笔要能自己回来 */
+export const getGone = () => { const l = store.get('gone', []); return Array.isArray(l) ? l.filter((o) => o?.orderNo) : []; };
+const setGone = (l) => store.set('gone', l.slice(0, 30));
+export async function syncGone(o) {
+  const { order } = await api('POST', '/api/orders/lookup', { orderNo: o.orderNo });
+  if (order.status !== 'pending') return;
+  setGone(getGone().filter((x) => x.orderNo !== o.orderNo)); saveOrder(order);
+  toast(t('这笔还没取，已放回你的订单'), false, { label: t('看看'), run: () => go('#/order/' + order.orderNo) });
+  if (here()) show();
+}
 export const dropOrder = (no) => store.set('orders', getOrders().filter((o) => o.orderNo !== no));
 /** 自己取消的直接从列表里拿掉；摊主取消、超时取消的留着，让顾客知道发生了什么，看过再收起 */
 export function saveOrder(o) {
@@ -27,8 +37,9 @@ export async function syncOrder(o) {
 }
 const here = () => ['order', 'orders'].includes(route().a);
 export async function syncMine(no) {
-  const todo = getOrders().filter((o) => (no ? o.orderNo === no : o.status === 'pending')).slice(0, 10), before = JSON.stringify(getOrders());
+  const todo = getOrders().filter((o) => (no ? o.orderNo === no : o.status === 'pending' || (o.status === 'picked_up' && Date.now() - o.pickedUpAt < 3 * 864e5))).slice(0, 10), before = JSON.stringify(getOrders());
   await Promise.all(todo.map((o) => syncOrder(o).catch((e) => { if (e.status === 404) dropOrder(o.orderNo); }))); // 服务器上已经没有的，本机也不留
+  if (!no) for (const g of getGone().filter((x) => Date.now() - x.at < 3 * 864e5).slice(0, 5)) await syncGone(g).catch((e) => { if (e.status === 404) setGone(getGone().filter((x) => x.orderNo !== g.orderNo)); });
   if (todo.length && here() && JSON.stringify(getOrders()) !== before) show();
 }
 
@@ -80,10 +91,10 @@ document.addEventListener('submit', (e) => {
   });
 });
 export const mineActs = {
-  dismiss(b) { dropOrder(b.dataset.no); show(); },
+  dismiss(b) { const o = getOrder(b.dataset.no); if (o) setGone([{ orderNo: o.orderNo, watchKey: o.watchKey, at: Date.now() }, ...getGone()]); dropOrder(b.dataset.no); show(); },
   async forget() {
     const live = getOrders().some((o) => o.status === 'pending');
     if (!(await ask({ title: t('清除记录？'), body: live ? t('还有没取的订单。清除后要用订单号和邮箱找回') : '', ok: t('清除'), danger: true }))) return;
-    store.del('orders'); store.del('editing'); show(true);
+    store.del('orders'); store.del('gone'); store.del('editing'); show(true);
   },
 };

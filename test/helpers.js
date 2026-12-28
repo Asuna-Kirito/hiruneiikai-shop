@@ -12,7 +12,7 @@ export const day = (n = 0) => new Date(Date.now() + 288e5 + n * 864e5).toISOStri
 
 export async function boot(t, opts = {}) {
   const dataDir = opts.dataDir || mkdtempSync(path.join(os.tmpdir(), 'stall-'));
-  const app = createApp({ dataDir, adminPassword: PASS, withSeed: false, ...opts });
+  const app = createApp({ dataDir, adminPassword: PASS, withSeed: false, forceChange: false, ...opts });
   await new Promise((r) => app.server.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${app.server.address().port}`;
   t.after(async () => { await app.close(); if (!opts.dataDir) rmSync(dataDir, { recursive: true, force: true }); });

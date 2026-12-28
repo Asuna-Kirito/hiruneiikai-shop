@@ -5,27 +5,29 @@ import { api, save, can, ctx, fail, field, input, loadEvents, opts, route, sw, v
 import { pics } from '/admin/js/pics.js';
 import { qrcode } from '/vendor/qrcode.js';
 
-const TABS = { follow: '关注', rules: '下单规则', booth: '摊位码', mail: '邮箱服务' };
+const TABS = { rules: '下单规则', booth: '摊位码', follow: '关注', mail: '邮箱服务', translator: '翻译接口' }, TOP = ['mail', 'translator'];
 let set = null;
 export async function pageSettings(b) {
-  const at = Object.hasOwn(TABS, b) && (b !== 'mail' || can('super')) ? b : 'follow';
+  const at = Object.hasOwn(TABS, b) && (!TOP.includes(b) || can('super')) ? b : 'rules';
   try { [set] = await Promise.all([api('GET', '/api/admin/settings'), loadEvents()]); } catch (e) { return fail(e); }
   if (route().a !== 'settings') return;
-  put(view, html`<div class="head"><h1>设置</h1></div><div class="seg tabs-in">${Object.entries(TABS).filter(([k]) => k !== 'mail' || can('super')).map(([k, n]) => html`<a href="#/settings/${k}" ${raw(k === at ? 'aria-current="page"' : '')}>${n}</a>`)}</div><div id="st"></div>`);
-  ({ follow, rules, booth, mail })[at]($('#st'));
+  put(view, html`<div class="head"><h1>设置</h1></div><div class="seg tabs-in">${Object.entries(TABS).filter(([k]) => !TOP.includes(k) || can('super')).map(([k, n]) => html`<a href="#/settings/${k}" ${raw(k === at ? 'aria-current="page"' : '')}>${n}</a>`)}</div><div id="st"></div>`);
+  ({ follow, rules, booth, mail, translator })[at]($('#st'));
 }
 /** 表单通用：收集 name → 值，提交时存 */
 const form = (el, h, save) => { put(el, html`<form>${h}<button class="btn save">保存</button></form>`); const f = $('form', el); f.onsubmit = (e) => { e.preventDefault(); busy($('.save', f), () => save(f).then((ok) => { if (ok !== false) toast('已保存'); }).catch(fail)); }; return f; };
 
 function follow(el) {
-  const f = set.follow, qr = {};
+  const f = set.follow, qr = {}, day = f.qq.kind === 'date' ? (f.qq.answers[0] || '').split('-') : ['', ''];
   const shop = (k, n) => html`<section class="box"><h2>${n}店</h2><div class="with-qr"><div class="fit" data-f="${k}"></div>${field('店铺链接', input(k + 'Url', f[k].url, 'inputmode="url" autocomplete="off" placeholder="整段粘贴分享文字也行"'), '左边的二维码不传也可以，会按链接自动生成')}</div></section>`;
   const form0 = form(el, html`${shop('taobao', '淘宝')}${shop('pdd', '拼多多')}<section class="box"><h2>QQ 群</h2><div class="with-qr"><div class="fit" data-f="qq"></div><div>${field('群号', input('no', f.qq.no, 'inputmode="numeric" maxlength="12"'))}${field('加群链接', input('qqUrl', f.qq.url, 'inputmode="url" autocomplete="off" placeholder="选填，群资料里点分享可以拿到"'))}</div></div>
-    ${field('进群问题', input('question', f.qq.question, 'maxlength="60" placeholder="例如 星野最喜欢做的事是？"'), '答对才看得到群号。留空就直接显示')}${field('答案', input('answers', f.qq.answers.join('，'), 'maxlength="300" placeholder="睡觉，午睡"'), '可以写好几个，用逗号隔开，对一个就行。不分大小写')}</section>`,
+    ${field('进群问题', input('question', f.qq.question, 'maxlength="60"'), '答对才看得到二维码和群号，答错直接拒绝。留空就不问')}${field('答案怎么填', html`<select name="kind">${opts([['date', '填几月几号（两个数字框）'], ['', '填文字']], f.qq.kind || '')}</select>`)}<div data-a="date" class="two">${field('月', input('am', day[0], 'inputmode="numeric" maxlength="2"'))}${field('日', input('ad', day[1], 'inputmode="numeric" maxlength="2"'))}</div><div data-a="text">${field('答案', input('answers', f.qq.kind === 'date' ? '' : f.qq.answers.join('，'), 'maxlength="300" placeholder="睡觉，午睡"'), '可以写好几个，用逗号隔开，对一个就行。不分大小写')}</div></section>`,
   async (x) => {
     const v = (n) => x[n].value.trim();
-    await keep('follow', { taobao: { url: v('taobaoUrl'), qr: qr.taobao[0] || '' }, pdd: { url: v('pddUrl'), qr: qr.pdd[0] || '' }, qq: { no: v('no'), url: v('qqUrl'), qr: qr.qq[0] || '', question: v('question'), answers: v('answers').split(/[,，、\n]/).map((s) => s.trim()).filter(Boolean) } });
+    await keep('follow', { taobao: { url: v('taobaoUrl'), qr: qr.taobao[0] || '' }, pdd: { url: v('pddUrl'), qr: qr.pdd[0] || '' }, qq: { no: v('no'), url: v('qqUrl'), qr: qr.qq[0] || '', kind: v('kind'), question: v('question'), answers: v('kind') === 'date' ? (v('am') && v('ad') ? [`${Number(v('am'))}-${Number(v('ad'))}`] : []) : v('answers').split(/[,，、\n]/).map((s) => s.trim()).filter(Boolean) } });
   });
+  const swap = () => { $('[data-a=date]', form0).hidden = form0.kind.value !== 'date'; $('[data-a=text]', form0).hidden = form0.kind.value === 'date'; };
+  form0.kind.onchange = swap; swap();
   $$('[data-f]', form0).forEach((b) => pics(b, (qr[b.dataset.f] = f[b.dataset.f].qr ? [f[b.dataset.f].qr] : []), 1, () => {}, true));
 }
 /** 存一份配置，记下新版本；别人刚改过又选了看最新的，就整页重取 */
@@ -37,9 +39,9 @@ const putRules = (over) => keep('rules', { ...set.rules, ...over });
 function rules(el) {
   const r = set.rules, n = (k, label, tip) => field(label, input(k, r[k], 'inputmode="numeric" maxlength="5"'), tip);
   form(el, html`<section class="box"><h2>数量</h2><div class="two">${n('maxQty', '每种商品每单最多几件', '单独设了限购的商品按它自己的')}${n('maxPending', '每人最多几笔没取的订单', '取了货或取消后能再下')}</div></section>
-    <section class="box"><h2>保留</h2><div class="two">${n('expireHours', '订单保留几小时', '只管没填日期的展会；填了日期的，保留到展会结束。0 为一直保留')}${n('keepDays', '订单记录存几天', '1095 天是三年，到期自动删除')}</div>${n('mailDays', '订单结束几天后抹掉邮箱', '下单页会把这个天数告诉顾客。0 为不抹')}</section>
+    <section class="box"><h2>保留</h2><div class="two">${n('expireHours', '订单保留几小时', '只管没填日期的展会；填了日期的，保留到展会结束。0 为一直保留')}${n('keepDays', '订单记录存几天', '1095 天是三年，到期自动删除')}</div><div class="two">${n('archiveDays', '订单结束几天后自动归档', '已取、已取消的收进「归档」，随时能找回来。0 为不自动')}${n('mailDays', '订单结束几天后抹掉邮箱', '下单页会把这个天数告诉顾客。0 为不抹')}</div></section>
     <section class="box"><h2>提醒和防刷</h2><div class="two">${n('lowStock', '库存剩几件时提醒', '显示在「数据」里')}${n('maxPerIp', '同一网络最多几笔没取的订单', '会场 WiFi 人多就调大')}</div></section>`,
-  (x) => putRules({ maxQty: whole(x, 'maxQty', '件数'), maxPending: whole(x, 'maxPending', '笔数'), expireHours: whole(x, 'expireHours', '小时数'), keepDays: whole(x, 'keepDays', '天数'), mailDays: whole(x, 'mailDays', '天数'), lowStock: whole(x, 'lowStock', '件数'), maxPerIp: whole(x, 'maxPerIp', '笔数') }));
+  (x) => putRules({ maxQty: whole(x, 'maxQty', '件数'), maxPending: whole(x, 'maxPending', '笔数'), expireHours: whole(x, 'expireHours', '小时数'), keepDays: whole(x, 'keepDays', '天数'), mailDays: whole(x, 'mailDays', '天数'), archiveDays: whole(x, 'archiveDays', '天数'), lowStock: whole(x, 'lowStock', '件数'), maxPerIp: whole(x, 'maxPerIp', '笔数') }));
 }
 let ev = '';
 function booth(el) {
@@ -78,4 +80,17 @@ async function mail(el) {
   put(box, html`<h2>试发一封</h2><p class="hint">先保存上面的设置，再点发送。</p><form class="codes">${input('to', ctx.me.email, 'type="email" required aria-label="收件地址" placeholder="你自己的邮箱"')}<button class="btn sm">发送</button></form>`);
   el.append(box);
   $('form', box).onsubmit = (e) => { e.preventDefault(); busy($('.btn', box), () => api('POST', '/api/admin/mail/test', { to: e.target.to.value }).then(() => toast('发出去了，看看收件箱')).catch(fail)); };
+}
+/** 翻译接口：填了以后，新写的内容会自己翻成英文、日文 */
+const READY = { deepseek: ['DeepSeek', 'https://api.deepseek.com/v1', 'deepseek-chat'], qwen: ['通义千问', 'https://dashscope.aliyuncs.com/compatible-mode/v1', 'qwen-plus'], other: ['其他（兼容 OpenAI 格式）', '', ''] };
+async function translator(el) {
+  let t;
+  try { t = (await api('GET', '/api/admin/translator')).translator; } catch (e) { return fail(e); }
+  const at = t.kind === 'openai' ? Object.keys(READY).find((k) => READY[k][1] && READY[k][1] === t.url) || 'other' : t.kind;
+  const f = form(el, html`<section class="box"><h2>翻译接口</h2><p class="hint">不填也行：翻译页会改用电脑版 Chrome 自带的翻译。填了以后，新写的商品、公告过几秒会自己翻好，你填过的译文不会被改。要翻的文字会发给你选的这家。</p>${field('用哪家', html`<select name="pick">${opts([['', '不用'], ['deepl', 'DeepL'], ...Object.entries(READY).map(([k, [n]]) => [k, n])], at)}</select>`)}
+      <div data-o class="two">${field('接口地址', input('url', t.url, 'inputmode="url" autocomplete="off" placeholder="https://…/v1"'))}${field('模型', input('model', t.model, 'autocomplete="off"'), '以这家官网现在的模型名为准')}</div><div data-k>${field('密钥', input('key', '', `type="password" autocomplete="new-password" placeholder="${t.hasKey ? '已保存，不改就留空' : ''}"`), '只存在服务器上，这里不会再显示出来')}${sw('auto', t.auto, '新内容自动翻译')}</div></section>`,
+  async (x) => { const k = x.pick.value; await api('PUT', '/api/admin/translator', { kind: k === 'deepl' ? 'deepl' : k ? 'openai' : '', url: x.url.value, model: x.model.value, key: x.key.value.trim(), auto: x.auto.checked }); await translator(el); });
+  const swap = () => { const k = f.pick.value; $('[data-o]', f).hidden = !READY[k]; $('[data-k]', f).hidden = !k; };
+  f.pick.onchange = () => { const r = READY[f.pick.value]; if (r) { f.url.value = r[1]; f.model.value = r[2]; } swap(); };
+  swap();
 }

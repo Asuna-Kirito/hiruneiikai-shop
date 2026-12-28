@@ -4,18 +4,32 @@ import path from 'node:path';
 import { HttpError, readBody, readJson } from '../lib/http.js';
 import { sameVersion } from './admin-goods.js';
 import { email as checkEmail } from '../lib/validate.js';
+import { known } from '../domain/glossary.js';
 
 const BIG = 512 * 1024;
 export function adminSiteRoutes({ r, settings, media, feedback, mailer, live, audit, adm, pub, db, limiter, dataDir, root, health, lag }) {
   r.add('GET', '/api/admin/stream', ({ req, res }) => adm.connect(req, res), 'staff');
   const seen = () => Object.fromEntries(['site', 'follow', 'rules', 'tr'].map((k) => [k, settings.rev(k)])), same = (b, k, action) => sameVersion(db, b.seen, settings.rev(k), [action]);
-  r.add('GET', '/api/admin/settings', () => ({ site: settings.getSite(), follow: settings.getFollow(), rules: settings.getRules(), mail: settings.getMail().on, feedback: feedback.open(), seen: seen() }));
+  r.add('GET', '/api/admin/settings', () => ({ site: settings.getSite(), follow: settings.getFollow(), rules: settings.getRules(), mail: settings.getMail().on, maint: settings.getMaint(), img: settings.getImg(), feedback: feedback.open(), seen: seen() }));
   r.add('PUT', '/api/admin/site', async ({ req }) => { const b = await readJson(req, BIG); same(b, 'site', '发布主页'); const site = settings.saveSite(b); live.siteChanged(); audit(req, '发布主页'); return { site, seen: settings.rev('site') }; });
   r.add('PUT', '/api/admin/accepting', async ({ req }) => { const { on } = await readJson(req); settings.setAccepting(on); live.siteChanged(); audit(req, on ? '开始接单' : '暂停接单', '全部'); return { ok: true }; });
   r.add('PUT', '/api/admin/follow', async ({ req }) => { const b = await readJson(req); same(b, 'follow', '修改关注链接'); const follow = settings.saveFollow(b); live.siteChanged(); audit(req, '修改关注链接'); return { follow, seen: settings.rev('follow') }; });
   r.add('PUT', '/api/admin/rules', async ({ req }) => { const b = await readJson(req); same(b, 'rules', '修改下单规则'); const rules = settings.saveRules(b); live.siteChanged(); audit(req, '修改下单规则'); return { rules, seen: settings.rev('rules') }; });
 
-  r.add('GET', '/api/admin/tr', () => ({ strings: live.strings(), tr: settings.getTr(), seen: settings.rev('tr') }));
+  /** 一键维护：开着时顾客只看得到维护页，后台和已登录的人照常 */
+  r.add('PUT', '/api/admin/maintenance', async ({ req }) => { const was = settings.getMaint(), maint = settings.setMaint(await readJson(req)); live.siteChanged(); if (was.on !== maint.on) audit(req, maint.on ? '开始维护' : '结束维护', maint.on ? maint.text : ''); return { maint }; });
+
+  const autoView = () => { const { key, ...a } = settings.getAuto(); return { ...a, hasKey: !!key }; };
+  r.add('GET', '/api/admin/tr', () => {
+    const strings = live.strings(), dict = {};
+    for (const s of strings) { const k = known(s); if (k) dict[s] = k; }
+    return { strings, dict, tr: settings.getTr(), machine: settings.autoTr(), auto: { ready: !!settings.getAuto().kind, ...live.auto.state }, seen: settings.rev('tr') };
+  });
+  r.add('PATCH', '/api/admin/tr', async ({ req }) => { const b = await readJson(req, 4 * 1024 * 1024), tr = settings.mergeTr(b, b.machine === true); live.siteChanged(); if (b.machine !== true) audit(req, '修改翻译'); return { tr, machine: settings.autoTr() }; });
+  r.add('POST', '/api/admin/tr/auto', async () => ({ auto: await live.auto.run() }));
+  r.add('GET', '/api/admin/tr/auto', () => ({ auto: live.auto.state }));
+  r.add('GET', '/api/admin/translator', () => ({ translator: autoView() }), 'super');
+  r.add('PUT', '/api/admin/translator', async ({ req }) => { settings.saveAuto(await readJson(req)); audit(req, '修改翻译接口'); return { translator: autoView() }; }, 'super');
   r.add('PUT', '/api/admin/tr', async ({ req }) => { const b = await readJson(req, 4 * 1024 * 1024); same(b, 'tr', '修改翻译'); const tr = settings.saveTr(b); live.siteChanged(); audit(req, '修改翻译'); return { tr, seen: settings.rev('tr') }; });
 
   const mailView = () => { const { pass, ...m } = settings.getMail(); return { mail: { ...m, hasPass: !!pass }, status: mailer.status() }; }; // 密码只写不读
@@ -29,7 +43,8 @@ export function adminSiteRoutes({ r, settings, media, feedback, mailer, live, au
     return { ok: true };
   }, 'super');
 
-  r.add('POST', '/api/admin/upload', async ({ req, query }) => ({ url: await media.add(await readBody(req, 8 * 1024 * 1024), query.get('name') || '') }));
+  r.add('PUT', '/api/admin/image-options', async ({ req }) => { const img = settings.saveImg(await readJson(req)); audit(req, img.keep ? '改为保留原图' : '改为自动压缩'); return { img }; });
+  r.add('POST', '/api/admin/upload', async ({ req, query }) => ({ url: await media.add(await readBody(req, 25 * 1024 * 1024), query.get('name') || '') }));
   r.add('POST', '/api/admin/upload/:name/thumb', async ({ req, params, query }) => { await media.addThumb(params.name, await readBody(req, 1024 * 1024), query.get('size')); return { ok: true }; });
   r.add('GET', '/api/admin/media', ({ query }) => media.list(Number(query.get('before'))));
   r.add('DELETE', '/api/admin/media/:name', async ({ params }) => { await media.remove(params.name); return { ok: true }; });

@@ -16,6 +16,9 @@ async function verify(pw, stored) {
   const [, salt, key] = stored.split('$');
   return timingSafeEqual(await scryptAsync(pw, Buffer.from(salt, 'base64url'), 32, COST), Buffer.from(key, 'base64url'));
 }
+/** 随机密码：好念好抄，去掉分不清的 0O1lI */
+const EASY = 'abcdefghjkmnpqrstuvwxyzACDEFGHJKLMNPQRTUVWXY34679';
+export const randomPassword = () => Array.from({ length: 3 }, () => Array.from({ length: 4 }, () => EASY[randomInt(EASY.length)]).join('')).join('-');
 const DUMMY = hashSync(randomBytes(16).toString('hex')); // 账号不存在时也算一遍，免得从响应快慢看出有没有这个账号
 
 const COMMON = new Set('password password1 passw0rd 12345678 123456789 1234567890 11111111 88888888 00000000 87654321 qwertyui qwerty123 1q2w3e4r 1qaz2wsx abc12345 abcd1234 a1234567 a123456789 iloveyou admin123 admin888 12341234 11223344 66666666 asdfghjkl zxcvbnm123 woaini1314 woaini520 5201314520 hoshino123 takanashi'.split(' '));
@@ -27,21 +30,26 @@ export function checkPassword(pw, user) {
   return pw;
 }
 
-export function createUsers(db, { envUser, envPassword, limiter, salt }) {
+export function createUsers(db, { envUser, envPassword, limiter, salt, forceChange = true }) {
   const secret = (s) => createHmac('sha256', salt).update(s).digest('base64url');
   const row = (id) => isId(id) && db.get('SELECT * FROM users WHERE id=?', id);
   const eventsOf = (id) => db.all('SELECT event_id FROM user_events WHERE user_id=?', id).map((r) => r.event_id);
-  const view = (u) => ({ id: u.id, username: u.username, name: u.name, email: u.email, role: u.role === 'staff' && u.lead ? 'lead' : u.role, disabled: !!u.disabled, expiresOn: u.expires_at ? new Date(u.expires_at + 288e5 - 1).toISOString().slice(0, 10) : '', ready: !!u.password, createdAt: u.created_at, loginAt: u.login_at, events: u.role === 'staff' ? eventsOf(u.id) : null });
+  const view = (u) => ({ id: u.id, username: u.username, name: u.name, email: u.email, role: u.role === 'staff' && u.lead ? 'lead' : u.role, disabled: !!u.disabled, expiresOn: u.expires_at ? new Date(u.expires_at + 288e5 - 1).toISOString().slice(0, 10) : '', ready: !!u.password, mustChange: !!u.must_change, nudge: !!u.nudge, createdAt: u.created_at, loginAt: u.login_at, events: u.role === 'staff' ? eventsOf(u.id) : null });
   const must = (id) => { const u = row(id); if (!u) throw new HttpError(404, 'USER_NOT_FOUND', '账号不存在'); return u; };
 
   /* .env 里的密码只用来建第一个超级管理员；之后改了它再重启，等于把超级管理员的密码重置成新的（忘记密码时的后路） */
   (() => {
     const tag = secret('env:' + envPassword), last = db.get("SELECT v FROM meta WHERE k='env_password'")?.v;
-    if (last === tag) return;
+    if (last === tag) {
+      // 以前装的：如果还在用 .env 里那个初始密码，也要求改掉
+      const s = forceChange && db.get("SELECT * FROM users WHERE role='super' AND must_change=0 AND password<>'' AND (username=? OR id=(SELECT MIN(id) FROM users WHERE role='super')) LIMIT 1", envUser);
+      if (s) { const [, sa, key] = s.password.split('$'); if (timingSafeEqual(scryptSync(envPassword, Buffer.from(sa, 'base64url'), 32, COST), Buffer.from(key, 'base64url'))) db.run('UPDATE users SET must_change=1 WHERE id=?', s.id); }
+      return;
+    }
     const u = db.get('SELECT * FROM users WHERE username=?', envUser) || db.get("SELECT * FROM users WHERE role='super' ORDER BY id LIMIT 1");
     db.tx(() => {
-      if (u) { db.run("UPDATE users SET password=?, disabled=0, role='super' WHERE id=?", hashSync(envPassword), u.id); db.run('DELETE FROM sessions WHERE user_id=?', u.id); }
-      else db.run("INSERT INTO users(username,name,role,password,created_at) VALUES(?,'','super',?,?)", envUser, hashSync(envPassword), Date.now());
+      if (u) { db.run("UPDATE users SET password=?, disabled=0, role='super', must_change=? WHERE id=?", hashSync(envPassword), forceChange ? 1 : 0, u.id); db.run('DELETE FROM sessions WHERE user_id=?', u.id); }
+      else db.run("INSERT INTO users(username,name,role,password,must_change,created_at) VALUES(?,'','super',?,?,?)", envUser, hashSync(envPassword), forceChange ? 1 : 0, Date.now());
       db.run("INSERT INTO meta(k,v) VALUES('env_password',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", tag);
     });
   })();
@@ -65,6 +73,7 @@ export function createUsers(db, { envUser, envPassword, limiter, salt }) {
     for (const k of keys) limiter.undo(k);
     const now = Date.now();
     db.run('UPDATE users SET login_at=? WHERE id=?', now, u.id);
+    if (u.nudge) db.run("DELETE FROM tokens WHERE kind='password' AND subject=?", String(u.id)); // 用初始密码登录了，一起给的那条链接就作废
     return { user: view(u), token: open(req, u.id), device: deviceTag(u.id, randomBytes(9).toString('base64url')) };
   }
   function open(req, id) {
@@ -109,7 +118,7 @@ export function createUsers(db, { envUser, envPassword, limiter, salt }) {
     const u = readLink(token), next = await hash(checkPassword(pw, u));
     db.tx(() => {
       readLink(token); // 算哈希的时候可能已被用掉
-      db.run('UPDATE users SET password=? WHERE id=?', next, u.id);
+      db.run('UPDATE users SET password=?, must_change=0, nudge=0 WHERE id=?', next, u.id);
       db.run("DELETE FROM tokens WHERE kind='password' AND subject=?", String(u.id));
       db.run('DELETE FROM sessions WHERE user_id=?', u.id); // 其他设备全部下线
     });
@@ -171,9 +180,29 @@ export function createUsers(db, { envUser, envPassword, limiter, salt }) {
     limiter.check(key, 5, 15 * MIN); limiter.hit(key, 15 * MIN);
     if (!(await verify(String(old ?? '').slice(0, 200), u.password))) throw new HttpError(400, 'BAD_PASSWORD', '现在的密码不对');
     limiter.undo(key);
+    if (old === pw) throw bad('新密码和现在的一样，换一个');
     const next = await hash(checkPassword(pw, u));
-    db.run('UPDATE users SET password=? WHERE id=?', next, u.id);
-    kickOthers(me);
+    db.run('UPDATE users SET password=?, must_change=0, nudge=0 WHERE id=?', next, u.id);
+    db.run("DELETE FROM tokens WHERE kind='password' AND subject=?", String(u.id));
+    if (u.must_change) db.run('DELETE FROM sessions WHERE user_id=?', u.id); else kickOthers(me); // 初始密码改掉后，要用新密码重新登录
+    return { again: !!u.must_change };
+  }
+  /** 给别人的账号发一个随机密码。库里只存哈希，明文只在这一次返回 */
+  async function givePassword(id) {
+    const u = must(id), pw = randomPassword(), next = await hash(pw);
+    db.tx(() => {
+      db.run('UPDATE users SET password=?, nudge=1, must_change=0 WHERE id=?', next, u.id);
+      db.run('DELETE FROM sessions WHERE user_id=?', u.id); db.run("DELETE FROM tokens WHERE kind='password' AND subject=?", String(u.id));
+    });
+    limiter.clear('login-user:' + u.id);
+    return pw;
+  }
+  const nudged = (id) => db.run('UPDATE users SET nudge=0 WHERE id=?', id);
+  function setUsername(id, v) {
+    const username = text(v, '登录名', 30, { required: true });
+    if (!/^[\w.-]{2,30}$/.test(username)) throw bad('登录名用 2 到 30 位字母、数字');
+    if (db.get('SELECT 1 FROM users WHERE username=? AND id<>?', username, id)) throw bad('这个登录名有人用了');
+    db.run('UPDATE users SET username=? WHERE id=?', username, id);
   }
   function setName(id, name) { db.run('UPDATE users SET name=? WHERE id=?', text(name, '名字', 20), id); }
   function setEmail(id, v) {
@@ -183,5 +212,5 @@ export function createUsers(db, { envUser, envPassword, limiter, salt }) {
   }
   const byEmail = (e) => db.get("SELECT * FROM users WHERE email<>'' AND email=? AND disabled=0", e);
   const sweep = () => { const n = Date.now(); db.run('DELETE FROM sessions WHERE expires_at<?', n); db.run('DELETE FROM tokens WHERE expires_at<?', n); };
-  return { login, check, logout, cookie, deviceCookie, sessions, kickOthers, passwordLink, readLink, useLink, issueCode, useCode, list, save, remove, changePassword, setName, setEmail, byEmail, sweep };
+  return { login, check, logout, cookie, deviceCookie, sessions, kickOthers, passwordLink, readLink, useLink, issueCode, useCode, list, save, remove, changePassword, givePassword, nudged, setUsername, setName, setEmail, byEmail, sweep };
 }

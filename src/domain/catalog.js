@@ -12,7 +12,7 @@ export function createCatalog(db, events) {
   }
   const OPEN = "e.status='on' AND (e.ends_on='' OR e.ends_on>=?)";
   const view = (p, skus, at) => ({
-    id: p.id, name: p.name, description: p.description, category: p.category, images: JSON.parse(p.images), links: JSON.parse(p.links),
+    id: p.id, name: p.name, description: p.description, category: p.category, images: JSON.parse(p.images), links: JSON.parse(p.links), online: !!p.online,
     status: p.status, sort: p.sort, limit: p.buy_limit, createdAt: p.created_at, updatedAt: p.updated_at, skus, at,
   });
 
@@ -29,7 +29,7 @@ export function createCatalog(db, events) {
         hot = new Set(db.all(`SELECT i.product_id AS id, SUM(i.qty) n FROM orders o JOIN order_items i ON i.order_id=o.id
           WHERE o.created_at>=? AND o.status<>'cancelled' GROUP BY i.product_id HAVING n>=5 ORDER BY n DESC LIMIT 3`, Date.now() - 30 * 864e5).map((r) => r.id));
       }
-      for (const p of out) { if (hot.has(p.id)) p.hot = true; delete p.status; delete p.sort; delete p.updatedAt; }
+      for (const p of out) { if (hot.has(p.id)) p.hot = true; if (!p.online) p.links = {}; delete p.status; delete p.sort; delete p.updatedAt; }
     }
     return out;
   }
@@ -37,7 +37,9 @@ export function createCatalog(db, events) {
     const p = isId(id) && db.get("SELECT * FROM products WHERE id=? AND status<>'deleted'", id);
     if (!p || (isPublic && !p.listed)) throw new HttpError(404, 'PRODUCT_NOT_FOUND', '商品不存在或已被删除'); // 从没上架过的草稿对访客当作不存在
     const rows = db.all(`SELECT x.event_id, x.sku_id, x.stock FROM event_skus x JOIN skus s ON s.id=x.sku_id AND s.deleted=0 JOIN events e ON e.id=x.event_id WHERE s.product_id=? AND ${isPublic ? OPEN : "e.status<>'deleted' AND ?<>''"}`, id, today());
-    return view(p, skusOf(id), placesOf(rows));
+    const out = view(p, skusOf(id), placesOf(rows));
+    if (isPublic && !out.online) out.links = {};
+    return out;
   }
 
   function parse(b) {
@@ -69,7 +71,7 @@ export function createCatalog(db, events) {
     if (!links.other) links.otherName = '';
     return {
       name: text(b.name, '商品名称', 80, { required: true }), description: text(b.description, '商品描述', 3000), category: text(b.category, '分类', 12),
-      images: JSON.stringify(b.images), links: JSON.stringify(Object.fromEntries(Object.entries(links).filter(([, v]) => v))), status: b.status, sort, limit, skus, events: evs && [...new Set(evs)],
+      images: JSON.stringify(b.images), links: JSON.stringify(Object.fromEntries(Object.entries(links).filter(([, v]) => v))), online: b.online === undefined ? (Object.values(links).some(Boolean) ? 1 : 0) : b.online === true ? 1 : 0, status: b.status, sort, limit, skus, events: evs && [...new Set(evs)],
     };
   }
 
@@ -77,11 +79,11 @@ export function createCatalog(db, events) {
     const p = parse(body);
     const now = Date.now();
     return db.tx(() => {
-      const v = [p.name, p.description, p.category, p.images, p.links, p.status, p.sort, p.limit, now];
+      const v = [p.name, p.description, p.category, p.images, p.links, p.status, p.sort, p.limit, p.online, now];
       if (id) {
         get(id);
-        db.run('UPDATE products SET name=?,description=?,category=?,images=?,links=?,status=?,sort=?,buy_limit=?,updated_at=? WHERE id=?', ...v, id);
-      } else id = Number(db.run('INSERT INTO products(name,description,category,images,links,status,sort,buy_limit,updated_at,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)', ...v, now).lastInsertRowid);
+        db.run('UPDATE products SET name=?,description=?,category=?,images=?,links=?,status=?,sort=?,buy_limit=?,online=?,updated_at=? WHERE id=?', ...v, id);
+      } else id = Number(db.run('INSERT INTO products(name,description,category,images,links,status,sort,buy_limit,online,updated_at,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)', ...v, now).lastInsertRowid);
       if (p.status === 'on') db.run('UPDATE products SET listed=1 WHERE id=?', id);
       const existing = new Set(skusOf(id).map((s) => s.id)), keep = new Set();
       const before = db.all('SELECT DISTINCT x.event_id AS id FROM event_skus x JOIN skus s ON s.id=x.sku_id WHERE s.product_id=? AND s.deleted=0', id).map((r) => r.id);

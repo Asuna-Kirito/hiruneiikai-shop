@@ -39,12 +39,17 @@ function openQq() {
   const ask = async (answer) => { group = await api('POST', '/api/follow/qq', { answer }); show(true); };
   if (group) return show();
   if (!q.question) { ask('').catch((e) => put(box, html`<p>${e.message}</p>`)); return; }
-  put(box, html`<form><p class="quiz">${tx(q.question)}</p><input name="a" required maxlength="40" autocomplete="off" aria-label="${t('答案')}" placeholder="${t('答案')}"><p class="err" role="alert"></p><button class="btn">${t('看群号')}</button></form>`);
-  const f = $('form', box);
-  f.a.focus();
+  const day = q.kind === 'date', num = (n, max, text) => html`<label><input name="${n}" required inputmode="numeric" pattern="[0-9]*" maxlength="2" autocomplete="off" aria-label="${text}" data-max="${max}"><span>${text}</span></label>`;
+  put(box, html`<form novalidate><p class="quiz">${tx(q.question)}</p>${day ? html`<div class="md">${num('m', 12, t('月'))}${num('d', 31, t('日'))}</div>` : html`<input name="a" required maxlength="40" autocomplete="off" aria-label="${t('答案')}" placeholder="${t('答案')}">`}<p class="err" role="alert"></p><button class="btn">${t('看群号')}</button></form>`);
+  const f = $('form', box), main = f.a || f.m;
+  main.focus();
+  if (day) for (const i of [f.m, f.d]) i.addEventListener('input', () => { i.value = i.value.normalize('NFKC').replace(/\D/g, ''); if (i === f.m && (i.value.length === 2 || Number(i.value) > 1)) f.d.focus(); });
   f.addEventListener('submit', (e) => {
     e.preventDefault();
-    busy($('.btn', f), () => ask(f.a.value).catch((x) => { $('.err', f).textContent = x.message; f.a.select(); f.classList.remove('no'); void f.offsetWidth; f.classList.add('no'); }));
+    const no = (text) => { $('.err', f).textContent = text; };
+    if (day && [f.m, f.d].some((i) => !(Number(i.value) >= 1 && Number(i.value) <= Number(i.dataset.max)))) return no(t('月和日都要填数字'));
+    if (!day && !f.a.value.trim()) return no(t('先填答案'));
+    busy($('.btn', f), () => ask(day ? `${Number(f.m.value)}-${Number(f.d.value)}` : f.a.value).catch((x) => { no(x.message); main.select(); f.classList.remove('no'); void f.offsetWidth; f.classList.add('no'); }));
   });
 }
 document.addEventListener('click', (e) => {

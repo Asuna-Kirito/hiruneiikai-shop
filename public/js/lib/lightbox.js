@@ -115,3 +115,7 @@ export function lightbox(images, index = 0, caption = '', save = false) {
   show(index);
   $('.lb-x', el).focus();
 }
+/** 正文里的图点开看大图，可以左右翻 */
+export function zoom(el) {
+  el.addEventListener('click', (e) => { const i = e.target.closest?.('[data-zoom]'); if (!i) return; const all = [...i.closest('.article').querySelectorAll('[data-zoom]')]; lightbox(all.map((x) => x.dataset.zoom), all.indexOf(i)); });
+}

@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="{{lang}}">
+<head>
+<meta charset="utf-8">
+<style>@supports not (-webkit-hyphens: none) { @view-transition { navigation: auto; } }</style>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0a1730">
+<meta name="robots" content="noindex">
+<link rel="icon" href="/img/icon-64.png" type="image/png" sizes="64x64"><link rel="apple-touch-icon" href="/img/icon-180.png">
+<link rel="preload" href="/fonts/smiley-core.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/css/fonts.css"><link rel="stylesheet" href="/css/fonts-more.css"><link rel="stylesheet" href="/css/base.css"><link rel="stylesheet" href="/css/lost.css">
+<title>{{name}}</title>
+{{preload}}
+</head>
+<body class="is-plain lost" data-kind="{{kind}}">
+<main>
+<h1>{{head}}</h1>
+<p class="say">{{say}}</p>
+<div class="art404" role="img" aria-label="404"><i class="cat404"></i><img src="/img/lost/stone.webp" alt="" width="1400" height="467" draggable="false"></div>
+<p class="more">{{more}}</p>
+<nav>{{nav}}</nav>
+</main>
+<script type="application/json" id="boot">{{boot}}</script>
+<script type="module" src="/js/lost/main.js"></script>
+</body>
+</html>

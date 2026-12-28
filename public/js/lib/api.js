@@ -27,6 +27,7 @@ async function once(method, url, body, headers = {}) {
       headers: { ...(body ? { 'Content-Type': 'application/json' } : {}), ...headers }, body: body && JSON.stringify(body),
     });
     const j = await r.json().catch(() => null);
+    if (j?.error?.code === 'MAINTENANCE' && !location.pathname.startsWith('/admin')) { location.replace('/closed?to=' + encodeURIComponent(location.pathname + location.hash)); await new Promise(() => {}); } // 开始维护了：整页换成维护页
     if (!r.ok || !j) throw new ApiError(j?.error ? { ...j.error, message: errorText(j.error) } : { code: 'HTTP', message: t('服务器没响应') }, r.status);
     return j;
   } catch (e) {

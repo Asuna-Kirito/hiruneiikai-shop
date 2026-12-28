@@ -22,8 +22,8 @@ test('界面文字：每一句都有四种语言，占位符一致，没有漏�
   for (const k of Object.keys(locales.en)) assert.doesNotMatch(locales.en[k], /[\u4e00-\u9fff]/, k);
 });
 test('顾客会遇到的报错，每种语言都有对应说法', () => {
-  const codes = new Set(); for (const f of ['src/routes/public.js', 'src/domain/orders.js', 'src/domain/pricing.js', 'src/domain/events.js', 'src/lib/limiter.js']) for (const m of read(f).matchAll(/HttpError\(\d+, (?:[^,]*\? )?'([A-Z_]+)'(?: : '([A-Z_]+)')?/g)) m.slice(1).filter(Boolean).forEach((c) => codes.add(c));
-  for (const c of ['EVENT_NOT_FOUND', 'EVENT_HAS_ORDERS', 'NOT_PICKED_UP']) codes.delete(c); // 只在后台出现
+  const codes = new Set(); for (const f of ['src/routes/public.js', 'src/domain/orders.js', 'src/domain/pricing.js', 'src/domain/events.js', 'src/lib/limiter.js', 'src/domain/posts.js']) for (const m of read(f).matchAll(/HttpError\(\d+, (?:[^,]*\? )?'([A-Z_]+)'(?: : '([A-Z_]+)')?/g)) m.slice(1).filter(Boolean).forEach((c) => codes.add(c));
+  for (const c of ['EVENT_NOT_FOUND', 'EVENT_HAS_ORDERS', 'NOT_PICKED_UP', 'STILL_PENDING']) codes.delete(c); // 只在后台出现
   for (const l of ['zh-TW', 'en', 'ja']) { const d = JSON.parse(read(`src/locales/${l}.json`)); for (const c of codes) assert.ok(d['#' + c], `${l} 缺 ${c}`); }
 });
 test('语言选择：网址 > 记住的 > 浏览器；内容译文、繁体自动转换', async (t) => {

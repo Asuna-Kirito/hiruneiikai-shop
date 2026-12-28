@@ -1,8 +1,9 @@
 /* 商品缓存与实时推送：改了什么，就让前台和后台各自更新什么 */
 import { createHash } from 'node:crypto';
-import { collect, createTranslator } from './domain/translate.js';
+import { createAuto, gaps } from './domain/autotr.js';
+import { collect, createTranslator, unique } from './domain/translate.js';
 
-export function createLive({ catalog, events, settings, pub, adm }) {
+export function createLive({ catalog, events, settings, posts, pub, adm, fetcher }) {
   const tagOf = (s) => createHash('sha1').update(s).digest('base64url').slice(0, 12);
   let cache = null, cacheTag = '', known = catalog.stocks(), stockTimer = 0, keyTimer = 0;
   const keys = new Set();
@@ -19,10 +20,12 @@ export function createLive({ catalog, events, settings, pub, adm }) {
     }, 500);
   }
   /* 翻译：把站点、商品、展会里的文字收集起来，繁体自动转，英日用后台填的 */
-  const strings = () => collect(settings, catalog.list({ admin: true }), events.list());
+  const strings = () => collect(settings, catalog.list({ admin: true }), events.list(), posts.index());
   const tr = createTranslator(settings, strings);
+  const all = () => unique([...strings(), ...posts.strings()]);
+  const auto = createAuto({ settings, fetcher, missing: () => gaps(all(), settings.getTr()), done(lang, o) { settings.mergeTr({ [lang]: o }, true); tr.reset(); pub.emitSoon('site'); } });
   return {
-    build: 'src', strings, trJson: tr.json, translator: tr.lookup,
+    build: 'src', strings: all, auto, trJson: tr.json, translator: tr.lookup,
     mailOrder() {}, // 由访客接口那边装上真正的发信函数
     catalogJson() {
       if (cachedDay !== day()) { cache = null; cachedDay = day(); } // 过了零点，结束的展会要消失
@@ -39,15 +42,17 @@ export function createLive({ catalog, events, settings, pub, adm }) {
       const now = await this.snapshot(lang);
       return `{"tag":${JSON.stringify(now.tag)},"build":"${this.build}"${now.tag.c !== c ? `,"catalog":${now.catalog}` : ''}${now.tag.s !== s ? `,"site":${now.site},"tr":${now.tr}` : ''}}`;
     },
+    /** 一篇公告，连同这一篇要用的译文 */
+    async post(id, lang) { const post = posts.open(id); return { post, tr: await tr.table(lang, posts.strings(id)) }; },
     publicProduct(id) { const { status, sort, updatedAt, ...p } = catalog.get(id, true); return { ...p, off: status !== 'on' }; },
-    catalogChanged() { cache = null; tr.reset(); known = catalog.stocks(); pub.emitSoon('catalog'); adm.emitSoon('catalog'); },
-    siteChanged() { tr.reset(); pub.emit('site'); },
+    catalogChanged() { cache = null; tr.reset(); known = catalog.stocks(); pub.emitSoon('catalog'); adm.emitSoon('catalog'); auto.soon(); },
+    siteChanged() { tr.reset(); pub.emit('site'); auto.soon(); },
     orderChanged(o, isNew = false) {
       keys.add(o.watchKey);
       keyTimer ||= setTimeout(() => { keyTimer = 0; pub.emit('order', { keys: [...keys] }); keys.clear(); }, 300); // 合并推送，刷改单也放大不了
       adm.emit('order', { id: o.id, event: o.event?.id, isNew });
       stockChanged();
     },
-    close() { clearTimeout(stockTimer); clearTimeout(keyTimer); },
+    close() { auto.close(); clearTimeout(stockTimer); clearTimeout(keyTimer); },
   };
 }

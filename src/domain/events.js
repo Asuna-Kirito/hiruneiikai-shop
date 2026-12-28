@@ -65,8 +65,18 @@ export function createEvents(db) {
   }
   function putStock(eventId, skuId, stock) {
     if (stock === undefined) db.run('INSERT OR IGNORE INTO event_skus(event_id,sku_id,stock) VALUES(?,?,NULL)', eventId, skuId);
-    else db.run('INSERT INTO event_skus(event_id,sku_id,stock) VALUES(?,?,?) ON CONFLICT DO UPDATE SET stock=excluded.stock', eventId, skuId, stock);
+    else db.run('INSERT INTO event_skus(event_id,sku_id,stock) VALUES(?,?,?) ON CONFLICT DO UPDATE SET stock=excluded.stock, out_at=0, was=NULL', eventId, skuId, stock);
   }
+  /** 手动标售罄，和改回来。标之前的库存记在 was 里，恢复时原样放回去 */
+  function markOut(eventId, skuId, on) {
+    if (typeof on !== 'boolean') throw bad('开关不正确');
+    if (!isId(skuId) || !db.get('SELECT 1 FROM event_skus WHERE event_id=? AND sku_id=?', eventId, skuId)) throw new HttpError(404, 'SKU_NOT_FOUND', '这场没有这件商品');
+    if (on) db.run('UPDATE event_skus SET was=stock, stock=0, out_at=? WHERE event_id=? AND sku_id=? AND out_at=0', Date.now(), eventId, skuId);
+    else db.run('UPDATE event_skus SET stock=was, was=NULL, out_at=0 WHERE event_id=? AND sku_id=? AND out_at>0', eventId, skuId);
+  }
+  /** 现在手动标着售罄的 */
+  const outs = (scope = null) => db.all(`SELECT x.event_id AS event, x.sku_id AS sku, x.was, x.out_at AS at, e.name AS eventName, s.spec_name AS spec, s.product_id AS product, p.name FROM event_skus x JOIN events e ON e.id=x.event_id JOIN skus s ON s.id=x.sku_id AND s.deleted=0 JOIN products p ON p.id=s.product_id AND p.status<>'deleted'
+    WHERE x.out_at>0 AND e.status<>'deleted' AND (e.ends_on='' OR e.ends_on>=?)${scope ? ` AND e.id IN (${scope.map(Number).join(',') || '-1'})` : ''} ORDER BY x.out_at DESC LIMIT 100`, today());
   const goods = (id) => db.all('SELECT sku_id AS skuId, stock FROM event_skus WHERE event_id=?', id);
 
   /** 复制一场：地点和商品照搬，日期清空、先不显示 */
@@ -88,5 +98,5 @@ export function createEvents(db) {
     db.tx(() => { db.run("UPDATE events SET status='deleted', updated_at=? WHERE id=?", Date.now(), id); db.run('DELETE FROM event_skus WHERE event_id=?', id); db.run('DELETE FROM user_events WHERE event_id=?', id); });
     return e;
   }
-  return { get, list, listPublic, mustOpen, save, setGoods, putStock, goods, copy, setAccepting, remove };
+  return { get, list, listPublic, mustOpen, save, setGoods, putStock, markOut, outs, goods, copy, setAccepting, remove };
 }

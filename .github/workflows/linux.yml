@@ -1,0 +1,49 @@
+# 在真的 Linux 上走一遍：单元测试、Docker、一键部署、从旧版升级、升级失败退回、清空、示例包。
+# 只在手动点「Run workflow」时跑，平时提交不占用额度
+name: Linux 验证
+on: workflow_dispatch
+permissions: { contents: read }
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 26.15.1 }
+      - run: npm ci
+      - run: npm run pack
+      - run: npm test
+      - uses: actions/upload-artifact@v4
+        with: { name: pkg, path: dist/, retention-days: 1 }
+  node24:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24.24.0 }
+      - run: npm ci && npm run build && npm test
+  docker:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: mkdir -p data backups && sudo chown 1000:1000 data backups && docker compose up -d --build --wait --wait-timeout 120
+      - run: bash test/linux/docker.sh
+      - if: always()
+        run: docker compose ps; docker compose logs --tail 50
+  deploy:
+    runs-on: ubuntu-24.04
+    needs: test
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 26.15.1 }
+      - uses: actions/download-artifact@v4
+        with: { name: pkg, path: dist }
+      - run: bash test/linux/deploy.sh
+      - if: failure()
+        run: sudo journalctl -u shop -n 80 --no-pager; sudo ls -la /opt/shop /opt/shop/data

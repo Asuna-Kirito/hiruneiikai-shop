@@ -43,7 +43,7 @@ export function createOrders(db, events, { pickCode = () => pad4(randomInt(10000
       id: o.id, orderNo: o.order_no, pickupCode: o.pickup_code, watchKey: o.watch_key, customerLabel: o.customer_label, email: full ? o.email : maskEmail(o.email),
       event: e ? { id: e.id, name: e.name, city: e.city, place: e.place, booth: e.booth, hours: e.hours, startsOn: e.starts_on, endsOn: e.ends_on } : null, holdUntil: holdUntil(o, e),
       items: itemsOf(o.id).map(({ held, ...i }) => i), totalAmount: o.total_amount, status: o.status, version: o.version,
-      cancelBy: o.cancel_by, note: o.note, createdAt: o.created_at, updatedAt: o.updated_at, pickedUpAt: o.picked_up_at, cancelledAt: o.cancelled_at,
+      cancelBy: o.cancel_by, note: o.note, createdAt: o.created_at, updatedAt: o.updated_at, pickedUpAt: o.picked_up_at, cancelledAt: o.cancelled_at, archivedAt: o.archived_at,
     };
   };
   const byId = (id) => {
@@ -81,7 +81,10 @@ export function createOrders(db, events, { pickCode = () => pad4(randomInt(10000
 
   /* ---------- 写入 ---------- */
   function moveStock(eventId, deltas) {
-    for (const [skuId, d] of deltas) if (d) db.run('UPDATE event_skus SET stock = stock - ? WHERE event_id=? AND sku_id=? AND stock IS NOT NULL', d, eventId, skuId);
+    for (const [skuId, d] of deltas) if (d) {
+      db.run('UPDATE event_skus SET stock = stock - ? WHERE event_id=? AND sku_id=? AND stock IS NOT NULL AND out_at=0', d, eventId, skuId);
+      db.run('UPDATE event_skus SET was = MAX(0, was - ?) WHERE event_id=? AND sku_id=? AND was IS NOT NULL AND out_at>0', d, eventId, skuId); // 标了售罄的：退回来的先记着，不会自己又开卖
+    }
   }
   function writeItems(orderId, eventId, q) {
     for (const l of q.lines) {
@@ -186,7 +189,7 @@ export function createOrders(db, events, { pickCode = () => pad4(randomInt(10000
     const all = itemsOf(o.id), gone = all.filter((l) => l.skuId === skuId), left = all.filter((l) => l.skuId !== skuId);
     if (!gone.length) throw new HttpError(404, 'SKU_NOT_FOUND', '订单里没有这件商品');
     const told = `${gone[0].name} ${gone[0].spec} ×${gone.reduce((n, l) => n + l.qty, 0)}${why ? `：${why}` : ''}`;
-    if (soldOut) db.run('UPDATE event_skus SET stock=0 WHERE event_id=? AND sku_id=?', o.event_id, skuId);
+    if (soldOut) events.markOut(o.event_id, skuId, true);
     else moveStock(o.event_id, new Map([[skuId, -gone.filter((l) => l.held).reduce((n, l) => n + l.qty, 0)]]));
     db.run('DELETE FROM order_items WHERE order_id=? AND sku_id=?', o.id, skuId);
     log(o.id, who, '拿掉缺货', told);
@@ -209,7 +212,7 @@ export function createOrders(db, events, { pickCode = () => pad4(randomInt(10000
     const o = inScope(id, scope);
     if (o.status !== 'picked_up') throw new HttpError(409, 'NOT_PICKED_UP', '只有已取件的订单可以撤回');
     const taken = db.get("SELECT 1 FROM orders WHERE event_id=? AND pickup_code=? AND status='pending'", o.event_id, o.pickup_code);
-    db.run("UPDATE orders SET status='pending', picked_up_at=NULL, pending_since=?, pickup_code=?, updated_at=?, version=version+1 WHERE id=?",
+    db.run("UPDATE orders SET status='pending', picked_up_at=NULL, archived_at=0, pending_since=?, pickup_code=?, updated_at=?, version=version+1 WHERE id=?",
       Date.now(), taken ? newPickupCode(o.event_id) : o.pickup_code, Date.now(), id);
     log(id, who, '撤回取货', taken ? '原取件码已被占用，换了新码' : '');
     return { order: view(byId(id)), codeChanged: !!taken };
@@ -218,6 +221,30 @@ export function createOrders(db, events, { pickCode = () => pad4(randomInt(10000
     if (!Array.isArray(ids) || !ids.length || ids.length > 200 || !ids.every(isId)) throw bad('一次最多取消 200 笔');
     return db.tx(() => [...new Set(ids)].map((id) => db.get("SELECT * FROM orders WHERE id=? AND status='pending'", id)).filter(Boolean).map((o) => cancelRow(o, 'admin', text(note, '留言', 100), who)));
   };
+
+  /* ---------- 归档：结束了的收起来，平时的列表只剩要处理的 ---------- */
+  const DONE = "status<>'pending'";
+  const ids200 = (ids) => { if (!Array.isArray(ids) || !ids.length || ids.length > 200 || !ids.every(isId)) throw bad('一次最多 200 笔'); return [...new Set(ids)]; };
+  const archive = (ids, on, scope = null) => db.tx(() => ids200(ids).map((id) => inScope(id, scope)).filter((o) => o.status !== 'pending' && !!o.archived_at !== on)
+    .reduce((n, o) => { db.run('UPDATE orders SET archived_at=? WHERE id=?', on ? Date.now() : 0, o.id); return n + 1; }, 0));
+  /** 一次收起全部已取、已取消的；给了展会就只收那一场 */
+  const archiveAll = (event, scope = null) => Number(db.run(`UPDATE orders SET archived_at=? WHERE ${DONE} AND archived_at=0${isId(event) ? ' AND event_id=' + event : ''}${scope ? ` AND event_id IN (${scope.map(Number).join(',') || '-1'})` : ''}`, Date.now()).changes);
+  /** 结束满几天的自动归档。0 = 不自动 */
+  const autoArchive = (days, now = Date.now()) => (days ? Number(db.run(`UPDATE orders SET archived_at=? WHERE id IN (SELECT id FROM orders WHERE ${DONE} AND archived_at=0 AND updated_at<? LIMIT 500)`, now, now - days * 864e5).changes) : 0);
+  const wipe = (id) => { db.run('DELETE FROM order_items WHERE order_id=?', id); db.run('DELETE FROM order_log WHERE order_id=?', id); db.run('DELETE FROM orders WHERE id=?', id); };
+  /** 彻底删掉记录，测试单用。待取的不能删，先取消 */
+  const remove = (ids) => db.tx(() => ids200(ids).map(byId).map((o) => { if (o.status === 'pending') throw new HttpError(409, 'STILL_PENDING', `${o.pickup_code} 还没取，先取消再删`); const v = view(o); wipe(o.id); return v; }));
+  /** 早就结束的订单，把一步一步的记录并成一条，省地方。关键的人、时间、动作都还在 */
+  const squeeze = (before) => db.tx(() => {
+    const rows = db.all(`SELECT o.id FROM orders o WHERE o.${DONE} AND o.updated_at<? AND (SELECT COUNT(*) FROM order_log l WHERE l.order_id=o.id)>1 LIMIT 200`, before);
+    const at = new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+    for (const { id } of rows) {
+      const l = db.all('SELECT * FROM order_log WHERE order_id=? ORDER BY id', id), last = l.at(-1);
+      db.run('DELETE FROM order_log WHERE order_id=?', id);
+      db.run('INSERT INTO order_log(order_id,at,who,action,detail) VALUES(?,?,?,?,?)', id, last.at, '', '经过', l.map((x) => `${at.format(x.at).replace('/', '-')} ${x.who || '系统'} ${x.action}`).join(' → ').slice(0, 600));
+    }
+    return rows.length;
+  });
 
   /* ---------- 维护 ---------- */
   /** 过期没取的自动取消、退回库存；每次最多 100 笔，不长时间占锁。
@@ -230,7 +257,7 @@ export function createOrders(db, events, { pickCode = () => pad4(randomInt(10000
   /** 清理超过保存期的已结束订单，返回这一批删掉的数量 */
   const purge = (before) => db.tx(() => {
     const ids = db.all("SELECT id FROM orders WHERE created_at<? AND status<>'pending' ORDER BY created_at LIMIT 300", before);
-    for (const { id } of ids) { db.run('DELETE FROM order_items WHERE order_id=?', id); db.run('DELETE FROM order_log WHERE order_id=?', id); db.run('DELETE FROM orders WHERE id=?', id); }
+    for (const { id } of ids) wipe(id);
     return ids.length;
   });
   /** 订单结束一段时间后，抹掉邮箱：找回早就用不上了，留着只有泄露的风险。返回这一批抹了几笔 */
@@ -248,5 +275,5 @@ export function createOrders(db, events, { pickCode = () => pad4(randomInt(10000
     return view(o);
   }
   const contactOf = (id) => { const o = byId(id); return { email: o.email, lang: o.lang }; };
-  return { recover, replay, quote, create, update, lookup, byEmail, hintsByEmail, byEmailAndCode, byBoth, contactOf, removeItem, cancelByCustomer, cancelByAdmin, pickup, undoPickup, bulkCancel, expire, purge, forget, view };
+  return { recover, replay, quote, create, update, lookup, byEmail, hintsByEmail, byEmailAndCode, byBoth, contactOf, removeItem, cancelByCustomer, cancelByAdmin, pickup, undoPickup, bulkCancel, archive, archiveAll, autoArchive, remove, squeeze, expire, purge, forget, view };
 }

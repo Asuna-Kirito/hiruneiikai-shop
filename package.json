@@ -8,6 +8,12 @@
     "node": ">=22.13"
   },
   "devDependencies": {
+    "@tiptap/core": "^3.35.3",
+    "@tiptap/extension-image": "^3.35.3",
+    "@tiptap/extension-table": "^3.35.3",
+    "@tiptap/extensions": "^3.35.3",
+    "@tiptap/pm": "^3.35.3",
+    "@tiptap/starter-kit": "^3.35.3",
     "canvas-confetti": "^1.9.4",
     "esbuild": "^0.28.2",
     "gsap": "^3.15.1",
@@ -19,6 +25,7 @@
     "test:e2e": "node tools/build.js && node --test --test-concurrency=2 --test-timeout=90000 test/e2e/*.test.js",
     "build": "node tools/build.js",
     "backup": "node tools/backup.js",
-    "pack": "node tools/pack.js"
+    "pack": "node tools/pack.js",
+    "editor": "node tools/editor/build.js"
   }
 }

@@ -38,8 +38,8 @@ for (const flow of [false, true]) test(`各种窗口大小，每一页都不压�
   for (let i = 0; i < 9; i++) await s.product({ name: '镭射票特别长的名字' + i, tag: 'HOT' });
   for (let i = 1; i < 4; i++) await s.event({ name: '上海同人展第' + i + '回', city: '上海', place: '国家会展中心 3 号馆', booth: 'A12', hours: '10:00–16:30', startsOn: day(i * 4), endsOn: day(i * 4 + 1) });
   await s.admin('PUT', '/follow', { taobao: { url: 'https://shop1.taobao.com/' }, pdd: { url: 'https://mobile.yangkeduo.com/' }, qq: { no: '123456789', question: 'x', answers: ['x'] } });
-  const { site } = await s.admin('GET', '/settings'), blocks = site.blocks.map((b) => b.type === 'news' ? { ...b, items: Array.from({ length: 12 }, (_, i) => ({ id: '', date: day(-i), tag: '通知', text: '第' + i + '条公告', body: '内容' })) } : b.type === 'text' ? { ...b, body: '我们是画星野的同人社团。\n'.repeat(6) } : b);
-  await s.admin('PUT', '/site', { ...site, blocks });
+  const { site } = await s.admin('GET', '/settings'), blocks = site.blocks.map((b) => b.type === 'text' ? { ...b, body: '我们是画星野的同人社团。\n'.repeat(6) } : b);
+  await s.admin('PUT', '/site', { ...site, blocks }); for (let i = 0; i < 12; i++) await s.post({ date: day(-i), tag: '通知', title: '第' + i + '条公告', body: '内容' });
   const bad = [];
   for (const lang of flow ? ['zh-CN'] : ['zh-CN', 'en', 'ja']) {
     const c = await s.context({ viewport: { width: 1280, height: 800 }, reducedMotion: flow ? 'reduce' : 'no-preference' }); await c.addCookies([{ name: 'lang', value: lang, url: s.base }]); const p = await c.newPage();

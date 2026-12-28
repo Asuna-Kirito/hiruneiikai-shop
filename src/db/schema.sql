@@ -10,6 +10,7 @@ CREATE TABLE IF NOT EXISTS products (
   sort        INTEGER NOT NULL DEFAULT 0,                  -- 越大越靠前
   buy_limit   INTEGER NOT NULL DEFAULT 0,                  -- 每单限购，0 = 不限
   listed      INTEGER NOT NULL DEFAULT 0,                  -- 是否上架过；没上架过的草稿对外不可见
+  online      INTEGER NOT NULL DEFAULT 0,                  -- 网上也卖。链接可以晚点再补
   created_at  INTEGER NOT NULL,
   updated_at  INTEGER NOT NULL
 );
@@ -47,6 +48,8 @@ CREATE TABLE IF NOT EXISTS event_skus (
   event_id INTEGER NOT NULL REFERENCES events(id),
   sku_id   INTEGER NOT NULL REFERENCES skus(id),
   stock    INTEGER CHECK (stock IS NULL OR stock >= 0),
+  out_at   INTEGER NOT NULL DEFAULT 0,                     -- 手动标成售罄的时间；was 是标之前的库存，恢复时用
+  was      INTEGER,
   PRIMARY KEY (event_id, sku_id)
 ) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS ix_event_skus_sku ON event_skus(sku_id);
@@ -73,7 +76,8 @@ CREATE TABLE IF NOT EXISTS orders (
   cancelled_at    INTEGER,
   cancel_by       TEXT    NOT NULL DEFAULT '',             -- customer / admin / expired
   note            TEXT    NOT NULL DEFAULT '',             -- 摊主取消或拿掉商品时写给顾客的话
-  lang            TEXT    NOT NULL DEFAULT 'zh-CN'         -- 下单时用的语言，发邮件用
+  lang            TEXT    NOT NULL DEFAULT 'zh-CN',        -- 下单时用的语言，发邮件用
+  archived_at     INTEGER NOT NULL DEFAULT 0               -- 归档时间，0 = 没归档。归档的不出现在平时的列表里
 );
 -- 核心约束：同一场展会里，待取件订单的取件码不重复；取件或取消后自动释放
 CREATE UNIQUE INDEX IF NOT EXISTS ux_orders_event_code ON orders(event_id, pickup_code) WHERE status = 'pending';
@@ -89,6 +93,7 @@ CREATE INDEX IF NOT EXISTS ix_orders_tail ON orders(substr(order_no, 8));       
 CREATE INDEX IF NOT EXISTS ix_orders_visitor ON orders(visitor_id) WHERE status = 'pending';
 CREATE INDEX IF NOT EXISTS ix_orders_ip ON orders(ip_tag) WHERE status = 'pending';
 CREATE INDEX IF NOT EXISTS ix_orders_code   ON orders(pickup_code);
+CREATE INDEX IF NOT EXISTS ix_orders_shelf  ON orders(archived_at, status, id DESC, total_amount, event_id);
 
 -- 商品名/规格/价格都是下单时的快照，之后改价、改名、软删除都不影响
 CREATE TABLE IF NOT EXISTS order_items (
@@ -117,6 +122,22 @@ CREATE TABLE IF NOT EXISTS order_log (
 );
 CREATE INDEX IF NOT EXISTS ix_order_log ON order_log(order_id, id);
 
+-- 公告。正文是编辑器的结构化内容（JSON），不存 HTML
+CREATE TABLE IF NOT EXISTS posts (
+  id         TEXT    PRIMARY KEY,
+  title      TEXT    NOT NULL,
+  tag        TEXT    NOT NULL DEFAULT '',
+  date       TEXT    NOT NULL DEFAULT '',
+  cover      TEXT    NOT NULL DEFAULT '',
+  url        TEXT    NOT NULL DEFAULT '',
+  body       TEXT    NOT NULL DEFAULT '',
+  pin        INTEGER NOT NULL DEFAULT 0,
+  status     TEXT    NOT NULL DEFAULT 'draft' CHECK (status IN ('draft','on')),
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_posts ON posts(status, pin DESC, date DESC);
+
 -- 主页、规则、关注链接、邮箱等单份配置，都是一段 JSON
 CREATE TABLE IF NOT EXISTS config (k TEXT PRIMARY KEY, data TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT NOT NULL);
@@ -132,6 +153,8 @@ CREATE TABLE IF NOT EXISTS users (
   disabled   INTEGER NOT NULL DEFAULT 0,
   lead       INTEGER NOT NULL DEFAULT 0,
   expires_at INTEGER NOT NULL DEFAULT 0,                   -- 临时账号到期时间，0 = 长期
+  must_change INTEGER NOT NULL DEFAULT 0,                  -- 还在用装好时的初始密码：改掉之前什么都不能做
+  nudge      INTEGER NOT NULL DEFAULT 0,                   -- 用的是别人给的随机密码：提醒一次改掉，可以不改
   created_at INTEGER NOT NULL,
   login_at   INTEGER NOT NULL DEFAULT 0
 );
@@ -189,7 +212,8 @@ CREATE TABLE IF NOT EXISTS audit (
   at     INTEGER NOT NULL,
   who    TEXT    NOT NULL DEFAULT '',
   action TEXT    NOT NULL,
-  detail TEXT    NOT NULL DEFAULT ''
+  detail TEXT    NOT NULL DEFAULT '',
+  times  INTEGER NOT NULL DEFAULT 1                        -- 短时间内重复的同一件事合并成一条
 );
 CREATE INDEX IF NOT EXISTS ix_audit_at ON audit(at);
 

@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { createApp } from './src/app.js';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
-const envFile = path.join(root, '.env');
+const envFile = process.env.ENV_FILE || path.join(root, '.env'); // Docker 里代码目录是只读的，放在数据目录
 if (existsSync(envFile)) process.loadEnvFile(envFile);
 if (!process.env.ADMIN_PASSWORD) {
   const password = randomBytes(9).toString('base64url');

@@ -22,8 +22,8 @@ test('手机：手指滑够距离才翻，轻轻一碰会弹回', { skip: SAFARI
 });
 
 test('公告：展会自动出现、带摊位号；按标签筛；点开看全文；置顶在最前', async (t) => {
-  const s = await boot(t, { context: DESK }), p = s.page; await s.event({ name: '春季展', city: '成都', booth: 'B07', startsOn: day(9) }); const { site } = await s.admin('GET', '/settings');
-  await s.admin('PUT', '/site', { ...site, blocks: site.blocks.map((b) => (b.type === 'news' ? { ...b, items: [{ date: day(-1), tag: '更新', text: '普通一条', body: '', pin: false }, { date: day(-30), tag: '发售', text: '新刊发售', body: '全彩 40 页', url: 'https://example.com/a', pin: true }] } : b)) });
+  const s = await boot(t, { context: DESK }), p = s.page; await s.event({ name: '春季展', city: '成都', booth: 'B07', startsOn: day(9) });
+  await s.post({ date: day(-1), tag: '更新', title: '普通一条' }); await s.post({ date: day(-30), tag: '发售', title: '新刊发售', body: '全彩 40 页', url: 'https://example.com/a', pin: true });
   await p.goto(s.base + '/#news'); await until(p, 'news'); const l = () => p.locator('.board li span').allTextContents(); await p.waitForFunction(() => document.querySelectorAll('.board li').length === 3); assert.match((await l())[0], /新刊发售/); assert.match(await p.textContent('.soon'), /春季展[\s\S]*B07/);
   await p.click('[data-tag="展会"]'); assert.deepEqual(await l(), ['春季展']); await p.click('[data-tag=""]'); await p.click('.board li button >> nth=0'); await p.waitForSelector('.notice-pop:has-text("全彩 40 页") a[href="https://example.com/a"]');
 });
@@ -37,7 +37,7 @@ test('商品带一直往左走；鼠标放上停，移开继续；拖着走不�
 
 test('关注：点了才出二维码；QQ 答错晃一下、答对给群号；没设置的说明白', async (t) => {
   const s = await boot(t, { context: DESK }), p = s.page; await p.goto(s.base + '/#follow'); await until(p, 'follow'); await p.click('.door.taobao'); await p.waitForSelector('.toast:has-text("还没开")');
-  await s.admin('PUT', '/follow', { taobao: { url: 'https://shop1.taobao.com/' }, pdd: {}, qq: { no: '123456789', question: '她最喜欢做什么', answers: ['睡觉'] } }); await p.waitForFunction(() => document.querySelector('.door.qq small')?.textContent === '答题进群'); assert.ok(!(await p.content()).includes('123456789')); assert.equal(await p.locator('.qr-img').count(), 0); assert.equal(await now(p), 'follow', '后台一改，页面不会跳走');
+  await s.admin('PUT', '/follow', { taobao: { url: 'https://shop1.taobao.com/' }, pdd: {}, qq: { no: '123456789', kind: '', question: '她最喜欢做什么', answers: ['睡觉'] } }); await p.waitForFunction(() => document.querySelector('.door.qq small')?.textContent === '答题进群'); assert.ok(!(await p.content()).includes('123456789')); assert.equal(await p.locator('.qr-img').count(), 0); assert.equal(await now(p), 'follow', '后台一改，页面不会跳走');
   await p.click('.door.taobao'); await p.waitForSelector('.pop svg.qr-img'); await s.ctx.route(/taobao/, (r) => r.fulfill({ body: 'ok' })); const [w] = await Promise.all([s.ctx.waitForEvent('page'), p.click('.pop .btn')]); assert.match(w.url(), /shop1\.taobao/); await p.waitForSelector('.leave', { state: 'detached' }); await p.keyboard.press('Escape'); await p.waitForSelector('.pop', { state: 'detached' });
   await p.click('.door.qq'); await p.fill('.pop input', '吃'); await p.keyboard.press('Enter'); await p.waitForSelector('.pop .err:has-text("不对")'); await p.fill('.pop input', '睡觉'); await p.keyboard.press('Enter'); await p.waitForSelector('.group:has-text("123456789")');
   const h = await p.evaluate(() => { const a = document.querySelector('.ways-h h2').getBoundingClientRect(), b = document.querySelector('.door').getBoundingClientRect(); return Math.abs(a.left - b.left - 34); }); assert.ok(h < 3, '标题和第一扇门的上沿对齐');
@@ -74,7 +74,7 @@ test('背景画：每页一张，后台能换；特效开关记得住；标签�
 });
 
 test('全部公告：主页只放几条，「全部」页分页、筛选、展开、直达某一条', async (t) => {
-  const s = await boot(t, { context: DESK }), p = s.page, { site } = await s.admin('GET', '/settings'), items = Array.from({ length: 30 }, (_, i) => ({ date: day(-i * 20), tag: i % 3 ? '更新' : '发售', text: `第 ${i} 条`, body: `正文 ${i}`, pin: i === 7 })); await s.admin('PUT', '/site', { ...site, blocks: site.blocks.map((b) => (b.type === 'news' ? { ...b, items } : b)) });
+  const s = await boot(t, { context: DESK }), p = s.page; for (let i = 0; i < 30; i++) await s.post({ date: day(-i * 20), tag: i % 3 ? '更新' : '发售', title: `第 ${i} 条`, body: `正文 ${i}`, pin: i === 7 });
   await p.goto(s.base + '/#news'); await until(p, 'news'); assert.equal(await p.locator('.board li').count(), 6); await p.click('.board .more'); await p.waitForSelector('.newsroom article'); assert.equal(new URL(p.url()).pathname, '/news'); assert.equal(await p.locator('.newsroom article').count(), 12); assert.match(await p.textContent('.newsroom .yr'), /置顶/);
   await p.click('.newsroom article >> nth=1'); await p.waitForSelector('.newsroom article.on:has-text("正文 0")'); const link = p.url(); assert.match(link, /id=\w{8}/); await p.click('.pager [data-p="3"] >> nth=0'); await p.waitForFunction(() => document.querySelectorAll('.newsroom article').length === 6); await p.click('[data-tag=发售]'); await p.waitForFunction(() => [...document.querySelectorAll('.newsroom article i')].every((x) => x.textContent === '发售')); await p.goto(link); await p.waitForSelector('.newsroom article.on:has-text("正文 0")');
 });

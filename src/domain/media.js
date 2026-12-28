@@ -13,7 +13,7 @@ export function sniffImage(b) {
   return null;
 }
 
-export function createMedia(db, dir, settings) {
+export function createMedia(db, dir, settings, posts) {
   mkdirSync(dir, { recursive: true });
   const exists = (name) => !!db.get('SELECT 1 FROM media WHERE name=?', name);
   /** 先写临时文件再改名：写到一半断电或磁盘满，不会留下半张图 */
@@ -44,7 +44,7 @@ export function createMedia(db, dir, settings) {
     async remove(name) {
       if (!exists(name)) throw new HttpError(404, 'NOT_FOUND', '图片不存在');
       const url = '/uploads/' + name;
-      if (JSON.stringify([settings.getSite(), settings.getFollow()]).includes(url) || db.get("SELECT 1 FROM products WHERE status<>'deleted' AND instr(images, ?)", url)) throw new HttpError(409, 'IN_USE', '图片正在使用，先从商品或主页里移除');
+      if (JSON.stringify([settings.getSite(), settings.getFollow()]).includes(url) || posts.uses(url) || db.get("SELECT 1 FROM products WHERE status<>'deleted' AND instr(images, ?)", url)) throw new HttpError(409, 'IN_USE', '图片正在使用，先从商品、公告或主页里移除');
       db.run('DELETE FROM media WHERE name=?', name);
       await Promise.all([name, name + '.thumb', name + '.xs', name + '.mid'].map((f) => rm(path.join(dir, f), { force: true })));
     },

@@ -8,7 +8,7 @@ const NEW = 14 * 864e5, canHover = matchMedia('(hover: hover)').matches; // 触�
 export const stockAt = (p, eventId, skuId) => p.at[eventId]?.[skuId];
 export const soldAt = (p, eventId) => !!p.at[eventId];
 export const soldOut = (p, eventId) => soldAt(p, eventId) && p.skus.every((s) => { const n = stockAt(p, eventId, s.id); return n === 0 || n === undefined; });
-export const online = (p) => Object.keys(p.links).some((k) => k !== 'otherName');
+export const online = (p) => !!p.online;
 export const PLATFORMS = { taobao: ['淘宝', '淘'], pdd: ['拼多多', '拼'], booth: ['BOOTH', 'B'], amazon: ['亚马逊', 'A'], other: ['其他', '↗'] };
 export const linksOf = (p) => ['taobao', 'pdd', 'booth', 'amazon', 'other'].filter((k) => p.links[k]).map((k) => ({ kind: k, url: p.links[k], name: k === 'other' ? tx(p.links.otherName) : t(PLATFORMS[k][0]), mark: PLATFORMS[k][1] }));
 

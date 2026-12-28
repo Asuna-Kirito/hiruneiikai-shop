@@ -16,7 +16,7 @@ import { drawList, listActs, redraw } from '/js/shop/list.js';
 import { detailActs, forget } from '/js/shop/detail.js';
 import { cartActs, drawCart, dropQuote, loadQuote, startCart } from '/js/shop/cart.js';
 import { checkoutActs, recover } from '/js/shop/checkout.js';
-import { getOrders, mineActs, syncMine, syncOrder } from '/js/shop/mine.js';
+import { getGone, getOrders, mineActs, syncGone, syncMine, syncOrder } from '/js/shop/mine.js';
 import { ticketActs } from '/js/shop/ticket.js';
 
 const acts = { close, reload() { S.failed = null; drawList(); load(); }, ...listActs, ...stepActs, ...detailActs, ...cartActs, ...checkoutActs, ...mineActs, ...ticketActs };
@@ -69,11 +69,14 @@ live({
   },
   resume() { recover(); syncMine(); },
   async order(keys) {
+    const back = getGone().find((x) => keys.includes(x.watchKey));
+    if (back && !lock.busy) return void syncGone(back).catch(() => {});
     const o = getOrders().find((x) => keys.includes(x.watchKey));
     if (!o || lock.busy) return;
     const now = await syncOrder(o).catch(() => null);
     if (!now) return;
     if (o.status === 'pending' && now.status === 'picked_up') toast(t('取货完成，谢谢'));
+    if (o.status === 'picked_up' && now.status === 'pending') toast(t('摊主撤回了取货，这笔又是待取'), true);
     if (['order', 'orders'].includes(route().a)) show();
   },
 });

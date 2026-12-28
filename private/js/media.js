@@ -2,14 +2,15 @@
 import { $, html, icon, put } from '/js/lib/dom.js';
 import { ask, busy, pic, toast } from '/js/lib/ui.js';
 import { lightbox } from '/js/lib/lightbox.js';
-import { api, fail, view } from '/admin/js/core.js';
+import { api, ctx, fail, sw, view } from '/admin/js/core.js';
 import { chooseFiles, dropzone, uploadAll } from '/admin/js/upload.js';
 import { makeDrafts } from '/admin/js/products.js';
 
 let media = [], mediaMore = false;
 const chosen = [];
 export async function pageMedia() {
-  put(view, html`<div class="head"><h1>图片</h1></div><button class="drop" data-act="m-up">${icon('up')}拖进来，或点这里上传</button><div class="lib" id="lib"></div><div id="act"></div>`);
+  put(view, html`<div class="head"><h1>图片</h1></div><section class="box">${sw('keep', !!ctx.img?.keep, '保留原图')}<p class="hint">关着（推荐）：上传时自动缩到网页够用的尺寸、高质量压缩，肉眼几乎看不出差别，省流量也省硬盘。打开：原样存一份，点开看大图时用它，拍摄信息也会留着；列表里仍然用小图。只影响以后上传的图，背景大图始终压缩。</p></section><button class="drop" data-act="m-up">${icon('up')}拖进来，或点这里上传</button><div class="lib" id="lib"></div><div id="act"></div>`);
+  $('[name=keep]').onchange = async (e) => { const keep = e.target.checked; try { ctx.img = (await api('PUT', '/api/admin/image-options', { keep })).img; toast(keep ? '以后上传会保留原图' : '以后上传会自动压缩'); } catch (x) { e.target.checked = !keep; fail(x); } };
   dropzone($('.drop'), mediaAdd);
   chosen.length = 0; media = [];
   await mediaGet();

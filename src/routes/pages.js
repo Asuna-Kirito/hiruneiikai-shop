@@ -8,7 +8,7 @@ import { send, sendJson, serveFile } from '../lib/send.js';
 import { LIBS, loadBuild, sheets } from '../lib/assets.js';
 import { sniffImage } from '../domain/media.js';
 
-const ENTRY = { home: '/js/home/main.js', shop: '/js/shop/main.js', news: '/js/news/main.js', admin: '/admin/js/main.js', login: '/admin/js/login.js', reset: '/admin/js/reset.js' };
+const ENTRY = { home: '/js/home/main.js', shop: '/js/shop/main.js', news: '/js/news/main.js', lost: '/js/lost/main.js', admin: '/admin/js/main.js', login: '/admin/js/login.js', reset: '/admin/js/reset.js' };
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 /** 没登录也能拿到的后台文件，其余一律要登录 */
 const OPEN_FILES = new Set(['js/login.js', 'js/reset.js', 'css/login.css']), FOREVER = 'public, max-age=31536000, immutable';
@@ -48,7 +48,7 @@ export function createPages({ root, users, settings, media, health, live, imgHos
     return () => done;
   }
   const stamp = (u) => createHash('sha256').update(readFileSync(path.join(PUBLIC, u))).digest('hex').slice(0, 10); // 和 tools/build.js 里算法一致，否则预加载的字体会下两遍
-  const pages = { home: template(PUBLIC, 'home.html'), shop: template(PUBLIC, 'shop.html'), news: template(PUBLIC, 'news.html'), admin: template(PRIVATE, 'admin.html'), login: template(PRIVATE, 'login.html'), reset: template(PRIVATE, 'reset.html') };
+  const pages = { home: template(PUBLIC, 'home.html'), shop: template(PUBLIC, 'shop.html'), news: template(PUBLIC, 'news.html'), lost: template(PUBLIC, 'lost.html'), admin: template(PRIVATE, 'admin.html'), login: template(PRIVATE, 'login.html'), reset: template(PRIVATE, 'reset.html') };
   const inner = (req, res, name) => send(req, res, 200, 'text/html; charset=utf-8', pages[name]().replace('{{boot}}', JSON.stringify({ sw: !!man, fonts: ['/fonts/smiley.css'] })), { 'Cache-Control': 'no-cache', 'X-Page': name });
   /** 离线脚本：版本号写进去，发新版时浏览器才知道要更新 */
   const sw = () => readFileSync(path.join(PUBLIC, 'sw.js'), 'utf8').replace('{{build}}', live.build).replace('{{img}}', imgHost);
@@ -79,7 +79,20 @@ export function createPages({ root, users, settings, media, health, live, imgHos
     const vars = { lang, name: esc(x(site.name)), title: esc([x(site.name), site.circleName].filter(Boolean).join(' ')), desc: esc(x(site.tagline)), shop: esc(T['商店'] || '商店'), news: esc(T['全部公告'] || '全部公告'), cart: esc(T['购物车'] || '购物车'), nav: esc(T['主导航'] || '主导航'), boot };
     return pages[kind]().replace(/\{\{(\w+)\}\}/g, (_, k) => vars[k] ?? '');
   }
+  /** 404 和维护页。维护用 503：搜索引擎知道是暂时的，不会把网站从结果里删掉 */
+  function lost(req, res, kind, url) {
+    const lang = langOf(req, url), T = LOCALES[lang], t = (s) => T[s] || s, tx = live.translator(lang), site = settings.getSite(), m = settings.getMaint(), on = kind === 'maint';
+    const vars = { lang, kind, name: esc(tx(site.name)), title: esc([tx(site.name), site.circleName].filter(Boolean).join('  ')), head: esc(on ? t('网站升级中') : t('没有这个页面')), say: on ? `${esc(t('已经升级了'))} <time id="up" data-s="${Math.max(0, Math.floor((Date.now() - m.since) / 1000))}" data-u="${esc(['天', '小时', '分', '秒'].map(t).join('|'))}"></time>` : esc(t('网址可能写错了，或者内容已经撤下')),
+      more: on ? [m.text && esc(tx(m.text)), esc(t('敬请期待'))].filter(Boolean).join('<br>') : '', nav: on ? '' : `<a href="/">${esc(t('回首页'))}</a>`, boot: JSON.stringify({ lang }).replace(/</g, '\\u003c') };
+    send(req, res, on ? 503 : 404, 'text/html; charset=utf-8', pages.lost().replace(/\{\{(\w+)\}\}/g, (_, k) => vars[k] ?? ''), { 'Cache-Control': 'no-store', Vary: 'Cookie, Accept-Language', ...(on && { 'Retry-After': '600' }) });
+  }
+  const OPEN_PAGES = new Set(['/', '/news', '/shop', '/shop/online']);
   return async function serve(req, res, p, url) {
+    if (p === '/closed' || OPEN_PAGES.has(p)) {
+      const shut = settings.getMaint().on && !users.check(req); // 登录着后台的人照常看网站
+      if (shut) return lost(req, res, 'maint', url);
+      if (p === '/closed') return void res.writeHead(302, { Location: '/' }).end();
+    }
     if (imgHost && CDN_PATH.test(p)) res.setHeader('Access-Control-Allow-Origin', '*');
     if (p === '/') return page(req, res, 'home.html', url);
     if (p === '/news') return page(req, res, 'news.html', url);
@@ -117,7 +130,7 @@ export function createPages({ root, users, settings, media, health, live, imgHos
       const cc = url.searchParams.has('v') || p.startsWith('/fonts/s/') ? FOREVER : man && /^\/(img|vendor)\//.test(p) ? 'public, max-age=604800, stale-while-revalidate=2592000' : 'no-cache';
       if (await serveFile(req, res, PUBLIC, p.slice(1), cc)) return;
     }
-    if ((req.headers.accept || '').includes('text/html')) return void res.writeHead(302, { Location: '/' }).end();
+    if ((req.headers.accept || '').includes('text/html')) return lost(req, res, '404', url);
     send(req, res, 404, 'text/plain; charset=utf-8', '页面不存在');
   };
 }

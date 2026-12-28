@@ -1,8 +1,8 @@
 /* 公告栏：发售、展会、更新。左边列表按标签筛，右边是接下来的展会和摊位号 */
 import { $, $$, html, icon, put } from '/js/lib/dom.js';
-import { pic } from '/js/lib/ui.js';
-import { collect, detail, label } from '/js/lib/news.js';
+import { body, collect, detail, label } from '/js/lib/news.js';
 import { popup } from '/js/lib/site.js';
+import { zoom } from '/js/lib/lightbox.js';
 import { eventDays, shortDate } from '/js/lib/goods.js';
 import { t, tx } from '/js/lib/i18n.js';
 
@@ -23,6 +23,7 @@ document.addEventListener('click', (e) => {
   const g = e.target.closest('[data-tag]'), b = e.target.closest('[data-news]');
   if (g) { tag = g.dataset.tag; $$('[data-tag]').forEach((x) => x.setAttribute('aria-pressed', String(x === g))); put($('.board ul'), list()); $('.board ul').scrollTop = 0; }
   if (!b) return;
-  const n = items[b.dataset.news];
-  popup('doc notice-pop', html`${n.image && pic(n.image, tx(n.text), false)}<p class="meta">${n.tag && label(n)}<time>${shortDate(n.date)}</time></p><h2>${tx(n.text)}</h2>${detail(n)}`);
+  const n = items[b.dataset.news], d = popup('doc notice-pop', html`<p class="meta">${n.tag && label(n)}<time>${shortDate(n.date)}</time></p><h2>${tx(n.text)}</h2><div class="full">${detail(n)}</div>`), fill = () => d.isConnected && put($('.full', d), detail(n));
+  zoom(d);
+  if (n.more) body(n).then(fill, (x) => d.isConnected && put($('.full', d), html`<p class="mute">${x.message}</p>`));
 });

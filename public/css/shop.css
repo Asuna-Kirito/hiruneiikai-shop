@@ -148,3 +148,4 @@ input::placeholder { color: #6c77a6; }
 .sheet-foot .dot { background: var(--ink); }
 /* 纯白底上，商品卡用一圈细线和淡影托起来 */
 #list .tile { background: #fff; filter: drop-shadow(0 0 .6px #b9c6e6) drop-shadow(0 3px 7px rgb(39 51 111 / .09)); }
+.soon-buy { margin: 8px 2px 4px; min-height: 44px; display: grid; place-items: center; background: #f1f4fb; color: var(--mute); font: 400 16px/1.2 var(--art); }

@@ -12,6 +12,7 @@ f.addEventListener('submit', (e) => {
     f.password.select();
   }));
 });
+if (sessionStorage.said) { const e = $('.err', f); e.classList.add('ok'); e.textContent = sessionStorage.said; delete sessionStorage.said; f.addEventListener('submit', () => e.classList.remove('ok'), { once: true }); }
 $('#lost').onclick = () => swap(true);
 $('#back').onclick = () => swap(false);
 g.addEventListener('submit', (e) => {

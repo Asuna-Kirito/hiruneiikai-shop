@@ -72,5 +72,20 @@ export function panel({ title, data, draft = '', body, foot = '', setup, save, s
   if (saved && JSON.stringify(saved) !== base) toast('已恢复上次没保存的内容', false, { label: '丢弃', run: () => { store.del(key); d.close(); panel({ title, data, draft, body, foot, setup, save, saveText, closed }); } });
   return d;
 }
+/** 页码：首尾、前后各一页，中间省略 */
+export function pagerBox(page, pages, act) {
+  if (pages < 2) return '';
+  const l = [...new Set([1, page - 1, page, page + 1, pages])].filter((x) => x >= 1 && x <= pages).sort((a, b) => a - b), out = [];
+  l.forEach((x, i) => { if (i && x - l[i - 1] === 2) out.push(x - 1); else if (i && x - l[i - 1] > 2) out.push(0); out.push(x); });
+  return html`<nav class="pager" aria-label="页码"><button class="ico" data-act="${act}" data-p="${page - 1}" aria-label="上一页" ${raw(page <= 1 ? 'disabled' : '')}>${icon('left')}</button>${out.map((x) => (x ? html`<button class="num" data-act="${act}" data-p="${x}" ${raw(x === page ? 'aria-current="page"' : '')}>${x}</button>` : html`<i>…</i>`))}<button class="ico" data-act="${act}" data-p="${page + 1}" aria-label="下一页" ${raw(page >= pages ? 'disabled' : '')}>${icon('right')}</button></nav>`;
+}
+/** 居中的小窗 */
+export function popup(cls, body) {
+  const d = Object.assign(document.createElement('dialog'), { className: 'pop ' + cls });
+  put(d, html`<button class="ico pop-x" aria-label="关闭">${icon('x')}</button><div class="pop-in">${body}</div>`);
+  d.addEventListener('close', () => d.remove()); d.addEventListener('click', (e) => { if (e.target === d || e.target.closest('.pop-x')) d.close(); });
+  document.body.append(d); d.showModal();
+  return d;
+}
 /** 必填没填对时：光标跳过去，并说明原因 */
 export function stop(d, where, msg) { const el = d.querySelector(/^\w+$/.test(where) ? `[name=${where}]` : where); el?.focus(); el?.scrollIntoView({ block: 'center' }); toast(msg, true); return false; }
