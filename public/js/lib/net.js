@@ -8,3 +8,5 @@ export const measured = (ms) => { rtt = rtt ? Math.round(rtt * .4 + ms * .6) : m
 const nav = performance.getEntriesByType('navigation')[0];
 if (nav && !nav.workerStart && nav.responseStart > nav.requestStart) measured(Math.round(nav.responseStart - nav.requestStart)); // 页面从本机缓存出来的不能算
 export const level = () => (c?.saveData || /2g/.test(c?.effectiveType || '') || rtt > 1500 ? 2 : rtt > 500 || c?.effectiveType === '3g' ? 1 : 0);
+/** 省着来：网慢，而且人没有自己打开过特效。不下载动画库和装饰字体，用小一号的画 */
+export const lean = () => level() > 0 && store.get('fx', null) !== true;

@@ -2,6 +2,7 @@ import { $ } from '/js/lib/dom.js';
 import { api, sync } from '/js/lib/api.js';
 import { live } from '/js/lib/live.js';
 import { animate, decorate, paper } from '/js/lib/motion.js';
+import { lean } from '/js/lib/net.js';
 import { settled } from '/js/lib/load.js';
 import { chrome, conf, openFromUrl, refreshSite, takeSite } from '/js/lib/site.js';
 import { boot, tx } from '/js/lib/i18n.js';
@@ -21,7 +22,7 @@ function render() {
 }
 async function goods() { try { Object.assign(data, await api('GET', '/api/catalog')); render(); } catch { /* 拿不到商品时主页照常显示 */ } }
 
-Object.assign(data, boot.catalog); decorate(); root.classList.add('flow'); render(); openFromUrl();
+Object.assign(data, boot.catalog); decorate(); root.classList.add('flow'); if (lean()) root.classList.add('lean'); render(); openFromUrl();
 let moved = false; // 人自己滚过。/#follow 这种链接会让浏览器自动滚，不算
 const mark = (e) => { if (e.isTrusted) moved = true; };
 for (const ev of ['wheel', 'touchmove']) addEventListener(ev, mark, { passive: true, once: true });

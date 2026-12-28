@@ -18,7 +18,7 @@ async function store(name, key, res) {
   await c.put(key, res);
   if (CAP[name]) { const all = await c.keys(); for (const k of all.slice(0, Math.max(0, all.length - CAP[name]))) await c.delete(k); }
 }
-const bin = (p) => (p.startsWith('/admin/a/') ? ADMIN : /^\/uploads\/(xs|s)\//.test(p) ? SMALL : p.startsWith('/uploads/') ? LARGE : /^\/(a|fonts|img|vendor)\//.test(p) ? ASSET : '');
+const bin = (p) => (p.startsWith('/admin/a/') ? ADMIN : /^\/uploads\/(xs|s|m)\//.test(p) ? SMALL : p.startsWith('/uploads/') ? LARGE : /^\/(a|fonts|img|vendor)\//.test(p) ? ASSET : '');
 
 async function asset(req, name, url) {
   const hit = await find(name, req.url);
@@ -28,7 +28,7 @@ async function asset(req, name, url) {
     if (res.status === 200 && ['basic', 'cors'].includes(res.type)) store(name, req.url, res.clone()).catch(() => {});
     return res;
   } catch (e) {
-    const m = /^\/uploads\/(?:(?:xs|s)\/)?([^/]+)$/.exec(url.pathname); // 没网：同一张图别的尺寸也行
+    const m = /^\/uploads\/(?:(?:xs|s|m)\/)?([^/]+)$/.exec(url.pathname); // 没网：同一张图别的尺寸也行
     if (m) for (const [n, p] of [[SMALL, '/uploads/s/'], [LARGE, '/uploads/'], [SMALL, '/uploads/xs/']]) { const r = await find(n, url.origin + p + m[1]); if (r) return r; }
     throw e;
   }

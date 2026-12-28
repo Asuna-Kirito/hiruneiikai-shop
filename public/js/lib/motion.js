@@ -1,14 +1,16 @@
 /* 动效：点击、纸花、撕票、飞入购物车、列表切换。用 GSAP 和 canvas-confetti；减弱动态或库没加载到时全部静止 */
 import { $$ } from '/js/lib/dom.js';
 import { scene } from '/js/lib/scene.js';
+import { lean } from '/js/lib/net.js';
 import { store } from '/js/lib/store.js';
-import { boot } from '/js/lib/i18n.js';
-import { fonts, offline, script, worth } from '/js/lib/load.js';
+import { boot, t } from '/js/lib/i18n.js';
+import { toast } from '/js/lib/ui.js';
+import { fonts, offline, script, settled, worth } from '/js/lib/load.js';
 
 /** 用户要求减弱动态 */
 export const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 /** 顶栏的特效开关：粒子、视差、点击、纸花。记在这台设备上 */
-let fx = store.get('fx', true) !== false;
+let fx = store.get('fx', null) ?? !lean(); // 没自己选过，就看网络
 export const fxOn = () => fx;
 export function setFx(on) { fx = on; store.set('fx', on); paper?.fx(on); }
 /** 动画库，页面显示出来之后才加载。没到之前是空的，用到它的地方一律跳过动画 */
@@ -39,6 +41,7 @@ export function decorate() {
   const c = document.querySelector('#paper');
   if (c && !calm) { paper = scene(c); paper?.fx(fx); if (paper) c.classList.add('on'); }
   fonts(); offline();
+  if (lean() && !sessionStorage.lean) { try { sessionStorage.lean = 1; } catch {} settled.then(() => toast(t('网络较慢，已自动关闭特效'), false, { label: t('打开'), run: () => { setFx(true); location.reload(); } })); }
 }
 
 /** 点击：一圈网点从指尖散开，越远越小。元素提前建好反复用，不会边点边创建 */

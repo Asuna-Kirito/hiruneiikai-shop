@@ -1,6 +1,9 @@
 /* 翻页：一屏一页，带阻尼。滚一下只会把页面“拽”动一点，松手弹回；接着多滚几下才翻过去。
    一页里内容放不下时，先在页内滚到头，再开始计算阻尼。减弱动态时就是普通的上下滚动 */
 import { $, $$, html, put, raw } from '/js/lib/dom.js';
+import { far } from '/js/lib/far.js';
+import { lean } from '/js/lib/net.js';
+import { mid } from '/js/lib/ui.js';
 import { calm, gsap, paper } from '/js/lib/motion.js';
 
 /** 这一页背景画的镜头停在哪 */
@@ -12,7 +15,7 @@ export function createDeck(root, dots, onChange = () => {}, plain = false) {
   let size = 0, want = -1, at = 0, pull = 0, lock = false, quiet = 0, last = 0, relax = 0;
   const pages = () => [...root.children];
   const flow = plain || calm || !gsap;
-  root.classList.toggle('flow', flow); if (flow) paper?.off();
+  root.classList.toggle('flow', flow); if (flow) { paper?.off(); if (lean()) root.classList.add('lean'); }
   const scroller = (p) => p.querySelector('.page-in');
   const canScroll = (p, dir) => { const s = scroller(p); return dir > 0 ? s.scrollTop + s.clientHeight < s.scrollHeight - 2 : s.scrollTop > 2; };
   const modal = () => !!document.querySelector('dialog[open]');
@@ -87,7 +90,7 @@ export function createDeck(root, dots, onChange = () => {}, plain = false) {
       if (e.key === 'Home') go(0); else if (e.key === 'End') go(pages().length - 1); else if (dir) { e.preventDefault(); if (canScroll(p, dir)) scroller(p).scrollBy({ top: dir * scroller(p).clientHeight * .8, behavior: 'smooth' }); else go(at + dir); }
     });
   } else {
-    const io = new IntersectionObserver((l) => l.forEach((e) => { if (e.isIntersecting) { at = pages().indexOf(e.target); e.target.classList.add('in'); drawDots(); } }), { threshold: .5 });
+    const io = new IntersectionObserver((l) => l.forEach((e) => { if (e.isIntersecting) { at = pages().indexOf(e.target); e.target.classList.add('in'); const u = e.target.dataset.bg; if (u) e.target.style.background = `linear-gradient(#1c245866, #1c245866), url("${far(mid(u))}") ${e.target.dataset.bgx || 50}% 50%/cover`; drawDots(); } }), { threshold: .5 });
     new MutationObserver(() => pages().forEach((p) => io.observe(p))).observe(root, { childList: true });
     pages().forEach((p) => io.observe(p));
   }

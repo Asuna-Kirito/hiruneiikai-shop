@@ -30,7 +30,7 @@ export function adminSiteRoutes({ r, settings, media, feedback, mailer, live, au
   }, 'super');
 
   r.add('POST', '/api/admin/upload', async ({ req, query }) => ({ url: await media.add(await readBody(req, 8 * 1024 * 1024), query.get('name') || '') }));
-  r.add('POST', '/api/admin/upload/:name/thumb', async ({ req, params, query }) => { await media.addThumb(params.name, await readBody(req, 1024 * 1024), query.get('size') === 'xs'); return { ok: true }; });
+  r.add('POST', '/api/admin/upload/:name/thumb', async ({ req, params, query }) => { await media.addThumb(params.name, await readBody(req, 1024 * 1024), query.get('size')); return { ok: true }; });
   r.add('GET', '/api/admin/media', ({ query }) => media.list(Number(query.get('before'))));
   r.add('DELETE', '/api/admin/media/:name', async ({ params }) => { await media.remove(params.name); return { ok: true }; });
 

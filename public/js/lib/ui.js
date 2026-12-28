@@ -14,6 +14,8 @@ document.addEventListener('error', (e) => {
 }, true);
 /** 三档：xs 240 像素（约 8KB，网慢时的列表）、s 480 像素（列表、详情）、原图 1280 像素（点开放大才下载） */
 const tier = (size) => (u) => (u && u.startsWith('/uploads/') ? far(`/uploads/${size}/` + u.slice(9)) : u);
+/** 背景图的手机版，1600 像素 */
+export const mid = tier('m');
 export const small = tier('s'), tiny = tier('xs');
 /** 这次访问里先用哪档就一直用哪档，免得同一张图下两遍 */
 let slow = null;

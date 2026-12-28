@@ -110,3 +110,5 @@ html:has(#deck.flow), html:has(#deck.flow) body { height: auto; overflow: visibl
 @media (min-width: 700px) and (max-aspect-ratio: 86/100) { .who { text-align: center; align-self: center; } .hero .page-in { align-items: stretch; } .soonest { align-self: center; margin: 0; } .hero .intro { display: none; } }
 /* 关注、图集、图文都压在画上：字用白的 */
 .ways-h h2, .follow .more-links a, .say p, .gallery .hd h2, .text .hd h2 { color: #fff; text-shadow: 0 1px 14px rgb(16 14 44 / .65); } .ways-h span { color: #ffb3d2; } .follow .crest > i { filter: drop-shadow(0 2px 14px rgb(16 14 44 / .5)); background: linear-gradient(115deg, #ffc0da, #e2d6ff 50%, #b8e0ff); }
+/* 慢网：小一号的画 */
+#deck.lean .hero { background-image: url(/img/scene/hoshino-2-s.webp); } @media (max-width: 699px) { #deck.lean .hero { background-image: linear-gradient(#2d3c6b 27%, transparent 42%), url(/img/scene/hoshino-2-s.webp); } }

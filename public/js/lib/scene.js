@@ -3,6 +3,8 @@
    每页的图在后台「主页」里换；没换的用内置那幅画的不同位置。
    竖屏（手机、平板竖着拿）另有一套构图：画只占屏幕的一段，内容放在别处，互不遮挡。
    全部在显卡里算；没有 WebGL、要求减弱动态时，用样式里的静态图 */
+import { lean } from '/js/lib/net.js';
+import { mid } from '/js/lib/ui.js';
 import { far, near } from '/js/lib/far.js';
 
 /* 着色器共用：屏幕上的一点 → 画里的颜色 */
@@ -40,7 +42,7 @@ void main(){float z=.35+q.z*q.z*1.3,y=fract(q.y-t*(.006+.012*q.w)*z);
 const GLOW = 'precision mediump float;varying vec4 c;void main(){float e=length(gl_PointCoord-.5)*2.,x=smoothstep(1.,0.,e);x=x*x*.75+smoothstep(.42,.3,e)*.6;gl_FragColor=vec4(c.rgb*x*c.a,x*c.a*.55);}';
 
 /** 内置的那幅。换图时文件名也要换，否则看过的人拿到的是旧缓存。crop 是手机版截的那一段 */
-const OWN = { a: '/img/scene/hoshino-2.webp', small: '/img/scene/hoshino-2-m.webp', depth: '/img/scene/depth.webp', crop: [.14375, 0, .625, 1] };
+const OWN = { a: '/img/scene/hoshino-2.webp', small: '/img/scene/hoshino-2-m.webp', depth: '/img/scene/depth.webp', slim: '/img/scene/hoshino-2-s.webp', crop: [.14375, 0, .625, 1] };
 const NIGHT = [.13, .17, .36], PLUM = [.20, .08, .20], SKY = [.176, .235, .42];
 /* 每一页镜头停在哪：x y 是画面中心在画里的位置，z 放大几倍，w c 是蒙多少、什么颜色（内容多的页压暗一点，字才看得清）。
    at 是把 x 那一点放在屏幕横向的什么位置（不写就在正中），窗口宽窄变了脸也不会被裁掉。
@@ -58,7 +60,7 @@ export const tall = () => innerWidth / innerHeight < .86;
 export function scene(canvas) {
   const gl = canvas.getContext('webgl', { alpha: true, premultipliedAlpha: true, antialias: false, powerPreference: 'low-power' });
   if (!gl) return null;
-  const small = innerWidth < 700, touch = matchMedia('(hover: none)').matches;
+  const thin = lean(), small = innerWidth < 700 || thin, touch = matchMedia('(hover: none)').matches;
   /** 位置 0 固定给唯一的那个顶点属性 */
   function program(vs, fs, attr) {
     const pr = gl.createProgram();
@@ -88,7 +90,7 @@ export function scene(canvas) {
       return { tex: upload(() => gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, from)), ratio: i.naturalWidth / i.naturalHeight };
     }, () => (second ? null : load(src, true))); // 图片域名连不上，就回本站取
   }
-  const get = (url) => { const src = url || (small ? OWN.small : OWN.a); if (!art.has(src)) { const x = { tex: dark, ratio: 2, ok: false }; x.done = load(src).then((r) => { if (r) { Object.assign(x, r, { ok: true, at: performance.now() }); wake(1200); } return x; }); art.set(src, x); } return art.get(src); };
+  const get = (url) => { const src = (url && small ? mid(url) : url) || (thin ? OWN.slim : small ? OWN.small : OWN.a); if (!art.has(src)) { const x = { tex: dark, ratio: 2, ok: false }; x.done = load(src).then((r) => { if (r) { Object.assign(x, r, { ok: true, at: performance.now() }); wake(1200); } return x; }); art.set(src, x); } return art.get(src); };
 
   let raf = 0, last = 0, busy = 0, dpr = 1, half = 1, slow = 0, weak = false, dir = 1, start = -9e9, long = 1, prev = null, cur = null;
   const mouse = { x: -999, y: -999, tx: -999, ty: -999, f: 0, tf: 0, px: 0, py: 0 };
@@ -147,7 +149,7 @@ export function scene(canvas) {
   function wake(ms) { busy = Math.max(busy, performance.now() + ms); if (!raf && !dead && !document.hidden) { last = 0; raf = requestAnimationFrame(frame); } }
   function size() {
     dpr = Math.min(devicePixelRatio || 1, 2); canvas.width = Math.round(innerWidth * dpr * half); canvas.height = Math.round(innerHeight * dpr * half); gl.viewport(0, 0, canvas.width, canvas.height);
-    grain = small ? 7 : innerWidth > 1700 ? 12 : 10; const nx = Math.ceil(innerWidth / grain), ny = Math.ceil(innerHeight / grain); // 粒子和格子一一对应，碎开前后颜色接得上
+    grain = innerWidth < 700 ? 7 : innerWidth > 1700 ? 12 : 10; const nx = Math.ceil(innerWidth / grain), ny = Math.ceil(innerHeight / grain); // 粒子和格子一一对应，碎开前后颜色接得上
     if (F && count !== nx * ny) { count = nx * ny; const a = new Float32Array(count * 4); for (let i = 0; i < count; i++) { a[i * 4] = (i % nx + .5) * grain / innerWidth; a[i * 4 + 1] = (Math.floor(i / nx) + .5) * grain / innerHeight; a[i * 4 + 2] = Math.random(); a[i * 4 + 3] = Math.random(); } if (bits) gl.deleteBuffer(bits); bits = buffer(a); }
   }
   async function show(name, d = 1, bg = null, ms = 1250) {
@@ -166,7 +168,7 @@ export function scene(canvas) {
   return {
     show,
     /** 提前把别的页的图取好，翻过去时不用等 */
-    ahead: (l) => l.reduce((p, u) => p.then(() => get(u).done), Promise.resolve()),
+    ahead: (l) => thin ? 0 : l.reduce((p, u) => p.then(() => get(u).done), Promise.resolve()),
     fx(on) { fx = on; if (!on) mouse.f = mouse.tf = 0; wake(800); },
     /** 不翻页的场合用不着它，彻底停掉 */
     off() { dead = true; cancelAnimationFrame(raf); canvas.remove(); },

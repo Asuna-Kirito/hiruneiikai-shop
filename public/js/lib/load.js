@@ -1,10 +1,10 @@
 /* 首屏之后才加载的东西：动画库、装饰字体、离线缓存。网络很差时，前两样只在本机已经有的情况下才用 */
 import { boot } from '/js/lib/i18n.js';
 import { far, near } from '/js/lib/far.js';
-import { level } from '/js/lib/net.js';
+import { lean, level } from '/js/lib/net.js';
 
 const have = async (urls) => { try { for (const u of urls) if (!(await caches.match(u))) return false; return true; } catch { return false; } };
-export const worth = async (urls) => level() < 2 || have(urls);
+export const worth = async (urls) => !lean() || have(urls);
 const add = (src) => new Promise((ok, no) => document.head.append(Object.assign(document.createElement('script'), { src, onload: ok, onerror: no })));
 export const script = (src) => add(far(src)).catch((e) => (far(src) === src ? Promise.reject(e) : add(src)));
 /** 页面自己要的都到齐了，再轮到不急的 */

@@ -101,13 +101,13 @@ export function createPages({ root, users, settings, media, health, live, imgHos
       if (await serveFile(req, res, PRIVATE, f, 'no-store')) return;
     } else if (p.startsWith('/uploads/') && direct(req)) {
       throw new HttpError(403, 'FORBIDDEN', '图片不能单独打开');
-    } else if (/^\/uploads\/(xs|s)\//.test(p)) {
+    } else if (/^\/uploads\/(xs|s|m)\//.test(p)) {
       // xs 弱网用的小图，s 列表图。没有对应的一档就给大一档的，最后给原图
       const [, , size, name] = p.split('/');
       if (!/^[a-f0-9]{32}\.\w+$/.test(name)) throw new HttpError(404, 'NOT_FOUND', '图片不存在');
-      for (const ext of size === 'xs' ? ['.xs', '.thumb'] : ['.thumb']) {
+      for (const ext of { xs: ['.xs', '.thumb'], s: ['.thumb'], m: ['.mid'] }[size]) {
         const buf = await readFile(path.join(media.dir, name + ext)).catch(() => null);
-        if (buf) return send(req, res, 200, 'image/' + sniffImage(buf).replace('jpg', 'jpeg'), buf, { 'Cache-Control': ext === '.xs' || size === 's' ? FOREVER : 'no-cache' });
+        if (buf) return send(req, res, 200, 'image/' + sniffImage(buf).replace('jpg', 'jpeg'), buf, { 'Cache-Control': ext === '.xs' || size !== 'xs' ? FOREVER : 'no-cache' });
       }
       if (await serveFile(req, res, media.dir, name, 'no-cache')) return;
     } else if (p.startsWith('/uploads/')) {
