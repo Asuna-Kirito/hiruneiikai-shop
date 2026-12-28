@@ -4,7 +4,7 @@ import { far, near } from '/js/lib/far.js';
 import { lean, level } from '/js/lib/net.js';
 
 const have = async (urls) => { try { for (const u of urls) if (!(await caches.match(u))) return false; return true; } catch { return false; } };
-export const worth = async (urls) => !lean() || have(urls);
+export const worth = async (urls) => level() < 2 || !lean() || have(urls);
 const add = (src) => new Promise((ok, no) => document.head.append(Object.assign(document.createElement('script'), { src, onload: ok, onerror: no })));
 export const script = (src) => add(far(src)).catch((e) => (far(src) === src ? Promise.reject(e) : add(src)));
 /** 页面自己要的都到齐了，再轮到不急的 */

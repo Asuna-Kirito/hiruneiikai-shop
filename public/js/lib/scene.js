@@ -42,7 +42,7 @@ void main(){float z=.35+q.z*q.z*1.3,y=fract(q.y-t*(.006+.012*q.w)*z);
 const GLOW = 'precision mediump float;varying vec4 c;void main(){float e=length(gl_PointCoord-.5)*2.,x=smoothstep(1.,0.,e);x=x*x*.75+smoothstep(.42,.3,e)*.6;gl_FragColor=vec4(c.rgb*x*c.a,x*c.a*.55);}';
 
 /** 内置的那幅。换图时文件名也要换，否则看过的人拿到的是旧缓存。crop 是手机版截的那一段 */
-const OWN = { a: '/img/scene/hoshino-2.webp', small: '/img/scene/hoshino-2-m.webp', depth: '/img/scene/depth.webp', slim: '/img/scene/hoshino-2-s.webp', crop: [.14375, 0, .625, 1] };
+const OWN = { a: '/img/scene/hoshino-2.webp', small: '/img/scene/hoshino-2-m.webp', depth: '/img/scene/depth.webp', slim: '/img/scene/hoshino-2-s.webp', wide: '/img/scene/hoshino-2-w.webp', crop: [.14375, 0, .625, 1] };
 const NIGHT = [.13, .17, .36], PLUM = [.20, .08, .20], SKY = [.176, .235, .42];
 /* 每一页镜头停在哪：x y 是画面中心在画里的位置，z 放大几倍，w c 是蒙多少、什么颜色（内容多的页压暗一点，字才看得清）。
    at 是把 x 那一点放在屏幕横向的什么位置（不写就在正中），窗口宽窄变了脸也不会被裁掉。
@@ -60,7 +60,7 @@ export const tall = () => innerWidth / innerHeight < .86;
 export function scene(canvas) {
   const gl = canvas.getContext('webgl', { alpha: true, premultipliedAlpha: true, antialias: false, powerPreference: 'low-power' });
   if (!gl) return null;
-  const thin = lean(), small = innerWidth < 700 || thin, touch = matchMedia('(hover: none)').matches;
+  const thin = lean(), touch = matchMedia('(hover: none)').matches;
   /** 位置 0 固定给唯一的那个顶点属性 */
   function program(vs, fs, attr) {
     const pr = gl.createProgram();
@@ -70,7 +70,7 @@ export function scene(canvas) {
     const u = {}; for (let i = 0; i < gl.getProgramParameter(pr, gl.ACTIVE_UNIFORMS); i++) { const { name } = gl.getActiveUniform(pr, i); u[name] = gl.getUniformLocation(pr, name); }
     return { pr, u };
   }
-  const P = program(QUAD, PAINT, 'p'), G = program(SPARK, GLOW, 'q'), F = gl.getParameter(gl.MAX_VERTEX_TEXTURE_IMAGE_UNITS) > 1 ? program(BURST, DOT, 'q') : null, N = small ? 26 : 54;
+  const P = program(QUAD, PAINT, 'p'), G = program(SPARK, GLOW, 'q'), F = gl.getParameter(gl.MAX_VERTEX_TEXTURE_IMAGE_UNITS) > 1 ? program(BURST, DOT, 'q') : null, N = innerWidth < 700 ? 26 : 54;
   if (!P || !G) return null;
   for (const X of [P, F]) if (X) { gl.useProgram(X.pr); gl.uniform1i(X.u.A, 0); gl.uniform1i(X.u.D, 1); }
   const buffer = (data) => { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW); return b; };
@@ -90,7 +90,8 @@ export function scene(canvas) {
       return { tex: upload(() => gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, from)), ratio: i.naturalWidth / i.naturalHeight };
     }, () => (second ? null : load(src, true))); // 图片域名连不上，就回本站取
   }
-  const get = (url) => { const src = (url && small ? mid(url) : url) || (thin ? OWN.slim : small ? OWN.small : OWN.a); if (!art.has(src)) { const x = { tex: dark, ratio: 2, ok: false }; x.done = load(src).then((r) => { if (r) { Object.assign(x, r, { ok: true, at: performance.now() }); wake(1200); } return x; }); art.set(src, x); } return art.get(src); };
+  const cropped = () => innerWidth < 700 && tall(); // 只有手机竖着拿才用裁过的那张，宽屏用整幅
+  const get = (url) => { const src = (url && (thin || innerWidth < 700) ? mid(url) : url) || (cropped() ? (thin ? OWN.slim : OWN.small) : thin ? OWN.wide : OWN.a); if (!art.has(src)) { const x = { tex: dark, ratio: 2, ok: false }; x.done = load(src).then((r) => { if (r) { Object.assign(x, r, { ok: true, at: performance.now() }); wake(1200); } return x; }); art.set(src, x); } return art.get(src); };
 
   let raf = 0, last = 0, busy = 0, dpr = 1, half = 1, slow = 0, weak = false, dir = 1, start = -9e9, long = 1, prev = null, cur = null;
   const mouse = { x: -999, y: -999, tx: -999, ty: -999, f: 0, tf: 0, px: 0, py: 0 };
@@ -99,7 +100,7 @@ export function scene(canvas) {
   function aim(name, bg) {
     const up = tall(), v = { t: 0, b: 1, base: NIGHT, c: NIGHT, name, bg, ...((up ? TALL : WIDE)[name] || (up ? TALL : WIDE).page) };
     if (bg?.url) Object.assign(v, { x: bg.x, y: .5, z: 1, at: name === 'hero' && !up ? .6 : .5, w: Math.min(v.w, .4) }, name === 'hero' && { t: 0 });
-    v.art = get(bg?.url); v.own = !bg?.url;
+    v.art = get(bg?.url); v.own = !bg?.url; v.crop = v.own && cropped() ? OWN.crop : [0, 0, 1, 1];
     return v;
   }
   /** 画比框宽时横向只看得到一段，x 决定看哪一段 */
@@ -107,13 +108,13 @@ export function scene(canvas) {
     const ratio = c.own ? 1600 / 750 : c.art.ratio, fr = innerWidth / (innerHeight * (c.b - c.t)), z = c.z * more;
     let vw = fr / ratio, vh = 1; if (vw > 1) { vh = 1 / vw; vw = 1; }
     vw /= z; vh /= z;
-    const cx = c.x - ((c.at ?? .5) - .5) * vw, [lo, , wide] = c.own && small ? OWN.crop : [0, 0, 1]; // 手机版只截了一段，别取到外面去
+    const cx = c.x - ((c.at ?? .5) - .5) * vw, [lo, , wide] = c.crop; // 手机版只截了一段，别取到外面去
     return [Math.max(lo + vw / 2, Math.min(lo + wide - vw / 2, cx)), Math.max(vh / 2, Math.min(1 - vh / 2, c.y)), vw, vh];
   }
   function put(X, c, more) {
     const { u } = X;
     gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, c.own ? depth : flat); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, c.art.tex);
-    gl.uniform4fv(u.cam, camera(c, more)); gl.uniform4fv(u.crop, c.own && small ? OWN.crop : [0, 0, 1, 1]); gl.uniform2f(u.r, innerWidth, innerHeight); gl.uniform2f(u.par, mouse.px * -.022, mouse.py * -.022); gl.uniform2f(u.span, c.t, c.b); gl.uniform1f(u.w, c.w); gl.uniform3fv(u.tint, c.c); gl.uniform3fv(u.base, c.base);
+    gl.uniform4fv(u.cam, camera(c, more)); gl.uniform4fv(u.crop, c.crop); gl.uniform2f(u.r, innerWidth, innerHeight); gl.uniform2f(u.par, mouse.px * -.022, mouse.py * -.022); gl.uniform2f(u.span, c.t, c.b); gl.uniform1f(u.w, c.w); gl.uniform3fv(u.tint, c.c); gl.uniform3fv(u.base, c.base);
   }
   const attr = (b, n) => { gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, n, gl.FLOAT, false, 0, 0); };
   /** 画一幕。k 从 0 到 1 是从完整碎到飞光；-1 是完整的。拼起来就是倒着放 */
