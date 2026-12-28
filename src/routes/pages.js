@@ -25,7 +25,9 @@ function modules(root, entry) {
   return [...seen].map((f) => `<link rel="modulepreload" href="${f}">`).join('');
 }
 
-export function createPages({ root, users, settings, media, health, live }) {
+/** 图片域名上只有这些：图片、字体、打包好的脚本样式 */
+export const CDN_PATH = /^\/(uploads|img|fonts|a)\//;
+export function createPages({ root, users, settings, media, health, live, imgHost }) {
   const LOCALES = { 'zh-CN': {}, ...Object.fromEntries(['zh-TW', 'en', 'ja'].map((l) => [l, JSON.parse(readFileSync(path.join(root, 'src/locales', l + '.json'), 'utf8'))])) };
   const PUBLIC = path.join(root, 'public'), PRIVATE = path.join(root, 'private');
   const built = loadBuild(root), man = built?.manifest;
@@ -39,7 +41,8 @@ export function createPages({ root, users, settings, media, health, live }) {
     let n = 0;
     const html = raw.replace(/<link rel="stylesheet" href="([^"]+)">/g, () => (n++ ? '' : `<link rel="stylesheet" href="${css}">`)).replace(`src="${entry}"`, `src="${man.js[entry]}"`)
       .replace(/(<link rel="preload" href=")(\/fonts\/[^"]+)"/g, (_, h, u) => `${h}${u}?v=${stamp(u)}"`);
-    const pre = [man.js[entry], ...man.preload[entry]].map((f) => `<link rel="modulepreload" href="${f}">`).join('');
+    let pre = [man.js[entry], ...man.preload[entry]].map((f) => `<link rel="modulepreload" href="${f}">`).join('');
+    if (imgHost) pre = `<link rel="preconnect" href="${imgHost}" crossorigin><link rel="preconnect" href="${imgHost}">` + pre;
     const done = html.includes('{{preload}}') ? html.replace('{{preload}}', pre) : html.replace('</head>', pre + '</head>');
     if (!all.length) throw new Error(file + ' 没有样式');
     return () => done;
@@ -48,7 +51,7 @@ export function createPages({ root, users, settings, media, health, live }) {
   const pages = { home: template(PUBLIC, 'home.html'), shop: template(PUBLIC, 'shop.html'), news: template(PUBLIC, 'news.html'), admin: template(PRIVATE, 'admin.html'), login: template(PRIVATE, 'login.html'), reset: template(PRIVATE, 'reset.html') };
   const inner = (req, res, name) => send(req, res, 200, 'text/html; charset=utf-8', pages[name]().replace('{{boot}}', JSON.stringify({ sw: !!man, fonts: ['/fonts/smiley.css'] })), { 'Cache-Control': 'no-cache', 'X-Page': name });
   /** 离线脚本：版本号写进去，发新版时浏览器才知道要更新 */
-  const sw = () => readFileSync(path.join(PUBLIC, 'sw.js'), 'utf8').replace('{{build}}', live.build);
+  const sw = () => readFileSync(path.join(PUBLIC, 'sw.js'), 'utf8').replace('{{build}}', live.build).replace('{{img}}', imgHost);
 
   /** 图片只给本站页面用：别的网站引用、直接在地址栏打开，都不给 */
   const direct = (req) => ['document', 'iframe', 'embed', 'object'].includes(req.headers['sec-fetch-dest']) || req.headers['sec-fetch-site'] === 'cross-site';
@@ -71,12 +74,13 @@ export function createPages({ root, users, settings, media, health, live }) {
   function make(kind, lang, first) {
     // 商品直接写进页面：弱网一个来回要一两秒，少一次请求就早一两秒看到东西
     const { site } = JSON.parse(first.site), tr = JSON.parse(first.tr), T = LOCALES[lang], x = (s) => tr[s] || s;
-    const extra = { lang, t: T, tag: first.tag, build: live.build, sw: !!man, libs: man ? man.libs[kind] : LIBS[kind], fonts: man ? [man.fonts] : ['/fonts/smiley.css', '/css/fonts-more.css', '/css/fonts.css'], ...(man && kind === 'home' && { shop: [man.js[ENTRY.shop], ...man.preload[ENTRY.shop], man.css['public/shop.html']] }) };
+    const extra = { lang, t: T, tag: first.tag, build: live.build, sw: !!man, img: imgHost, libs: man ? man.libs[kind] : LIBS[kind], fonts: man ? [man.fonts] : ['/fonts/smiley.css', '/css/fonts-more.css', '/css/fonts.css'], ...(man && kind === 'home' && { shop: [man.js[ENTRY.shop], ...man.preload[ENTRY.shop], man.css['public/shop.html']] }) };
     const boot = `${first.site.slice(0, -1)},"tr":${first.tr},"catalog":${first.catalog},${JSON.stringify(extra).slice(1)}`.replace(/</g, '\\u003c');
-    const vars = { lang, title: esc([x(site.name), site.circleName].filter(Boolean).join(' ')), desc: esc(x(site.tagline)), shop: esc(T['商店'] || '商店'), news: esc(T['全部公告'] || '全部公告'), cart: esc(T['购物车'] || '购物车'), nav: esc(T['主导航'] || '主导航'), boot };
+    const vars = { lang, name: esc(x(site.name)), title: esc([x(site.name), site.circleName].filter(Boolean).join(' ')), desc: esc(x(site.tagline)), shop: esc(T['商店'] || '商店'), news: esc(T['全部公告'] || '全部公告'), cart: esc(T['购物车'] || '购物车'), nav: esc(T['主导航'] || '主导航'), boot };
     return pages[kind]().replace(/\{\{(\w+)\}\}/g, (_, k) => vars[k] ?? '');
   }
   return async function serve(req, res, p, url) {
+    if (imgHost && CDN_PATH.test(p)) res.setHeader('Access-Control-Allow-Origin', '*');
     if (p === '/') return page(req, res, 'home.html', url);
     if (p === '/news') return page(req, res, 'news.html', url);
     if (p === '/shop' || p === '/shop/online') return page(req, res, 'shop.html', url);

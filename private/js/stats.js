@@ -21,8 +21,10 @@ export async function pageStats(quiet) {
   const mb = (n) => (n > 1e9 ? (n / 1e9).toFixed(1) + ' GB' : Math.round(n / 1e6) + ' MB'), hrs = (s) => (s > 86400 ? Math.floor(s / 86400) + ' 天' : Math.floor(s / 3600) + ' 小时');
   const line = (k, v, bad) => html`<li><span>${k}</span><span class="${bad ? 'bad' : ''}">${v}</span></li>`, nil = html`<p class="mute">暂无</p>`;
   put($('#sb'), html`<div class="nums">${num('订单', d.orders)}${num('金额', yuan(d.amount))}${num('客单价', yuan(d.average))}${num('已取', d.picked)}${num('待取', d.pending)}${num('取消', d.cancelled)}${num('平均取货', d.waitMs ? (d.waitMs < 36e5 ? Math.round(d.waitMs / 6e4) + ' 分' : d.waitMs < DAY ? (d.waitMs / 36e5).toFixed(1) + ' 时' : (d.waitMs / DAY).toFixed(1) + ' 天') : '–')}</div>
+    ${d.shows.length > 0 && html`<section class="box shows-b"><h2>各场实时<small>有人下单、取货会自动更新</small></h2><div class="showgrid">${d.shows.map((x) => { const all = x.picked + x.pending, pc = all ? Math.round(x.picked / all * 100) : 0; return html`<button data-act="st-ev" data-id="${x.id}" aria-pressed="${String(String(x.id) === f.event)}"><b>${x.name || '–'}</b><small>${[x.city, x.startsOn && x.startsOn.slice(5) + (x.endsOn > x.startsOn ? ' 到 ' + x.endsOn.slice(5) : '')].filter(Boolean).join('　')}</small>
+      <span class="pc"><strong class="num">${pc}%</strong>提货率</span><i class="bar" style="--p:${pc}%"></i><dl><div><dt>已取</dt><dd>${x.picked}</dd></div><div><dt>待取</dt><dd>${x.pending}</dd></div><div><dt>取消</dt><dd>${x.cancelled}</dd></div><div><dt>已收</dt><dd>${yuan(x.got)}</dd></div><div><dt>待收</dt><dd>${yuan(x.due)}</dd></div></dl></button>`; })}</div></section>`}
     <div class="duo"><section><h2>订单数</h2><div class="plot" id="p1"></div></section><section><h2>金额</h2><div class="plot" id="p2"></div></section></div>
-    <div class="duo"><section><h2>卖得最好</h2>${d.top.length ? rank(d.top, 'qty') : nil}</section>${d.places.length > 1 && html`<section><h2>各场对比</h2>${rank(d.places, 'orders')}</section>`}
+    <div class="duo"><section><h2>卖得最好</h2>${d.top.length ? rank(d.top, 'qty') : nil}</section>
       <section><h2>快没货了</h2>${d.low.length ? html`<ul class="kvs">${d.low.map((x) => html`<li><a href="#/products/${x.id}">${x.name} ${x.spec}<small>${x.event}</small></a><span class="${x.stock ? '' : 'bad'}">${x.stock ? '剩 ' + x.stock : '售罄'}</span></li>`)}</ul>` : html`<p class="mute">库存充足</p>`}</section>
       ${sys && html`<section><h2>服务器</h2><ul class="kvs">${line('状态', sys.healthy ? '正常' : '数据库写入失败', !sys.healthy)}${line('已运行', hrs(sys.uptime))}${line('在线访客', sys.online)}${line('响应延迟', sys.lagMs + ' ms', sys.lagMs > 200)}${line('内存', mb(sys.memory))}${line('数据库', `${mb(sys.dbSize)}，${sys.orders} 笔`)}${line('磁盘剩余', sys.diskFree == null ? '–' : mb(sys.diskFree), sys.diskFree < 1e9)}${line('最近备份', sys.backup ? sys.backup.slice(0, 10) : '还没有', !sys.backup)}${sys.mail && line('待发邮件', sys.mail.waiting + (sys.mail.lastError ? '，' + sys.mail.lastError : ''), !!sys.mail.lastError)}</ul></section>`}</div>
     ${log && html`<section class="box"><h2>操作记录</h2>${log.length ? html`<ul class="kvs log">${log.slice(0, 60).map((x) => html`<li><span>${when(x.at).slice(5)}　${x.who || '–'}</span><span>${x.action} ${x.detail}</span></li>`)}</ul>` : nil}</section>`}
@@ -30,3 +32,5 @@ export async function pageStats(quiet) {
   chart($('#p1'), d, 'orders', (v) => v + ' 笔');
   chart($('#p2'), d, 'amount', yuan);
 }
+/** 点某一场只看这一场，再点一次看全部 */
+export const statActs = { 'st-ev'(b) { f.event = f.event === b.dataset.id ? '' : b.dataset.id; pageStats(); } };

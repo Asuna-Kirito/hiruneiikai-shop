@@ -1,7 +1,8 @@
 import { $ } from '/js/lib/dom.js';
 import { api, sync } from '/js/lib/api.js';
 import { live } from '/js/lib/live.js';
-import { animate, decorate } from '/js/lib/motion.js';
+import { animate, decorate, paper } from '/js/lib/motion.js';
+import { settled } from '/js/lib/load.js';
 import { chrome, conf, openFromUrl, refreshSite, takeSite } from '/js/lib/site.js';
 import { boot, tx } from '/js/lib/i18n.js';
 import { data, focusPage, renderPages } from '/js/home/blocks.js';
@@ -11,12 +12,12 @@ const root = $('#deck'), foot = $('#foot'), preview = new URLSearchParams(locati
 let deck = null;
 function render() {
   const id = deck?.id;
-  document.title = [tx(conf.site.name), conf.site.circleName].filter(Boolean).join(' ');
+  document.title = tx(conf.site.name);
   foot.remove(); // 页脚住在最后一页里，重画前先拿出来
   const moved = renderPages(root);
   root.lastElementChild.querySelector('.page-in').append(foot);
   chrome('home');
-  if (deck && moved) deck.keep(id);
+  if (deck && moved) deck.keep(id); else deck?.refresh();
 }
 async function goods() { try { Object.assign(data, await api('GET', '/api/catalog')); render(); } catch { /* 拿不到商品时主页照常显示 */ } }
 
@@ -30,6 +31,7 @@ const paging = (async () => {
   if (page) { scrollTo(0, 0); renderPages(root, true); root.lastElementChild.querySelector('.page-in').append(foot); }
   deck = createDeck(root, $('#dots'), (i, el) => { focusPage(el); document.body.dataset.page = el?.id || ''; }, !page);
   deck.settle();
+  settled.then(() => paper?.ahead([...root.children].map((p) => p.dataset.bg))); // 网不忙了，把后面几页的图先取好
   if (location.hash.length > 1) deck.to(location.hash.slice(1), true); // /#follow 这类链接
 })();
 

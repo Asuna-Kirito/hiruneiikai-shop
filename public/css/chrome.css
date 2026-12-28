@@ -16,8 +16,8 @@ main { flex: 1 0 auto; overflow-x: clip; }
 /* 主页：整张画铺满（lib/scene.js）。画到之前先是一张 34 像素的模糊小样，直接写在这里，不用等 */
 #paper { position: fixed; inset: 0; z-index: -2; width: 100%; height: 100%; }
 .is-home { background: #1d2a55 url(data:image/webp;base64,UklGRv4AAABXRUJQVlA4IPIAAACQBQCdASoiABAAPs1QoEynpKMiNUgA8BmJbACo+aglANpEeGtQmb/z8zzVTaq2PS4L/YWyAAD+3JFPFBZdQOEuFEQp1WJcpsDW8HIYp1J8kcS3bj4KMfBmNJ+zD15VoRGf26ua5wzK/fvm/bQoCDpqb75bg2L3gqNG8v/USnrOkm07dOMa2XyEsPRELWpweU0LawoG5C27xbthnSdYfaV5qmtcKC6HqZGCsigIfbSh+OOv0D7XIIWLUFkzXhsVCqIH90CA1xRqQ2Drn/0ov34YGgZtAygh3+WZKwdN1CYKlUOzPm/PHVbMHZJn9AlX1lIAAA==) center/cover fixed; }
-/* 其余页面：干净的白底，两角一点粉和蓝 */
-.is-shop, .is-plain { background: radial-gradient(60vw 50vh at 100% 0, #ffe9f2 0, transparent 70%) fixed, radial-gradient(60vw 60vh at 0 100%, #e6f3ff 0, transparent 70%) fixed, #fdfdff; }
+/* 其余页面：纯白 */
+.is-shop, .is-plain { background: #fff; }
 
 /* 段落标题：大号英文描边滚动 + 中文艺术字 */
 .hd { position: relative; display: flex; align-items: flex-end; min-height: 92px; margin-bottom: 26px; }
@@ -137,3 +137,5 @@ dialog { padding: 0; border: 0; background: none; color: var(--ink); max-width: 
 }
 @keyframes leave { to { transform: translateX(-6%); } }
 @keyframes enter { from { clip-path: polygon(130% 0, 130% 0, 100% 100%, 100% 100%); } to { clip-path: polygon(0 0, 130% 0, 100% 100%, -30% 100%); } }
+.fx-btn { display: grid; place-items: center; width: 44px; height: 44px; } .fx-btn .i { width: 22px; height: 22px; } .fx-btn[aria-pressed=true] .i { fill: var(--gold); } .fx-btn[aria-pressed=false] { color: var(--mute); }
+@media (max-width: 420px) { .top nav .fx-btn .i { display: block; } .top nav a { padding: 0 8px; } }

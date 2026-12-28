@@ -30,7 +30,7 @@ document.addEventListener('click', (e) => {
   if (n) open = open === n.dataset.n ? '' : n.dataset.n; else if (g) { tag = g.dataset.tag; page = 1; open = ''; } else if (p && !p.disabled) { page = Number(p.dataset.p); open = ''; } else return;
   keep(); draw(); if (p) scrollTo({ top: 0, behavior: 'instant' });
 });
-const site = () => { document.title = `${t('全部公告')} ${tx(conf.site.name)}`; chrome('news'); draw(); };
+const site = () => { document.title = tx(conf.site.name); chrome('news'); draw(); };
 put(box, ''); decorate(); site(); draw(true);
 sync().then((r) => { if (r.catalog) events = r.catalog.events; if (r.site) takeSite(r); if (r.catalog || r.site) site(); }).catch(() => {});
 live({ catalog: () => api('GET', '/api/catalog').then((r) => { events = r.events; draw(); }).catch(() => {}), site: () => refreshSite().then(site).catch(() => {}) });

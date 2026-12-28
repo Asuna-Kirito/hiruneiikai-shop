@@ -15,9 +15,9 @@ if (!process.env.ADMIN_PASSWORD) {
   console.log('首次启动：已生成随机后台密码，写在 .env 的 ADMIN_PASSWORD 里，可自行修改后重启。');
 }
 
-const { PORT = '3000', HOST = '0.0.0.0', DATA_DIR = './data', ADMIN_USER = 'admin', ADMIN_PASSWORD, TRUST_PROXY } = process.env;
+const { PORT = '3000', HOST = '0.0.0.0', DATA_DIR = './data', ADMIN_USER = 'admin', ADMIN_PASSWORD, TRUST_PROXY, IMG_HOST = '' } = process.env;
 const app = createApp({
-  dataDir: path.resolve(root, DATA_DIR), adminUser: ADMIN_USER, adminPassword: ADMIN_PASSWORD, trustProxy: TRUST_PROXY === '1',
+  dataDir: path.resolve(root, DATA_DIR), adminUser: ADMIN_USER, adminPassword: ADMIN_PASSWORD, trustProxy: TRUST_PROXY === '1', imgHost: IMG_HOST.replace(/\/$/, ''),
 });
 app.server.on('error', (e) => {
   console.error(e.code === 'EADDRINUSE' ? `端口 ${PORT} 已被别的程序占用，请在 .env 里把 PORT 改成别的数字（例如 3100）再启动。` : e);

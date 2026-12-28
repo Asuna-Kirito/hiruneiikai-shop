@@ -23,7 +23,7 @@ export async function pageHome() {
   const changed = JSON.stringify(doc) !== JSON.stringify(site);
   put(view, html`<div class="head"><h1>主页</h1><a class="ico" href="/" target="_blank" aria-label="打开主页" title="打开主页">${icon('eye')}</a></div>
     <div class="stage on"><div><section class="box"><h2>首屏</h2><div class="two">${field('中文名', input('name', doc.name, 'maxlength="16"'))}${field('英文名', input('circleName', doc.circleName, 'maxlength="24"'))}</div>${field('白色条里的字', input('tagline', doc.tagline, 'maxlength="40"'))}
-        ${field('社团介绍', html`<textarea name="intro" maxlength="300">${doc.intro}</textarea>`)}<div class="f">首屏大图<div id="slides" class="fit"></div><div id="slx"></div><small>铺满整个首屏。不传就用内置的星野。横图最好，宽 1920 以上；传两张以上会轮流换</small></div>${sw('watermark', doc.watermark, '以后上传的图自动加水印')}<p class="hint">原图不会上传，网站上只有缩小压缩过的版本（首屏 1920，其余 1280 像素）；别的网站引用、直接打开图片地址都会被拒绝。截图拦不住，介意就打开水印。</p>${field('公告', input('notice', doc.notice, 'maxlength="60" placeholder="显示在每页最上面，留空就不显示"'))}</section>
+        ${field('社团介绍', html`<textarea name="intro" maxlength="300">${doc.intro}</textarea>`)}<div class="f">首屏大图<div id="slides" class="fit"></div><div id="slx"></div><small>铺满整个首屏。不传就用内置的星野。横图最好，宽 2560 左右最清楚；传两张以上会轮流换</small></div>${sw('watermark', doc.watermark, '以后上传的图自动加水印')}<p class="hint">原图不会上传，网站上只有缩小压缩过的版本（背景图 2560，其余 1280 像素）；别的网站引用、直接打开图片地址都会被拒绝。截图拦不住，介意就打开水印。</p>${field('公告', input('notice', doc.notice, 'maxlength="60" placeholder="显示在每页最上面，留空就不显示"'))}</section>
       <h2 class="sec">往下的每一页<small>按住左边拖动换顺序，没有内容的不显示</small></h2><div id="blks"></div><div class="add">${Object.entries(TYPES).map(([k, v]) => html`<button class="btn soft sm" data-act="b-add" data-t="${k}">${icon('plus')}${v}</button>`)}</div>
       <h2 class="sec">说明页<small>页脚里的小字链接</small></h2><div id="pgs"></div><div class="add"><button class="btn soft sm" data-act="pg-add">${icon('plus')}说明页</button></div>
       <section class="box foot-set"><h2>页脚</h2>${field('版权声明', html`<textarea name="copyright" maxlength="600">${doc.copyright}</textarea>`)}<div class="two">${field('ICP 备案号', input('icp', doc.icp, 'maxlength="50"'))}${field('公安备案号', input('police', doc.police, 'maxlength="50"'))}</div><div class="f">其他链接<div id="lnk"></div><button class="btn soft sm" data-act="ln-add">${icon('plus')}链接</button><small>例如 B 站、微博、BOOTH 店铺，会显示在页脚「关注」下面</small></div></section>
@@ -43,13 +43,16 @@ function drawBlocks() {
     <button class="ico" data-act="b-show" data-id="${b.id}" aria-label="${b.on ? '隐藏' : '显示'}" title="${b.on ? '隐藏' : '显示'}">${icon(b.on ? 'eye' : 'off')}</button><button class="ico" data-act="b-del" data-id="${b.id}" aria-label="删除">${icon('trash')}</button></header>${opened === b.id && html`<div></div>`}</section>`));
   const b = doc.blocks.find((x) => x.id === opened), el = b && $(`.blk[data-id="${b.id}"] > div`);
   if (!el) return;
-  put(el, html`${field('标题', html`<input data-b="title" maxlength="30" value="${b.title}">`)}${AUTO[b.type] && html`<p class="hint">${AUTO[b.type]}</p>`}${b.type === 'text' && field('正文', html`<textarea data-b="body" maxlength="3000">${b.body}</textarea>`)}${('image' in b || b.type === 'gallery') && html`<div class="f">图片<div data-pics></div></div>`}${b.type === 'news' && html`<button class="btn soft sm" data-act="nw-add" style="margin-top:10px">${icon('plus')}写一条</button><div data-nw></div>`}`);
+  put(el, html`<div class="f">这一页的背景图<div data-bgpic class="fit"></div><div data-bgx></div><small>不传就用内置那幅画。横图、宽 2560 左右最清楚。每页放不同的图，翻页时会碎成粒子再拼出下一张</small></div>${field('标题', html`<input data-b="title" maxlength="30" value="${b.title}">`)}${AUTO[b.type] && html`<p class="hint">${AUTO[b.type]}</p>`}${b.type === 'text' && field('正文', html`<textarea data-b="body" maxlength="3000">${b.body}</textarea>`)}${('image' in b || b.type === 'gallery') && html`<div class="f">图片<div data-pics></div></div>`}${b.type === 'news' && html`<button class="btn soft sm" data-act="nw-add" style="margin-top:10px">${icon('plus')}写一条</button><div data-nw></div>`}`);
   el.oninput = (e) => {
     if (e.target.dataset.b) b[e.target.dataset.b] = e.target.value;
     else if (e.target.dataset.e) b.items[e.target.closest('[data-i]').dataset.i][e.target.dataset.e] = e.target.type === 'checkbox' ? e.target.checked : e.target.value;
     else return;
     touch();
   };
+  const bg = b.bg ? [b.bg] : [], spot = () => put($('[data-bgx]', el), b.bg ? html`<label class="focus"><img src="${b.bg}" alt="" style="object-position:${b.bgx ?? 50}% 50%"><span>手机上看哪一段</span><input type="range" min="0" max="100" value="${b.bgx ?? 50}" aria-label="手机上显示的位置"></label>` : '');
+  pics($('[data-bgpic]', el), bg, 1, () => { b.bg = bg[0] || ''; b.bgx ??= 50; spot(); touch(); }, 'wide'); spot();
+  $('[data-bgx]', el).oninput = (e) => { b.bgx = Number(e.target.value); $('[data-bgx] img', el).style.objectPosition = `${b.bgx}% 50%`; touch(); e.stopPropagation(); };
   const box = $('[data-pics]', el);
   if (box && b.type === 'gallery') {
     const l = b.images.map((g) => g.image);

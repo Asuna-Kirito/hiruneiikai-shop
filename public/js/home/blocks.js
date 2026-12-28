@@ -10,7 +10,7 @@ import { heroPage, startHero } from '/js/home/hero.js';
 import { newsPage } from '/js/home/news.js';
 
 export const data = { products: [], events: [] };
-const page = (b, cls, body) => html`<section class="page ${cls}" id="${b.id}" data-name="${tx(b.title) || t('图片')}"><div class="page-in">${body}</div></section>`;
+const page = (b, cls, body) => html`<section class="page ${cls}" id="${b.id}" data-bg="${b.bg}" data-bgx="${b.bgx}" data-name="${tx(b.title) || t('图片')}"><div class="page-in">${body}</div></section>`;
 
 const BLOCK = {
   news: (b) => newsPage(b, data.events),

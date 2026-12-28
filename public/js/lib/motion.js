@@ -1,11 +1,16 @@
 /* 动效：点击、纸花、撕票、飞入购物车、列表切换。用 GSAP 和 canvas-confetti；减弱动态或库没加载到时全部静止 */
 import { $$ } from '/js/lib/dom.js';
 import { scene } from '/js/lib/scene.js';
+import { store } from '/js/lib/store.js';
 import { boot } from '/js/lib/i18n.js';
 import { fonts, offline, script, worth } from '/js/lib/load.js';
 
 /** 用户要求减弱动态 */
 export const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+/** 顶栏的特效开关：粒子、视差、点击、纸花。记在这台设备上 */
+let fx = store.get('fx', true) !== false;
+export const fxOn = () => fx;
+export function setFx(on) { fx = on; store.set('fx', on); paper?.fx(on); }
 /** 动画库，页面显示出来之后才加载。没到之前是空的，用到它的地方一律跳过动画 */
 export let gsap = window.gsap;
 let loading, paperBits = null;
@@ -32,7 +37,7 @@ export let paper = null; // 背景画，只有主页有
 export function decorate() {
   document.documentElement.classList.add('js');
   const c = document.querySelector('#paper');
-  if (c && !calm) paper = scene(c);
+  if (c && !calm) { paper = scene(c); paper?.fx(fx); if (paper) c.classList.add('on'); }
   fonts(); offline();
 }
 
@@ -47,7 +52,7 @@ function clicks() {
   });
   let k = 0;
   addEventListener('pointerdown', (e) => {
-    if (!e.isPrimary || e.button || e.target.closest?.('input, textarea, select')) return;
+    if (!fx || !e.isPrimary || e.button || e.target.closest?.('input, textarea, select')) return;
     const p = pool[k++ % pool.length], hit = !!e.target.closest?.('button, a, label, summary'), R = hit ? 40 : 26;
     p.tl?.kill();
     topLayer().append(p.box); gsap.set(p.box, { x: e.clientX, y: e.clientY, autoAlpha: 1 });
@@ -59,7 +64,7 @@ function clicks() {
 
 /** 彩色三角纸花，从某一点迸开 */
 export function confetti(x, y, n = 90) {
-  if (calm || !paperBits) return;
+  if (calm || !fx || !paperBits) return;
   const c = document.createElement('canvas'), { create, shapeFromPath } = paperBits;
   c.className = 'fx'; topLayer().append(c);
   const fire = create(c, { resize: true, useWorker: false }), tri = shapeFromPath({ path: 'M0 10L5 0L10 10Z' }); // 不开 worker：安全策略不允许 blob 脚本

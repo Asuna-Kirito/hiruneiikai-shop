@@ -101,7 +101,7 @@ export function createSettings(db) {
       pages: list(b.pages ?? [], '说明页', 12).map((x) => ({ id: uniq(x.id, '说明页'), title: text(x.title, '说明页标题', 20, { required: true }), body: text(x.body, '说明页内容', 5000) })),
       blocks: list(b.blocks, '板块', 30).map((x) => {
         if (!Object.hasOwn(BLOCKS, x.type)) throw bad('板块类型不正确');
-        return { id: uniq(x.id, '板块'), type: x.type, on: x.on === true, title: text(x.title, '板块标题', 30), ...BLOCKS[x.type](x) };
+        return { id: uniq(x.id, '板块'), type: x.type, on: x.on === true, title: text(x.title, '板块标题', 30), bg: image(x.bg, '背景图'), bgx: Number.isInteger(x.bgx) && x.bgx >= 0 && x.bgx <= 100 ? x.bgx : 50, ...BLOCKS[x.type](x) };
       }),
     };
     write('site', s);

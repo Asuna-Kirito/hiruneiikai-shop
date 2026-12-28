@@ -2,6 +2,7 @@
    页面：先给本机存的，同时在后台取新的，下次打开就是新的；商品、价格由页面自己再核对一遍
    图片：小图最多留 80 张、大图 12 张，旧的自动删，合计不超过 5MB 左右
    接口、下单、后台数据一律不碰 */
+const IMG = '{{img}}'; // 图片域名，没设就是空
 const PAGE = 'page', ASSET = 'asset', SMALL = 'small', LARGE = 'large', ADMIN = 'admin';
 const CAP = { [ASSET]: 60, [SMALL]: 80, [LARGE]: 12, [ADMIN]: 30 }, PAGES = ['/', '/shop', '/shop/online', '/news'];
 
@@ -23,8 +24,8 @@ async function asset(req, name, url) {
   const hit = await find(name, req.url);
   if (hit) return hit;
   try {
-    const res = await fetch(req);
-    if (res.status === 200 && res.type === 'basic') store(name, req.url, res.clone()).catch(() => {});
+    const res = await (url.origin === IMG ? fetch(url.href, { mode: 'cors', credentials: 'omit' }) : fetch(req));
+    if (res.status === 200 && ['basic', 'cors'].includes(res.type)) store(name, req.url, res.clone()).catch(() => {});
     return res;
   } catch (e) {
     const m = /^\/uploads\/(?:(?:xs|s)\/)?([^/]+)$/.exec(url.pathname); // 没网：同一张图别的尺寸也行
@@ -40,7 +41,7 @@ async function fetchPage(path, name = PAGE) {
 }
 self.addEventListener('fetch', (e) => {
   const { request: req } = e, url = new URL(req.url);
-  if (req.method !== 'GET' || url.origin !== location.origin) return;
+  if (req.method !== 'GET' || (url.origin !== location.origin && url.origin !== IMG)) return;
   if (req.mode === 'navigate') {
     if (url.pathname === '/admin') e.respondWith(fetchPage('/admin', ADMIN).catch(async () => (await find(ADMIN, '/admin')) || Response.error()));
     if (!PAGES.includes(url.pathname) || url.searchParams.has('preview')) return;
@@ -64,7 +65,7 @@ self.addEventListener('message', (e) => {
   if (!Array.isArray(e.data?.keep)) return;
   e.waitUntil((async () => {
     for (const u of e.data.keep.slice(0, 120)) {
-      const url = new URL(u, location.origin), name = bin(url.pathname);
+      const url = new URL(u, location.origin), name = bin(url.pathname); if (url.origin !== location.origin && url.origin !== IMG) continue;
       try {
         if (PAGES.includes(url.pathname)) { if (!(await find(PAGE, url.pathname))) await fetchPage(url.pathname); } else if (url.pathname === '/admin') await fetchPage('/admin', ADMIN);
         else if (name && !(await find(name, url.href))) { const r = await fetch(url.href, { cache: 'force-cache' }); if (r.status === 200) await store(name, url.href, r); } // 浏览器刚下过，这里不会再走网络

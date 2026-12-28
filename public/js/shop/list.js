@@ -17,7 +17,7 @@ let openSpec = 0, city = '', shown = ''; // shown：上次画的是哪一批，�
 export function drawHead() {
   const e = event(), edit = getEditing(), multi = S.events.length > 1 && !edit, choosing = S.mode === 'pickup' && S.products && !e; // 还没选展会时，分类和搜索没有意义
   if (!$('.hd', $('#band'))) { put($('#band'), hd(t('商店'), 'SHOP')); $('.hd', $('#band')).classList.add('in'); }
-  document.title = `${t(S.mode === 'online' ? '网购' : '现场取货')} ${tx(conf.site.name)}`;
+  document.title = tx(conf.site.name);
   // 场次条：只有一场、又没填时间地点时不显示，免得和左边的“现场取货”重复
   const info = e ? [eventDays(e), eventPlace(e), tx(e.hours)].filter(Boolean) : [];
   put($('#place'), S.mode === 'pickup' && e && (multi || info.length) ? html`${icon('pin')}<b>${tx(e.name)}</b><span>${info.map((x) => html`<i>${x}</i> `)}</span>${multi && html`<button data-act="events">${t('换一场')}</button>`}` : ''); $('#place').hidden = !$('#place').innerHTML;
@@ -54,7 +54,7 @@ function extra(p, fav) {
   return html`${like}<div class="quick"><button class="spec" data-act="spec" data-id="${p.id}" data-keep="${p.id}" aria-expanded="${String(openSpec === p.id)}"></button></div>${openSpec === p.id && html`<div class="specs">${specs(p)}</div>`}`;
 }
 const specs = (p) => html`<ul>${p.skus.map((s) => html`<li><span>${tx(s.specName)}<b class="num">${cost(s.price)}</b></span>${step(s.id, `${tx(p.name)} ${tx(s.specName)}`)}</li>`)}</ul>`;
-const card = (p, fav = new Set(getFav())) => tile(p, { out: S.mode === 'pickup' && soldOut(p, S.event), extra: extra(p, fav), href: '#/p/' + p.id });
+const card = (p, fav = new Set(getFav()), i = 9) => tile(p, { first: i < 4, out: S.mode === 'pickup' && soldOut(p, S.event), extra: extra(p, fav), href: '#/p/' + p.id });
 function drawSpecs() { // 多规格的按钮上显示这件商品一共加了几件
   for (const b of $$('.spec', view)) { const n = countOf(Number(b.dataset.id)); if (b.dataset.n === String(n)) continue; b.dataset.n = n; put(b, html`${t('选规格')}${n > 0 && html`<span class="dot">${n}</span>`}`); }
 }
@@ -90,7 +90,7 @@ export function drawList(dir = 1) {
   const now = hit.slice((S.page - 1) * SIZE, S.page * SIZE), key = [S.mode, S.event, S.cat, S.sort, S.page].join();
   if (!now.some((p) => p.id === openSpec)) openSpec = 0;
   const some = S.products.some(inMode);
-  (shown === key ? patch : put)(view, now.length ? html`<div class="grid" id="list">${now.map((p) => card(p, fav))}</div>${pager(pages)}`
+  (shown === key ? patch : put)(view, now.length ? html`<div class="grid" id="list">${now.map((p, i) => card(p, fav, i))}</div>${pager(pages)}`
     : empty(!some ? (S.mode === 'online' ? t('网店还没上架') : t('这场还没上架')) : S.cat === FAV && !S.q ? t('还没有喜欢的') : t('没有找到'), !some ? '' : html`<button class="btn soft" data-act="clear">${t('清空条件')}</button>`));
   drawSteps(view); drawSpecs();
   if (shown !== key) { shown = key; swap(view, dir); }

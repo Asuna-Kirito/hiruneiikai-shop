@@ -3,6 +3,7 @@ import { $, html, icon, patch, put, raw } from '/js/lib/dom.js';
 import { api } from '/js/lib/api.js';
 import { store } from '/js/lib/store.js';
 import { busy, toast } from '/js/lib/ui.js';
+import { calm, fxOn, setFx } from '/js/lib/motion.js';
 import { boot, lang, LANGS, setLang, setTable, t, tx } from '/js/lib/i18n.js';
 
 export const conf = boot.site ? boot : { site: { blocks: [], pages: [], links: [] }, rules: {}, follow: { taobao: {}, pdd: {}, qq: {} } };
@@ -24,11 +25,13 @@ export const lockup = (cls = '') => { const s = conf.site, name = tx(s.name); re
 export const mark = () => html`<span class="mark"><b>${tx(conf.site.name)}</b><small>${conf.site.circleName}</small></span>`;
 export const hd = (title, en, extra = '') => html`<div class="hd"><em aria-hidden="true"><span>${(en + ' ').repeat(8)}</span></em><h2>${title}</h2>${extra}</div>`;
 
-export function chrome(cur) {
+let here = '';
+export function chrome(cur = here) {
+  here = cur;
   const s = conf.site, on = (k) => raw(k === cur ? 'aria-current="page"' : '');
   patch($('#brand'), mark());
   patch($('#nav'), html`<a href="/" ${on('home')}>${icon('home')}${t('主页')}</a><a href="/shop#/" ${on('shop')}>${icon('grid')}${t('商店')}</a>
-    <span class="lang"><button aria-haspopup="true" aria-expanded="false" aria-label="${t('语言')}" data-lang-open>${icon('globe')}<span>${{ 'zh-CN': '简', 'zh-TW': '繁', en: 'EN', ja: '日' }[lang]}</span></button><span class="lang-menu" hidden>${Object.entries(LANGS).map(([k, n]) => html`<button data-lang="${k}" lang="${k}" ${raw(k === lang ? 'aria-current="true"' : '')}>${n}</button>`)}</span></span>`);
+    ${!calm && html`<button class="fx-btn" data-fx aria-pressed="${String(fxOn())}" aria-label="${t('特效')}" title="${fxOn() ? t('关闭特效') : t('打开特效')}">${icon(fxOn() ? 'spark' : 'spark0')}</button>`}<span class="lang"><button aria-haspopup="true" aria-expanded="false" aria-label="${t('语言')}" data-lang-open>${icon('globe')}<span>${{ 'zh-CN': '简', 'zh-TW': '繁', en: 'EN', ja: '日' }[lang]}</span></button><span class="lang-menu" hidden>${Object.entries(LANGS).map(([k, n]) => html`<button data-lang="${k}" lang="${k}" ${raw(k === lang ? 'aria-current="true"' : '')}>${n}</button>`)}</span></span>`);
   const n = $('#notice'), text = [s.acceptingOrders ? '' : t('暂停接单'), tx(s.notice)].filter(Boolean).join('　');
   n.hidden = !text; n.textContent = text;
   footer();
@@ -79,6 +82,7 @@ document.addEventListener('click', (e) => {
   if (p) openPage(p.dataset.page);
   if (e.target.closest('[data-feedback]')) openFeedback();
   if (l) return setLang(l.dataset.lang);
+  if (e.target.closest('[data-fx]')) { setFx(!fxOn()); chrome(); }
   if (menu) { const show = !!e.target.closest('[data-lang-open]') && menu.hidden; menu.hidden = !show; b.setAttribute('aria-expanded', String(show)); }
 });
 document.addEventListener('keydown', (e) => { const m = $('.lang-menu'); if (e.key === 'Escape' && m && !m.hidden) { m.hidden = true; $('[data-lang-open]').focus(); } });

@@ -6,7 +6,7 @@ import { api, can, ctx, fail, rawApi, route } from '/admin/js/core.js';
 import { forget, lost, read } from '/admin/js/away.js';
 import { audio } from '/admin/js/sound.js';
 import { fresh, liveOrders, loadOrders, orderActs, pageOrders } from '/admin/js/orders.js';
-import { pageStats } from '/admin/js/stats.js';
+import { pageStats, statActs } from '/admin/js/stats.js';
 import { drawProducts, editProduct, goods, loadProducts, pageProducts, productActs } from '/admin/js/products.js';
 import { eventActs, pageEvents } from '/admin/js/events.js';
 import { dirty, homeActs, pageHome } from '/admin/js/home.js';
@@ -24,7 +24,7 @@ const PAGES = {
 };
 const MAIN = 4; // 手机底部放得下的个数，其余收进“更多”
 const acts = {
-  ...orderActs, ...productActs, ...eventActs, ...homeActs, ...mediaActs, ...feedbackActs, ...userActs, ...meActs, ...trActs,
+  ...statActs, ...orderActs, ...productActs, ...eventActs, ...homeActs, ...mediaActs, ...feedbackActs, ...userActs, ...meActs, ...trActs,
   async logout() { if (read().queue.length && !(await ask({ title: `还有 ${read().queue.length} 笔取货没同步`, body: '现在退出会丢掉这些记录。等网络恢复、同步完再退。', ok: '仍然退出', danger: true }))) return; try { await api('POST', '/api/admin/logout', {}); } catch {} forget(); location.reload(); },
   more() { $('#menu').classList.toggle('open'); },
 };

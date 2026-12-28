@@ -74,10 +74,13 @@ export function createOrderQuery(db, view) {
       WHERE o.created_at>=? AND o.created_at<? AND o.status<>'cancelled'${oat} GROUP BY i.product_id ORDER BY qty DESC LIMIT 10) t`, from, to);
     const places = db.all(`SELECT t.*, e.name FROM (SELECT event_id, COUNT(*) orders, SUM(total_amount) amount FROM orders INDEXED BY ix_orders_time
       WHERE created_at>=? AND created_at<? AND status<>'cancelled'${at} GROUP BY event_id) t LEFT JOIN events e ON e.id=t.event_id ORDER BY t.orders DESC LIMIT 20`, from, to);
+    // 每一场：下单、已取、待取、已收、待收。提货率 = 已取 ÷（已取 + 待取）
+    const shows = db.all(`SELECT t.*, e.name, e.city, e.starts_on AS startsOn, e.ends_on AS endsOn FROM (SELECT event_id AS id, SUM(status<>'cancelled') orders, SUM(status='picked_up') picked, SUM(status='pending') pending, SUM(status='cancelled') cancelled,
+      SUM(CASE WHEN status='picked_up' THEN total_amount ELSE 0 END) got, SUM(CASE WHEN status='pending' THEN total_amount ELSE 0 END) due FROM orders INDEXED BY ix_orders_time WHERE created_at>=? AND created_at<?${at} GROUP BY event_id) t LEFT JOIN events e ON e.id=t.id ORDER BY t.pending>0 DESC, t.orders DESC LIMIT 50`, from, to);
     const wait = db.get(`SELECT AVG(picked_up_at-created_at) n FROM orders INDEXED BY ix_orders_time WHERE created_at>=? AND created_at<? AND status='picked_up'${at}`, from, to).n;
     const orders = get('pending', 'n') + get('picked_up', 'n'), amount = get('pending', 'amount') + get('picked_up', 'amount');
     return {
-      hourly, step, series, top, places, orders, amount, picked: get('picked_up', 'n'), pickedAmount: get('picked_up', 'amount'), pending: get('pending', 'n'),
+      hourly, step, series, top, places, shows, orders, amount, picked: get('picked_up', 'n'), pickedAmount: get('picked_up', 'amount'), pending: get('pending', 'n'),
       cancelled: get('cancelled', 'n'), average: orders ? Math.round(amount / orders) : 0, waitMs: Math.round(wait || 0),
     };
   }

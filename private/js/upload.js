@@ -35,7 +35,7 @@ async function upload(file, plain) {
   let bmp;
   try { bmp = await createImageBitmap(file, { imageOrientation: 'from-image' }); } catch { throw new Error(`${file.name} 打不开，换成 JPG 或 PNG`); }
   // 原图不离开这台电脑：传上去的一律是缩到 1280 像素、重新压缩过的，拍摄信息也一并去掉。动图没法重压，原样传
-  const { url } = await send('/api/admin/upload?name=' + encodeURIComponent(file.name), file.type === 'image/gif' ? file : await resize(bmp, plain === 'wide' ? 1920 : 1280, .72, plain !== true && ctx.site.watermark));
+  const { url } = await send('/api/admin/upload?name=' + encodeURIComponent(file.name), file.type === 'image/gif' ? file : await resize(bmp, plain === 'wide' ? 2560 : 1280, plain === 'wide' ? .86 : .78, plain !== true && ctx.site.watermark));
   for (const [size, max, q] of [['s', 480, .68], ['xs', 240, .55]]) { // 列表图、弱网小图
     const b = await resize(bmp, max, q, plain !== true && ctx.site.watermark);
     if (b.size < 1024 * 1024) await send(`/api/admin/upload/${url.split('/').pop()}/thumb?size=${size}`, b).catch(() => {});

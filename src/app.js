@@ -27,12 +27,13 @@ import { accountRoutes, OPEN_ADMIN } from './routes/account.js';
 import { adminOrderRoutes } from './routes/admin-orders.js';
 import { adminGoodsRoutes } from './routes/admin-goods.js';
 import { adminSiteRoutes } from './routes/admin-site.js';
-import { createPages } from './routes/pages.js';
+import { CDN_PATH, createPages } from './routes/pages.js';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const MIN = 60000;
 
-export function createApp({ dataDir, adminUser = 'admin', adminPassword, trustProxy = false, withSeed = true, orderOptions, mailOptions }) {
+export function createApp({ dataDir, adminUser = 'admin', adminPassword, trustProxy = false, withSeed = true, orderOptions, mailOptions, imgHost = '' }) {
+  if (imgHost && !/^https?:\/\/[\w.-]+(:\d+)?$/.test(imgHost)) throw new Error('IMG_HOST 要写成 https://img.example.com，后面不带斜杠');
   if (!adminPassword) throw new Error('缺少 ADMIN_PASSWORD');
   mkdirSync(dataDir, { recursive: true });
   const dbFile = path.join(dataDir, 'shop.db'), db = openDb(dbFile);
@@ -56,7 +57,7 @@ export function createApp({ dataDir, adminUser = 'admin', adminPassword, trustPr
   const health = { ok: true };
 
   const r = new Router();
-  const ctx = { r, db, dataDir, root, limiter, pub, adm, settings, events, catalog, orders, users, media, feedback, mailer, reader, live, secure, ipTag, audit, lag, health };
+  const ctx = { r, db, dataDir, root, limiter, pub, adm, settings, events, catalog, orders, users, media, feedback, mailer, reader, live, secure, ipTag, audit, lag, health, imgHost };
   for (const routes of [publicRoutes, accountRoutes, adminOrderRoutes, adminGoodsRoutes, adminSiteRoutes]) routes(ctx);
   const servePage = createPages(ctx);
 
@@ -73,6 +74,7 @@ export function createApp({ dataDir, adminUser = 'admin', adminPassword, trustPr
     let url, p;
     try { url = new URL(req.url, 'http://x'); p = decodeURIComponent(url.pathname); } catch { throw bad('网址不正确'); }
     if (p.includes('\0')) throw bad('网址不正确');
+    if (imgHost && req.headers.host === new URL(imgHost).host && !CDN_PATH.test(p)) throw new HttpError(404, 'NOT_FOUND', '这里只有图片'); // 图片域名不提供网页和接口，免得被 CDN 缓存、被绕过限流
     const isRead = req.method === 'GET' || req.method === 'HEAD';
     if (!p.startsWith('/api/')) {
       if (!isRead) throw new HttpError(405, 'METHOD_NOT_ALLOWED', '请求方法不支持');
@@ -123,7 +125,7 @@ export function createApp({ dataDir, adminUser = 'admin', adminPassword, trustPr
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('X-Frame-Options', 'SAMEORIGIN'); // 后台要内嵌主页做预览
     res.setHeader('Referrer-Policy', 'same-origin');
-    res.setHeader('Content-Security-Policy', "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-ancestors 'self'; form-action 'self'");
+    res.setHeader('Content-Security-Policy', `default-src 'self'${imgHost && ' ' + imgHost}; connect-src 'self'${imgHost && ' ' + imgHost}; img-src 'self' data: blob:${imgHost && ' ' + imgHost}; style-src 'self' 'unsafe-inline'${imgHost && ' ' + imgHost}; object-src 'none'; base-uri 'none'; frame-ancestors 'self'; form-action 'self'`);
     try { await handle(req, res); } catch (e) {
       const known = e instanceof HttpError;
       if (!known) console.error(new Date().toISOString(), req.method, req.url.split('?')[0], e);

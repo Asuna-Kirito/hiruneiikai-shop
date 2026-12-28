@@ -18,7 +18,7 @@ PORT=3000
 NODE_MIN=22.13.0
 NODE_LINE=v24.x
 SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-CMD=install DOMAIN="" EMAIL="" CDN=0
+CMD=install DOMAIN="" EMAIL="" CDN=0 IMG="" WWW=""
 
 say()  { printf '\033[1;36m==>\033[0m %s\n' "$*"; }
 warn() { printf '\033[1;33m[!]\033[0m %s\n' "$*"; }
@@ -30,6 +30,8 @@ while [ $# -gt 0 ]; do
   case "$1" in
     install|status|logs|restart|backup|password|uninstall) CMD="$1" ;;
     --domain) DOMAIN="${2:?--domain 后面要写域名}"; shift ;;
+    --img)    IMG="${2:?--img 后面要写图片域名}"; shift ;;
+    --www)    WWW=1 ;;
     --email)  EMAIL="${2:?--email 后面要写邮箱}"; shift ;;
     --cdn)    CDN=1 ;;
     -h|--help) sed -n '2,11p' "$0"; exit 0 ;;
@@ -41,7 +43,8 @@ done
 [ "$(uname -s)" = Linux ] || die "只支持 Linux"
 have systemctl && [ -d /run/systemd/system ] || die "这个系统没有 systemd，请换 Debian / Ubuntu / Rocky / AlmaLinux 等常见发行版"
 [ -z "$DOMAIN" ] || [[ "$DOMAIN" =~ ^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?\.[A-Za-z]{2,}$ ]] || die "域名格式不对：$DOMAIN"
-DOMAIN="${DOMAIN,,}"
+DOMAIN="${DOMAIN,,}"; IMG="${IMG,,}"
+[ -z "$IMG" ] || { [ -n "$DOMAIN" ] || die "--img 要和 --domain 一起用"; [[ "$IMG" =~ ^[a-z0-9]([a-z0-9.-]*[a-z0-9])?\.[a-z]{2,}$ ]] || die "图片域名格式不对：$IMG"; }
 
 health() { curl -fsS -m 5 -o /dev/null "http://127.0.0.1:$PORT/healthz" 2>/dev/null; }
 wait_up() { for _ in $(seq 1 30); do health && return 0; sleep 1; done; return 1; }
@@ -311,15 +314,19 @@ limit_req_zone $binary_remote_addr zone=shop_api:10m rate=100r/s;
 limit_conn_zone $binary_remote_addr zone=shop_conn:10m;'
   conf=/etc/nginx/conf.d/$APP.conf
   cert="/etc/letsencrypt/live/$DOMAIN"
+  if [ -z "$WWW" ] && grep -qs "^# www=1" "$conf"; then WWW=1; fi   # www 开头的一律跳到主域名
+  if [ -z "$IMG" ] && [ -f "$conf" ]; then IMG="$(sed -n 's/^# img=//p' "$conf" | head -n 1)"; fi
   if [ -z "$DOMAIN" ] && [ -f "$conf" ]; then DOMAIN="$(sed -n 's/^# domain=//p' "$conf" | head -n 1)"; cert="/etc/letsencrypt/live/$DOMAIN"; fi
+  W=""; if [ -n "$WWW" ]; then W="www.$DOMAIN"; fi
   DEF=""; if [ -z "$DOMAIN" ]; then DEF=" default_server"; sed -i -E 's/^([[:space:]]*listen[^#;]*) default_server/\1/' "$ngx"; fi
   listen80() { echo "    listen 80$DEF;"; if [ "$V6" = 1 ]; then echo "    listen [::]:80$DEF;"; fi; }
-  write_http() { { echo "# domain=$DOMAIN"; echo "# cdn=$CDN"; echo "$zones"; echo "server {"; listen80; echo "    server_name ${DOMAIN:-_};"
+  write_http() { { echo "# domain=$DOMAIN"; echo "# cdn=$CDN"; echo "# img=$IMG"; echo "# www=$WWW"; echo "$zones"; echo "server {"; listen80; echo "    server_name ${DOMAIN:-_} $IMG $W;"
     echo "    location ^~ /.well-known/acme-challenge/ { root /var/www/html; }"; body; echo "}"; } > "$conf"; }
-  write_https() { { echo "# domain=$DOMAIN"; echo "# cdn=$CDN"; echo "$zones"
-    echo "server {"; listen80; echo "    server_name $DOMAIN;"; echo "    location ^~ /.well-known/acme-challenge/ { root /var/www/html; }"; echo "    location / { return 301 https://\$host\$request_uri; }"; echo "}"
-    echo "server {"; echo "    listen 443 ssl http2;"; if [ "$V6" = 1 ]; then echo "    listen [::]:443 ssl http2;"; fi; echo "    server_name $DOMAIN;"
+  write_https() { { echo "# domain=$DOMAIN"; echo "# cdn=$CDN"; echo "# img=$IMG"; echo "# www=$WWW"; echo "$zones"
+    echo "server {"; listen80; echo "    server_name $DOMAIN $IMG $W;"; echo "    location ^~ /.well-known/acme-challenge/ { root /var/www/html; }"; echo "    location / { return 301 https://\$host\$request_uri; }"; echo "}"
+    echo "server {"; echo "    listen 443 ssl http2;"; if [ "$V6" = 1 ]; then echo "    listen [::]:443 ssl http2;"; fi; echo "    server_name $DOMAIN $IMG $W;"
     echo "    ssl_certificate $cert/fullchain.pem;"; echo "    ssl_certificate_key $cert/privkey.pem;"; echo "    ssl_protocols TLSv1.2 TLSv1.3;"; echo "    ssl_session_cache shared:shop_ssl:5m;"; echo "    ssl_session_timeout 1d;"
+    if [ -n "$W" ]; then echo "    if (\$host = $W) { return 301 https://$DOMAIN\$request_uri; }"; fi
     echo "    add_header Strict-Transport-Security \"max-age=15552000\" always;"; body; echo "}"; } > "$conf"; }
   prev="$(mktemp)"; if [ -f "$conf" ]; then cp "$conf" "$prev"; fi
   apply() { nginx -t 2>/tmp/$APP-nginx.log || { cat /tmp/$APP-nginx.log; if [ -s "$prev" ]; then cp "$prev" "$conf"; else rm -f "$conf"; fi; die "Nginx 配置没通过，已还原"; }; systemctl enable -q nginx; systemctl reload-or-restart nginx; }
@@ -327,13 +334,14 @@ limit_conn_zone $binary_remote_addr zone=shop_conn:10m;'
   if [ -z "$DOMAIN" ] && [ -L /etc/nginx/sites-enabled/default ]; then rm -f /etc/nginx/sites-enabled/default; fi
   # RHEL 系默认禁止 Nginx 连本机端口
   if have getenforce && [ "$(getenforce)" = Enforcing ]; then setsebool -P httpd_can_network_connect 1 || warn "SELinux 设置失败，出现 502 时检查它"; fi
-  if [ -n "$DOMAIN" ] && [ -f "$cert/fullchain.pem" ]; then write_https; apply
+  # 新加了图片域名，旧证书里没有它，要重新申请
+  if [ -n "$DOMAIN" ] && [ -f "$cert/fullchain.pem" ] && { [ -z "$IMG" ] || openssl x509 -in "$cert/fullchain.pem" -noout -ext subjectAltName 2>/dev/null | grep -q "DNS:$IMG"; } && { [ -z "$W" ] || openssl x509 -in "$cert/fullchain.pem" -noout -ext subjectAltName 2>/dev/null | grep -q "DNS:$W"; }; then write_https; apply
   else
     write_http; apply
     if [ -n "$DOMAIN" ]; then
       say "申请 HTTPS 证书"
       have certbot || { case "$PM" in dnf|yum) pkg epel-release || true ;; esac; pkg certbot || warn "certbot 安装失败"; }
-      if certbot certonly --webroot -w /var/www/html -d "$DOMAIN" --non-interactive --agree-tos --deploy-hook 'systemctl reload nginx' $([ -n "$EMAIL" ] && printf '%s %s' -m "$EMAIL" || printf '%s' --register-unsafely-without-email); then
+      if certbot certonly --webroot -w /var/www/html --cert-name "$DOMAIN" --expand -d "$DOMAIN" $([ -n "$IMG" ] && printf '%s %s' -d "$IMG") $([ -n "$W" ] && printf '%s %s' -d "$W") --non-interactive --agree-tos --deploy-hook 'systemctl reload nginx' $([ -n "$EMAIL" ] && printf '%s %s' -m "$EMAIL" || printf '%s' --register-unsafely-without-email); then
         write_https; apply
         # RHEL 系装完 certbot 默认不自动续期，要手动打开
         for t in certbot.timer certbot-renew.timer; do systemctl enable --now "$t" >/dev/null 2>&1 && break; done || true
@@ -342,6 +350,7 @@ limit_conn_zone $binary_remote_addr zone=shop_conn:10m;'
   fi
 fi
 
+if [ -n "$IMG" ] && [ -f "/etc/letsencrypt/live/$DOMAIN/fullchain.pem" ] && [ "$(env_get IMG_HOST)" != "https://$IMG" ]; then env_set IMG_HOST "https://$IMG"; systemctl restart "$APP"; say "图片改走 https://$IMG"; fi
 IP="$(curl -4fsS -m 5 https://api.ipify.org 2>/dev/null || hostname -I | awk '{print $1}')"
 if [ "$WEB" = none ]; then BASE="http://$IP:$PORT"; elif [ -n "$DOMAIN" ] && [ -f "$cert/fullchain.pem" ]; then BASE="https://$DOMAIN"; else BASE="http://${DOMAIN:-$IP}"; fi
 echo; say "部署完成"

@@ -5,9 +5,11 @@ import { calm, gsap, paper } from '/js/lib/motion.js';
 
 /** 这一页背景画的镜头停在哪 */
 const shotOf = (p) => ['hero', 'news', 'goods', 'follow'].find((c) => p.classList.contains(c)) || 'page';
-const NEED = 320; // 滚轮一格约 100，大约三四格才翻
+/** 后台给这一页配的图 */
+const bgOf = (p) => (p.dataset.bg ? { url: p.dataset.bg, x: (Number(p.dataset.bgx) || 0) / 100 } : null);
+const NEED = 90; // 滚轮一格约 100：轻轻一滚就翻
 export function createDeck(root, dots, onChange = () => {}, plain = false) {
-  let want = -1, at = 0, pull = 0, lock = false, quiet = 0, last = 0, relax = 0;
+  let size = 0, want = -1, at = 0, pull = 0, lock = false, quiet = 0, last = 0, relax = 0;
   const pages = () => [...root.children];
   const flow = plain || calm || !gsap;
   root.classList.toggle('flow', flow); if (flow) paper?.off();
@@ -22,7 +24,7 @@ export function createDeck(root, dots, onChange = () => {}, plain = false) {
   /** 只有当前页能操作，其他页对键盘和读屏隐藏 */
   function settle() {
     pages().forEach((p, i) => { p.inert = !flow && i !== at; if (!flow) gsap.set(p, { autoAlpha: i === at ? 1 : 0, yPercent: 0, y: 0, clearProps: i === at ? 'transform' : '' }); });
-    pages()[at]?.classList.add('in'); drawDots(); onChange(at, pages()[at]);
+    pages()[at]?.classList.add('in'); drawDots(); if (!flow && pages()[at]) paper?.show(shotOf(pages()[at]), 1, bgOf(pages()[at]), 1); onChange(at, pages()[at]);
   }
   function back() { pull = 0; meter(0); const p = pages()[at]; if (p) gsap.to(p, { y: 0, duration: .7, ease: 'elastic.out(1, .55)', overwrite: true }); }
   function tug(d) {
@@ -37,13 +39,13 @@ export function createDeck(root, dots, onChange = () => {}, plain = false) {
     if (to === at) return back();
     const a = list[at], b = list[to], dir = Math.sign(to - at);
     pull = 0; meter(0); at = to; scroller(b).scrollTop = dir > 0 ? 0 : scroller(b).scrollHeight;
-    if (instant) { paper?.show(shotOf(b), dir, 1); return settle(); }
-    lock = true; quiet = 1; paper?.show(shotOf(b), dir);
+    if (instant) { paper?.show(shotOf(b), dir, bgOf(b), 1); return settle(); }
+    lock = true; quiet = 1; paper?.show(shotOf(b), dir, bgOf(b));
     b.classList.add('in'); drawDots(); onChange(at, b);
     gsap.killTweensOf([a, b]);
     gsap.timeline({ onComplete() { lock = false; settle(); if (want >= 0) { const w = want; want = -1; if (w !== at) go(w); } } })
       .set(b, { autoAlpha: 1, zIndex: 2 }).set(a, { zIndex: 1 })
-      .fromTo(b, { yPercent: dir * 100, y: 0 }, { yPercent: 0, duration: .85, ease: 'expo.inOut' }, 0)
+      .fromTo(b, { yPercent: dir * 100, y: 0 }, { yPercent: 0, duration: .8, ease: 'expo.inOut' }, 0)
       .to(a, { yPercent: dir * -32, y: 0, opacity: 0, duration: .85, ease: 'expo.inOut' }, 0)
       .fromTo($$('.up', b), { y: dir * 60, opacity: 0 }, { y: 0, opacity: 1, duration: .7, stagger: .07, ease: 'power3.out', clearProps: 'transform,opacity' }, .42)
       .set([a, b], { zIndex: '' });
@@ -58,8 +60,8 @@ export function createDeck(root, dots, onChange = () => {}, plain = false) {
       if (e.target.closest?.('[data-scroll]')) { const s = e.target.closest('[data-scroll]'); if (dir > 0 ? s.scrollTop + s.clientHeight < s.scrollHeight - 2 : s.scrollTop > 2) return; } // 公告列表自己能滚
       if (canScroll(p, dir) && !lock) { pull = 0; return; }
       e.preventDefault();
-      if (lock) return;
-      if (quiet) { if (gap < 240) return; quiet = 0; } // 翻完页后触控板的余力不算数，停一下才重新计
+      if (lock) { size = Math.abs(dy); return; }
+      if (quiet) { if (gap < 160 || (gap < 500 && Math.abs(dy) < size)) { size = Math.abs(dy); return; } quiet = 0; } // 翻完页后触控板的余力不算数，停一下才重新计
       if (Math.sign(pull) !== dir) pull = 0;
       pull += Math.max(-140, Math.min(140, dy));
       clearTimeout(relax);
@@ -76,7 +78,7 @@ export function createDeck(root, dots, onChange = () => {}, plain = false) {
       if (mode !== 'pull') return;
       e.preventDefault(); d = dy; tug(d * 1.6);
     }, { passive: false });
-    const end = (e) => { if (mode !== 'pull') return; mode = 'no'; const quick = Math.abs(d) > 46 && Math.abs(d) / Math.max(1, e.timeStamp - t0) > .55, dir = Math.sign(d); if ((Math.abs(d) > 120 || quick) && pages()[at + dir]) go(at + dir); else back(); };
+    const end = (e) => { if (mode !== 'pull') return; mode = 'no'; const quick = Math.abs(d) > 24 && Math.abs(d) / Math.max(1, e.timeStamp - t0) > .3, dir = Math.sign(d); if ((Math.abs(d) > 60 || quick) && pages()[at + dir]) go(at + dir); else back(); };
     root.addEventListener('touchend', end); root.addEventListener('touchcancel', end);
 
     addEventListener('keydown', (e) => {
@@ -93,6 +95,8 @@ export function createDeck(root, dots, onChange = () => {}, plain = false) {
   document.addEventListener('click', (e) => { if (e.target.closest('[data-next]')) go(at + 1); });
   return {
     go, settle,
+    /** 后台换了当前这页的图：就地换上 */
+    refresh() { const p = pages()[at]; if (p && !flow && !lock) paper?.show(shotOf(p), 1, bgOf(p)); },
     /** 按名字跳，例如 /#follow */
     to(id, instant) { const i = pages().findIndex((p) => p.id === id); if (i >= 0) go(i, instant); },
     /** 页数变了以后，尽量留在原来那页 */

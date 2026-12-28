@@ -8,15 +8,11 @@ const now = (p) => p.evaluate(() => document.body.dataset.page);
 const until = (p, id) => p.waitForFunction((x) => document.body.dataset.page === x && !document.querySelector('.page[style*="z-index: 2"]'), id);
 const open = async (s, p = s.page) => { await p.goto(s.base + '/'); await p.waitForSelector('.belt .tile', { state: 'attached' }); await nap(300); };
 
-test('翻页有阻尼：滚一下弹回来，多滚几下才翻；翻完余力不会连跳；键盘、页码点也行', async (t) => {
-  const s = await boot(t, { context: DESK }), p = s.page; await s.product(); await s.event({ name: '春季展', startsOn: day(5) }); await open(s);
-  const ids = await p.locator('.page').evaluateAll((l) => l.map((x) => x.id)); assert.deepEqual(ids, ['hero', 'news', 'goods', 'follow']); await p.mouse.move(700, 450);
-  await p.mouse.wheel(0, 100); await nap(150); assert.ok(await p.evaluate(() => new DOMMatrix(getComputedStyle(document.querySelector('#hero')).transform).f) < -8, '被拽动一点'); await nap(1100); assert.equal(await now(p), 'hero'); assert.equal(await p.evaluate(() => Math.round(new DOMMatrix(getComputedStyle(document.querySelector('#hero')).transform).f)), 0, '弹回原位');
-  // 四格滚轮翻页，紧跟着一长串越来越小的触控板余力，中间不停
-  await p.evaluate(async () => { for (const d of [100, 100, 100, 100, ...Array.from({ length: 80 }, (_, i) => Math.max(4, 80 - i))]) { document.querySelector('#deck').dispatchEvent(new WheelEvent('wheel', { deltaY: d, bubbles: true, cancelable: true })); await new Promise((r) => setTimeout(r, 18)); } }); await nap(500); assert.equal(await now(p), 'news', '触控板的余力不会再翻一页');
-  await until(p, 'news'); await nap(500); await p.keyboard.press('PageDown'); await until(p, 'goods'); await nap(900); await p.click('#dots [data-to="3"]'); await until(p, 'follow'); await nap(900);
-  for (let i = 0; i < 6; i++) { await p.mouse.wheel(0, 120); await nap(40); } await nap(900); assert.equal(await now(p), 'follow', '最后一页就是底，页脚已经在这儿'); assert.ok(await p.locator('#foot').isVisible());
-  assert.equal(await p.locator('#hero').evaluate((e) => e.inert), true, '别的页不能被键盘碰到'); await p.goto(s.base + '/#news'); await p.reload(); await until(p, 'news');
+test('翻页：滚一格就翻；触控板的余力不会连跳；一点点抖动不翻；键盘、页码点也行', async (t) => {
+  const s = await boot(t, { context: DESK }), p = s.page; await s.product(); await s.event({ name: '春季展', startsOn: day(5) }); await open(s); await until(p, 'hero'); await nap(400); assert.deepEqual(await p.locator('.page').evaluateAll((l) => l.map((x) => x.id)), ['hero', 'news', 'goods', 'follow']); await p.mouse.move(700, 450);
+  await p.mouse.wheel(0, 30); await nap(1100); assert.equal(await now(p), 'hero', '轻轻一碰不翻');
+  await p.evaluate(async () => { for (const d of [100, ...Array.from({ length: 70 }, (_, i) => Math.max(4, 80 - i))]) { document.querySelector('#deck').dispatchEvent(new WheelEvent('wheel', { deltaY: d, bubbles: true, cancelable: true })); await new Promise((r) => setTimeout(r, 18)); } }); await nap(500); assert.equal(await now(p), 'news', '一格就翻，余力不再翻一页');
+  await until(p, 'news'); await nap(500); await p.keyboard.press('PageDown'); await until(p, 'goods'); await nap(900); await p.click('#dots [data-to="3"]'); await until(p, 'follow'); await nap(900); await p.mouse.wheel(0, 100); await nap(900); assert.equal(await now(p), 'follow'); assert.ok(await p.locator('#foot').isVisible()); await p.mouse.wheel(0, -100); await until(p, 'goods');
 });
 
 test('手机：手指滑够距离才翻，轻轻一碰会弹回', { skip: SAFARI }, async (t) => {
@@ -66,10 +62,12 @@ test('减弱动态、动画库没加载到：普通滚动，内容完整、能�
   const b = await s.context(PHONE); await b.route('**/a/anim-*', (r) => r.abort()); const q = await b.newPage(); await q.goto(s.base + '/'); await q.waitForSelector('#deck.flow .belt .tile'); await s.shop('', q); await s.buy(q, 'b@b.com'); assert.equal((await s.orders()).length, 2);
 });
 
-test('背景画：每页镜头不同，点她换表情，翻页散成粒子不报错；不翻页时用静态图', async (t) => {
+test('背景画：每页一张，后台能换；特效开关记得住；标签页名字不变；不翻页时用静态图', async (t) => {
   const s = await boot(t, { context: DESK }), p = s.page; await s.product(); await s.event({ name: '春季展', city: '成都', booth: 'B07', startsOn: day(9) }); await open(s); const c = (k) => p.evaluate((x) => document.querySelector('#paper').dataset[x], k);
-  await p.waitForSelector('#paper.on'); await until(p, 'hero'); const f0 = await c('face'); await p.mouse.click(860, 420); assert.notEqual(await c('face'), f0); assert.match(await p.textContent('.soonest'), /下一场[\s\S]*春季展[\s\S]*B07/);
-  for (const n of ['news', 'goods', 'follow']) { await p.keyboard.press('PageDown'); await until(p, n); await nap(900); assert.equal(await c('shot'), n); }
+  await p.waitForSelector('#paper.on'); await until(p, 'hero'); assert.match(await p.textContent('.soonest'), /下一场[\s\S]*春季展[\s\S]*B07/);
+  for (const n of ['news', 'goods', 'follow']) { await p.keyboard.press('PageDown'); await until(p, n); await nap(900); assert.equal(await c('shot'), n); assert.equal(await p.title(), '午睡委员会'); }
+  const img = await s.app && (await (await s.adminPage()).evaluate(async () => { const { uploadAll } = await import('/admin/js/upload.js'); const k = document.createElement('canvas'); k.width = 1600; k.height = 800; const g = k.getContext('2d'); g.fillStyle = '#00c040'; g.fillRect(0, 0, 1600, 800); return (await uploadAll([new File([await new Promise((r) => k.toBlob(r, 'image/png'))], 'a.png', { type: 'image/png' })], 'wide'))[0].url; })), { site } = await s.admin('GET', '/settings'); await s.admin('PUT', '/site', { ...site, blocks: site.blocks.map((b) => (b.type === 'follow' ? { ...b, bg: img, bgx: 30 } : b)) }); await p.waitForSelector(`#follow[data-bg="${img}"]`, { state: 'attached' });
+  await p.click('[data-fx]'); assert.equal(await p.getAttribute('[data-fx]', 'aria-pressed'), 'false'); await p.goto(s.base + '/#follow'); await p.reload(); await until(p, 'follow'); assert.equal(await p.getAttribute('[data-fx]', 'aria-pressed'), 'false', '刷新后还是关着'); await nap(1500); const green = await p.evaluate(async (d) => { const i = new Image(); i.src = 'data:image/png;base64,' + d; await i.decode(); const k = Object.assign(document.createElement('canvas'), { width: i.width, height: i.height }), g = k.getContext('2d'); g.drawImage(i, 0, 0); const [r, v, b] = g.getImageData(20, 300, 1, 1).data; return v > r + 30 && v > b; }, (await p.screenshot()).toString('base64')); assert.ok(green, '后台换的图显示出来了'); await p.click('[data-fx]');
   const png = async (q) => { const b = (await q.screenshot()).toString('base64'); return q.evaluate(async (d) => { const i = new Image(); i.src = 'data:image/png;base64,' + d; await i.decode(); const c = Object.assign(document.createElement('canvas'), { width: 40, height: 40 }), g = c.getContext('2d'); g.drawImage(i, 0, 0, 40, 40); return new Set(Array.from({ length: 1600 }, (_, k) => [...g.getImageData(k % 40, k / 40 | 0, 1, 1).data].map((v) => v >> 4).join())).size; }, b); };
   await p.keyboard.press('Home'); await until(p, 'hero'); await nap(1500); assert.ok(await png(p) > 150, '画真的画出来了');
   const q = await (await s.context({ ...PHONE, reducedMotion: 'reduce' })).newPage(); await q.goto(s.base + '/'); await q.waitForSelector('#deck.flow'); await nap(800); assert.equal(await q.locator('#paper').count() && await q.locator('#paper.on').count(), 0); assert.ok(await png(q) > 80, '静态图也在');

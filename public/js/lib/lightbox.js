@@ -1,6 +1,7 @@
 import { $, html, icon, put } from '/js/lib/dom.js';
 import { t } from '/js/lib/i18n.js';
 import { small } from '/js/lib/ui.js';
+import { far } from '/js/lib/far.js';
 
 /* ---------- 看图弹层：双指缩放、双击放大、拖动、左右切换、下滑关闭、返回键关闭 ---------- */
 export function lightbox(images, index = 0, caption = '', save = false) {
@@ -33,7 +34,7 @@ export function lightbox(images, index = 0, caption = '', save = false) {
     delete img.dataset.failed;
     el.classList.add('wait');
     // 先放小图（多半已经在手机里），原图到了再换，尺寸按原图撑好，不会跳
-    const want = images[index] || '/img/placeholder.svg', low = small(want), big = new Image(), now = index;
+    const want = far(images[index]) || '/img/placeholder.svg', low = small(images[index]) || want, big = new Image(), now = index;
     img.classList.toggle('low', low !== want);
     img.src = low;
     if (low !== want) { big.onload = () => { if (el.isConnected && index === now) { img.classList.remove('low'); img.src = want; } }; big.src = want; }

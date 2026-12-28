@@ -14,9 +14,9 @@ export const linksOf = (p) => ['taobao', 'pdd', 'booth', 'amazon', 'other'].filt
 
 const flag = (p, out) => out ? html`<span class="flag off">${t('售罄')}</span>` : p.hot ? html`<span class="flag hot">HOT</span>`
   : p.skus.every((s) => s.price === 0) ? html`<span class="flag free">${t('无料')}</span>` : Date.now() - p.createdAt < NEW ? html`<span class="flag">NEW</span>` : '';
-export function tile(p, { out = false, extra = '', href = '/shop#/p/' + p.id } = {}) {
+export function tile(p, { out = false, extra = '', first = false, href = '/shop#/p/' + p.id } = {}) {
   const prices = p.skus.map((s) => s.price), min = Math.min(...prices);
-  return html`<div class="tile ${out ? 'out' : ''}" data-pid="${p.id}"><a href="${href}" draggable="false"><span class="shot">${pic(p.images[0], tx(p.name))}${canHover && p.images[1] && pic(p.images[1], '')}${flag(p, out)}</span>
+  return html`<div class="tile ${out ? 'out' : ''}" data-pid="${p.id}"><a href="${href}" draggable="false"><span class="shot">${pic(p.images[0], tx(p.name), true, first)}${canHover && p.images[1] && pic(p.images[1], '')}${flag(p, out)}</span>
     <h3>${tx(p.name)}</h3><span class="num">${cost(min)}${min !== Math.max(...prices) && html`<small>${t('起')}</small>`}</span></a>${extra}</div>`;
 }
 /** 把推送来的库存写进内存里的商品。键是“展会:规格”，返回动到了哪些商品 */
