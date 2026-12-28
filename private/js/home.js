@@ -2,7 +2,7 @@
 import { $, html, icon, put, raw } from '/js/lib/dom.js';
 import { store, uid } from '/js/lib/store.js';
 import { ask, busy, toast } from '/js/lib/ui.js';
-import { api, ctx, dayText, fail, field, input, route, sw, view } from '/admin/js/core.js';
+import { api, save, ctx, dayText, fail, field, input, route, sw, view } from '/admin/js/core.js';
 import { pics } from '/admin/js/pics.js';
 import { sortable } from '/admin/js/sortable.js';
 
@@ -16,21 +16,23 @@ function touch() { store.set('draft:site3', doc); preview(); $('.savebar')?.remo
 addEventListener('message', (e) => { if (e.origin === location.origin && e.data?.type === 'preview-ready') preview(); });
 
 export async function pageHome() {
-  try { site = (await api('GET', '/api/admin/settings')).site; } catch (e) { return fail(e); }
+  try { const r = await api('GET', '/api/admin/settings'); site = { ...r.site, seen: r.seen.site }; } catch (e) { return fail(e); }
   if (route().a !== 'home') return;
   const saved = store.get('draft:site3');
   doc = saved?.blocks && saved.name ? { ...saved, acceptingOrders: site.acceptingOrders } : structuredClone(site);
   const changed = JSON.stringify(doc) !== JSON.stringify(site);
   put(view, html`<div class="head"><h1>主页</h1><a class="ico" href="/" target="_blank" aria-label="打开主页" title="打开主页">${icon('eye')}</a></div>
-    <div class="stage on"><div><section class="box"><h2>首屏</h2><div class="two">${field('中文名', input('name', doc.name, 'maxlength="16"'))}${field('英文名', input('circleName', doc.circleName, 'maxlength="24"'))}</div>${field('蓝色条里的字', input('tagline', doc.tagline, 'maxlength="40"'))}
-        ${field('社团介绍', html`<textarea name="intro" maxlength="300">${doc.intro}</textarea>`)}<div class="f">右边的插图<div id="slides" class="fit"></div><small>最多 8 张，横图效果最好。放两张以上会自动轮播，按住可以换顺序</small></div>${sw('watermark', doc.watermark, '以后上传的图自动加水印')}<p class="hint">原图不会上传，网站上只有缩到 1280 像素的压缩版；别的网站引用、直接打开图片地址都会被拒绝。截图拦不住，介意就打开水印。</p>${field('公告', input('notice', doc.notice, 'maxlength="60" placeholder="显示在每页最上面，留空就不显示"'))}</section>
+    <div class="stage on"><div><section class="box"><h2>首屏</h2><div class="two">${field('中文名', input('name', doc.name, 'maxlength="16"'))}${field('英文名', input('circleName', doc.circleName, 'maxlength="24"'))}</div>${field('白色条里的字', input('tagline', doc.tagline, 'maxlength="40"'))}
+        ${field('社团介绍', html`<textarea name="intro" maxlength="300">${doc.intro}</textarea>`)}<div class="f">首屏大图<div id="slides" class="fit"></div><div id="slx"></div><small>铺满整个首屏。不传就用内置的星野。横图最好，宽 1920 以上；传两张以上会轮流换</small></div>${sw('watermark', doc.watermark, '以后上传的图自动加水印')}<p class="hint">原图不会上传，网站上只有缩小压缩过的版本（首屏 1920，其余 1280 像素）；别的网站引用、直接打开图片地址都会被拒绝。截图拦不住，介意就打开水印。</p>${field('公告', input('notice', doc.notice, 'maxlength="60" placeholder="显示在每页最上面，留空就不显示"'))}</section>
       <h2 class="sec">往下的每一页<small>按住左边拖动换顺序，没有内容的不显示</small></h2><div id="blks"></div><div class="add">${Object.entries(TYPES).map(([k, v]) => html`<button class="btn soft sm" data-act="b-add" data-t="${k}">${icon('plus')}${v}</button>`)}</div>
       <h2 class="sec">说明页<small>页脚里的小字链接</small></h2><div id="pgs"></div><div class="add"><button class="btn soft sm" data-act="pg-add">${icon('plus')}说明页</button></div>
       <section class="box foot-set"><h2>页脚</h2>${field('版权声明', html`<textarea name="copyright" maxlength="600">${doc.copyright}</textarea>`)}<div class="two">${field('ICP 备案号', input('icp', doc.icp, 'maxlength="50"'))}${field('公安备案号', input('police', doc.police, 'maxlength="50"'))}</div><div class="f">其他链接<div id="lnk"></div><button class="btn soft sm" data-act="ln-add">${icon('plus')}链接</button><small>例如 B 站、微博、BOOTH 店铺，会显示在页脚「关注」下面</small></div></section>
       <div class="savebar" ${raw(changed ? '' : 'hidden')}><button class="btn soft" data-act="s-reset">放弃</button><button class="btn" data-act="s-save">发布</button></div></div>
     <div class="phone">${matchMedia('(min-width: 1160px)').matches && html`<iframe id="pv" src="/?preview" title="主页预览"></iframe>`}</div></div>`);
   const slides = doc.slides.map((x) => x.image);
-  pics($('#slides'), slides, 8, () => { doc.slides = slides.map((image) => ({ image })); touch(); });
+  const focus = () => put($('#slx'), doc.slides.map((x, i) => html`<label class="focus"><img src="${x.image}" alt="" style="object-position:${x.x}% 50%"><span>手机上看哪一段</span><input type="range" min="0" max="100" value="${x.x}" data-fx="${i}" aria-label="第 ${i + 1} 张在手机上显示的位置"></label>`));
+  pics($('#slides'), slides, 8, () => { const old = new Map(doc.slides.map((x) => [x.image, x])); doc.slides = slides.map((image) => old.get(image) || { image, x: 55 }); focus(); touch(); }, 'wide');
+  focus(); $('#slx').oninput = (e) => { const i = e.target.dataset.fx; doc.slides[i].x = Number(e.target.value); e.target.closest('label').querySelector('img').style.objectPosition = `${e.target.value}% 50%`; touch(); };
   $('.stage').addEventListener('input', (e) => { if (e.target.name in doc) { doc[e.target.name] = e.target.type === 'checkbox' ? e.target.checked : e.target.value; touch(); } });
   sortable($('#blks'), (items) => { const ids = items.map((x) => x.dataset.id); doc.blocks.sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id)); touch(); });
   drawBlocks(); drawPages(); drawLinks();
@@ -90,7 +92,7 @@ export const homeActs = {
   's-save': (b) => busy(b, async () => {
     // 空的动态、空的链接直接忽略，不拿报错烦人
     const body = { ...doc, links: doc.links.filter((l) => l.name.trim() || l.url.trim()), blocks: doc.blocks.map((x) => (x.type === 'news' ? { ...x, items: x.items.filter((e) => e.text.trim()) } : x)) };
-    try { site = (await api('PUT', '/api/admin/site', body)).site; Object.assign(ctx.site, site); doc = structuredClone(site); store.del('draft:site3'); drawBlocks(); drawPages(); drawLinks(); toast('已发布'); $('.savebar').hidden = true; ctx.menu(); } catch (e) { fail(e); }
+    try { const r = await save('/api/admin/site', body); site = { ...r.site, seen: r.seen }; Object.assign(ctx.site, r.site); doc = structuredClone(site); store.del('draft:site3'); drawBlocks(); drawPages(); drawLinks(); toast('已发布'); $('.savebar').hidden = true; ctx.menu(); } catch (e) { fail(e); if (e.stale) { store.del('draft:site3'); pageHome(); } }
   }),
   async 's-reset'() { if (await ask({ title: '放弃修改？', ok: '放弃', cancel: '继续编辑', danger: true })) { store.del('draft:site3'); pageHome(); } },
 };

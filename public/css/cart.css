@@ -39,3 +39,4 @@ dl { margin: 0; } dd { margin: 0; } .take dl { margin-top: 6px; font-size: 15px;
 summary .num { margin-left: auto; font-size: 24px; } summary .i { width: 20px; transition: transform .3s var(--out); } details[open] summary .i { transform: rotate(180deg); }
 .bill-box li { display: grid; grid-template-columns: 48px 1fr auto; align-items: center; gap: 12px; padding: 7px 0; border-top: 1px solid var(--line); font-size: 15px; } .bill-box img { width: 48px; height: 48px; object-fit: cover; } .bill-box small { display: block; font-size: 13px; color: var(--mute); } .bill-box .bad { color: var(--rose); font-weight: 600; }
 .sure { white-space: normal; color: var(--ink); } .sure div { padding: 7px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.vow { display: flex; gap: 8px; margin-top: 10px; font-size: 13px; line-height: 1.7; color: var(--mute); } .vow .i { flex: none; width: 17px; height: 17px; margin-top: 3px; }

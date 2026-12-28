@@ -3,12 +3,14 @@
 import { $, $$, html, put, raw } from '/js/lib/dom.js';
 import { calm, gsap, paper } from '/js/lib/motion.js';
 
+/** 这一页背景画的镜头停在哪 */
+const shotOf = (p) => ['hero', 'news', 'goods', 'follow'].find((c) => p.classList.contains(c)) || 'page';
 const NEED = 320; // 滚轮一格约 100，大约三四格才翻
 export function createDeck(root, dots, onChange = () => {}, plain = false) {
   let want = -1, at = 0, pull = 0, lock = false, quiet = 0, last = 0, relax = 0;
   const pages = () => [...root.children];
   const flow = plain || calm || !gsap;
-  root.classList.toggle('flow', flow);
+  root.classList.toggle('flow', flow); if (flow) paper?.off();
   const scroller = (p) => p.querySelector('.page-in');
   const canScroll = (p, dir) => { const s = scroller(p); return dir > 0 ? s.scrollTop + s.clientHeight < s.scrollHeight - 2 : s.scrollTop > 2; };
   const modal = () => !!document.querySelector('dialog[open]');
@@ -35,8 +37,8 @@ export function createDeck(root, dots, onChange = () => {}, plain = false) {
     if (to === at) return back();
     const a = list[at], b = list[to], dir = Math.sign(to - at);
     pull = 0; meter(0); at = to; scroller(b).scrollTop = dir > 0 ? 0 : scroller(b).scrollHeight;
-    if (instant) return settle();
-    lock = true; quiet = 1; paper?.kick(dir * .35);
+    if (instant) { paper?.show(shotOf(b), dir, 1); return settle(); }
+    lock = true; quiet = 1; paper?.show(shotOf(b), dir);
     b.classList.add('in'); drawDots(); onChange(at, b);
     gsap.killTweensOf([a, b]);
     gsap.timeline({ onComplete() { lock = false; settle(); if (want >= 0) { const w = want; want = -1; if (w !== at) go(w); } } })

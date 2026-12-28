@@ -12,10 +12,12 @@
 main { flex: 1 0 auto; overflow-x: clip; }
 @supports not (overflow: clip) { body { overflow-x: hidden; } }
 
-/* ---------- 背景：流动的彩色网点（lib/backdrop.js），上面压一组细圆环 ---------- */
-#paper { position: fixed; inset: 0; z-index: -2; width: 100%; height: 100%; } #paper.flat { background: radial-gradient(circle at 78% 18%, #ffc4dc 0, transparent 46%), radial-gradient(circle at 24% 8%, #b6e0ff 0, transparent 44%), radial-gradient(circle at 40% 100%, #ffe6b0 0, transparent 40%), #fbfdff; }
-.rings { position: fixed; z-index: -1; right: max(-26vh, -20vw); top: -20vh; width: 104vh; height: 104vh; fill: none; stroke: #fff; pointer-events: none; }
-.rings g { transform-origin: 0 0; animation: spin 160s linear infinite; } .rings g + g { animation-duration: 90s; animation-direction: reverse; }
+/* ---------- 背景 ---------- */
+/* 主页：整张画铺满（lib/scene.js）。画到之前先是一张 34 像素的模糊小样，直接写在这里，不用等 */
+#paper { position: fixed; inset: 0; z-index: -2; width: 100%; height: 100%; }
+.is-home { background: #1d2a55 url(data:image/webp;base64,UklGRv4AAABXRUJQVlA4IPIAAACQBQCdASoiABAAPs1QoEynpKMiNUgA8BmJbACo+aglANpEeGtQmb/z8zzVTaq2PS4L/YWyAAD+3JFPFBZdQOEuFEQp1WJcpsDW8HIYp1J8kcS3bj4KMfBmNJ+zD15VoRGf26ua5wzK/fvm/bQoCDpqb75bg2L3gqNG8v/USnrOkm07dOMa2XyEsPRELWpweU0LawoG5C27xbthnSdYfaV5qmtcKC6HqZGCsigIfbSh+OOv0D7XIIWLUFkzXhsVCqIH90CA1xRqQ2Drn/0ov34YGgZtAygh3+WZKwdN1CYKlUOzPm/PHVbMHZJn9AlX1lIAAA==) center/cover fixed; }
+/* 其余页面：干净的白底，两角一点粉和蓝 */
+.is-shop, .is-plain { background: radial-gradient(60vw 50vh at 100% 0, #ffe9f2 0, transparent 70%) fixed, radial-gradient(60vw 60vh at 0 100%, #e6f3ff 0, transparent 70%) fixed, #fdfdff; }
 
 /* 段落标题：大号英文描边滚动 + 中文艺术字 */
 .hd { position: relative; display: flex; align-items: flex-end; min-height: 92px; margin-bottom: 26px; }

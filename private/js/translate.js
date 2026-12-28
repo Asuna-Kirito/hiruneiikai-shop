@@ -1,7 +1,7 @@
 /* 翻译：把顾客看得到的文字全列出来，一行一条，填英文和日文。繁体自动转换，不用填 */
 import { $, html, put } from '/js/lib/dom.js';
 import { busy, toast } from '/js/lib/ui.js';
-import { api, fail, none, route, view } from '/admin/js/core.js';
+import { api, save, fail, none, route, view } from '/admin/js/core.js';
 
 let data = null, only = true, q = '';
 export async function pageTr() {
@@ -19,5 +19,5 @@ function draw() {
 }
 export const trActs = {
   'tr-only'(b) { only = !!b.dataset.v; document.querySelectorAll('.seg button').forEach((x) => x.setAttribute('aria-pressed', String(x === b))); draw(); },
-  'tr-save': (b) => busy(b, () => api('PUT', '/api/admin/tr', data.tr).then((r) => { data.tr = r.tr; toast('已保存，前台已更新'); draw(); }).catch(fail)),
+  'tr-save': (b) => busy(b, () => save('/api/admin/tr', { ...data.tr, seen: data.seen }).then((r) => { data.tr = r.tr; data.seen = r.seen; toast('已保存，前台已更新'); draw(); }).catch(fail)),
 };

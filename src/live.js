@@ -39,7 +39,7 @@ export function createLive({ catalog, events, settings, pub, adm }) {
       const now = await this.snapshot(lang);
       return `{"tag":${JSON.stringify(now.tag)},"build":"${this.build}"${now.tag.c !== c ? `,"catalog":${now.catalog}` : ''}${now.tag.s !== s ? `,"site":${now.site},"tr":${now.tr}` : ''}}`;
     },
-    publicProduct(id) { const { status, sort, ...p } = catalog.get(id, true); return { ...p, off: status !== 'on' }; },
+    publicProduct(id) { const { status, sort, updatedAt, ...p } = catalog.get(id, true); return { ...p, off: status !== 'on' }; },
     catalogChanged() { cache = null; tr.reset(); known = catalog.stocks(); pub.emitSoon('catalog'); adm.emitSoon('catalog'); },
     siteChanged() { tr.reset(); pub.emit('site'); },
     orderChanged(o, isNew = false) {

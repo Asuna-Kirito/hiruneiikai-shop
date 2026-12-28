@@ -25,7 +25,7 @@ function slip(o) {
     ${o.note && html`<p class="told"><b>${t('摊主留言')}</b>${o.note}</p>`}
     ${info.length > 0 && html`<dl class="where">${info.map(([k, v]) => html`<div><dt>${k}</dt><dd>${v}</dd></div>`)}</dl>`}
     <hr><details class="bill" ${raw(o.items.length > FEW ? '' : 'open')}><summary>${t('共 {n} 件', { n })}<b class="num">${yuan(o.totalAmount)}</b>${icon('down')}</summary><ul>${o.items.map(line)}</ul></details>
-    <div class="keep"><button data-act="copy-no" data-no="${o.orderNo}"><small>${t('订单号')}</small><b class="num">${o.orderNo}</b>${icon('copy')}</button><p>${t('换了手机，用订单号和邮箱找回')}${o.email && html`<br>${o.email}`}</p>${p && o.holdUntil > 0 && html`<p>${t('保留到')} ${when(o.holdUntil - 1).slice(5)}</p>`}<p>${o.customerLabel && html`${o.customerLabel}　`}${t('下单时间')} ${when(o.createdAt).slice(5)}</p></div></div>`;
+    <div class="keep"><button data-act="copy-no" data-no="${o.orderNo}"><small>${t('订单号')}</small><b class="num">${o.orderNo}</b>${icon('copy')}</button><p>${o.email ? html`${t('换了手机，用订单号和邮箱找回')}<br>${o.email}` : t('没留邮箱。存图或记下订单号，换手机时靠它找回')}</p>${p && o.holdUntil > 0 && html`<p>${t('保留到')} ${when(o.holdUntil - 1).slice(5)}</p>`}<p>${o.customerLabel && html`${o.customerLabel}　`}${t('下单时间')} ${when(o.createdAt).slice(5)}</p></div></div>`;
 }
 page('order', 'slip', (no) => {
   const o = getOrder(no);

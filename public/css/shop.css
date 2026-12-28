@@ -8,8 +8,7 @@ input::placeholder { color: #6c77a6; }
 
 /* ---------- 头部：标题带放动画，下面一条放切换、分类、搜索、我的订单，再下面是场次 ---------- */
 .shead { position: relative; z-index: 12; }
-.band { position: relative; padding: 0 var(--pad); overflow: hidden; background: radial-gradient(circle, rgb(255 255 255 / .1) 1.4px, transparent 1.8px) 0 0 / 9px 9px, #232c63; }
-.band::after { content: ''; position: absolute; right: -40px; top: 50%; width: 260px; aspect-ratio: 1; translate: 0 -50%; border-radius: 50%; background: repeating-radial-gradient(circle, transparent 0 26px, rgb(255 255 255 / .13) 26px 29px); }
+.band { position: relative; padding: 0 var(--pad); overflow: hidden; background: linear-gradient(90deg, #1d2756 0, rgb(29 39 86 / .55) 60%), url(/img/scene/band.webp) 50%/cover, #1d2756; }
 .band .hd { min-height: 92px; margin: 0; padding-bottom: 16px; } .band .hd h2 { color: #fff; text-shadow: none; font-size: 50px; } .band .hd h2::after { background: linear-gradient(100deg, #e8437f, #ff9cc3); }
 .band .hd em { -webkit-mask: linear-gradient(90deg, transparent calc(var(--pad) + 90px), #000 calc(var(--pad) + 230px)); mask: linear-gradient(90deg, transparent calc(var(--pad) + 90px), #000 calc(var(--pad) + 230px)); left: calc(var(--pad) * -1); margin: 0; bottom: 0; line-height: 92px; font-size: 104px; } .band .hd em span { opacity: .85; line-height: 92px; padding: 0; }
 .tools { display: flex; align-items: center; gap: 10px 14px; min-height: 66px; padding: 9px var(--pad); background: #fff; border-bottom: 2px solid var(--ink); } .gap { flex: 1; }
@@ -55,10 +54,11 @@ input::placeholder { color: #6c77a6; }
 .specs ul { position: absolute; inset: 0; padding: 4px 10px; overflow-y: auto; overscroll-behavior: contain; } /* 正方形用内边距撑：绝对定位加 aspect-ratio 在 iPhone 上会被内容撑高，压住名字和价格 */
 .specs li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2px 8px; padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
 .specs li > span { overflow-wrap: anywhere; } .specs .num { font-size: 15px; margin-left: 8px; }
-.buys { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 2px 4px; }
-.buy { flex: 1 1 auto; min-height: 44px; padding: 0 12px; font: 400 16px/1 var(--art); background: #e3edfb; clip-path: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%); transition: transform .25s var(--pop); }
-.buy:active { transform: scale(.94); } .taobao.buy, .link.taobao { background: #ffd9a8; } .pdd.buy, .link.pdd { background: #ffc3cf; } .booth.buy, .link.booth { background: #ffd0d0; }
-@media (max-width: 640px) { #list .tile { padding-bottom: 54px; } #list .tile:has(.buys) { padding-bottom: 8px; } .quick { left: 8px; right: 8px; bottom: 6px; display: flex; justify-content: flex-end; } #list .tile > a > .num { min-height: 0; line-height: 1.4; } }
+/* 一到四个店铺：一个占满，两个平分，三个一行，四个两行两列 */
+.buys { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin: 8px 2px 4px; } .buys.n1 { grid-template-columns: 1fr; } .buys.n3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.buy { flex: 1 1 auto; min-height: 44px; padding: 0 6px; font: 400 16px/1 var(--art); white-space: nowrap; background: #e3edfb; clip-path: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%); transition: transform .25s var(--pop); }
+.buy:active { transform: scale(.94); } .taobao.buy, .link.taobao { background: #ffd9a8; } .pdd.buy, .link.pdd { background: #ffc3cf; } .booth.buy, .link.booth { background: #e2d6fb; } .amazon.buy, .link.amazon { background: #ffe58f; }
+@media (max-width: 640px) { .buys.n3 { grid-template-columns: repeat(2, minmax(0, 1fr)); } .buys.n3 .buy:first-child { grid-column: 1 / -1; } #list .tile { padding-bottom: 54px; } #list .tile:has(.buys) { padding-bottom: 8px; } .quick { left: 8px; right: 8px; bottom: 6px; display: flex; justify-content: flex-end; } #list .tile > a > .num { min-height: 0; line-height: 1.4; } }
 
 /* ---------- 加减数量 ---------- */
 .step { display: inline-flex; align-items: center; min-height: 44px; }

@@ -9,8 +9,8 @@ export const stockAt = (p, eventId, skuId) => p.at[eventId]?.[skuId];
 export const soldAt = (p, eventId) => !!p.at[eventId];
 export const soldOut = (p, eventId) => soldAt(p, eventId) && p.skus.every((s) => { const n = stockAt(p, eventId, s.id); return n === 0 || n === undefined; });
 export const online = (p) => Object.keys(p.links).some((k) => k !== 'otherName');
-export const PLATFORMS = { taobao: ['淘宝', '淘'], pdd: ['拼多多', '拼'], booth: ['BOOTH', 'B'], other: ['其他', '↗'] };
-export const linksOf = (p) => ['taobao', 'pdd', 'booth', 'other'].filter((k) => p.links[k]).map((k) => ({ kind: k, url: p.links[k], name: k === 'other' ? tx(p.links.otherName) : t(PLATFORMS[k][0]), mark: PLATFORMS[k][1] }));
+export const PLATFORMS = { taobao: ['淘宝', '淘'], pdd: ['拼多多', '拼'], booth: ['BOOTH', 'B'], amazon: ['亚马逊', 'A'], other: ['其他', '↗'] };
+export const linksOf = (p) => ['taobao', 'pdd', 'booth', 'amazon', 'other'].filter((k) => p.links[k]).map((k) => ({ kind: k, url: p.links[k], name: k === 'other' ? tx(p.links.otherName) : t(PLATFORMS[k][0]), mark: PLATFORMS[k][1] }));
 
 const flag = (p, out) => out ? html`<span class="flag off">${t('售罄')}</span>` : p.hot ? html`<span class="flag hot">HOT</span>`
   : p.skus.every((s) => s.price === 0) ? html`<span class="flag free">${t('无料')}</span>` : Date.now() - p.createdAt < NEW ? html`<span class="flag">NEW</span>` : '';

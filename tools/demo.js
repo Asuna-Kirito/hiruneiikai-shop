@@ -29,10 +29,10 @@ if (process.argv.includes('--remove')) {
 const old = events.list().filter((e) => !e.ended), sh = events.save(null, { name: 'CP 示例场', city: '上海', place: '国家会展中心 3 号馆', booth: 'A12', hours: '10:00–16:30', note: '10 点前走东门', startsOn: day(18), endsOn: day(19), status: 'on', accepting: true });
 const gz = events.save(null, { name: '萤火虫 示例场', city: '广州', place: '保利世贸 2 馆', booth: 'D07', hours: '9:30–17:00', note: '', startsOn: day(18), endsOn: day(20), status: 'on', accepting: true });
 for (const p of catalog.list({ admin: true })) for (const s of p.skus) if (old.some((e) => p.at[e.id])) { events.putStock(sh.id, s.id, 30); if (p.id % 2) events.putStock(gz.id, s.id, 20); }
-const T = 'https://www.taobao.com/', P = 'https://mobile.yangkeduo.com/', B = 'https://booth.pm/zh-cn';
+const T = 'https://www.taobao.com/', P = 'https://mobile.yangkeduo.com/', B = 'https://booth.pm/zh-cn', A = 'https://www.amazon.co.jp/';
 const goods = [
   ['抱枕套（示例）', '布艺', [['单面', 12800], ['双面', 16800]], { taobao: T, pdd: P }], ['鼠标垫（示例）', '周边', [['标准', 5900], ['加大', 8900]], { taobao: T }], ['挂画（示例）', '纸制品', [['A3', 4500]], { taobao: T, booth: B }],
-  ['透卡套组（示例）', '周边', [['6 张', 2500]], { pdd: P }], ['帆布袋（示例）', '布艺', [['米白', 4900], ['浅蓝', 4900]], { taobao: T, pdd: P, booth: B }], ['画集电子版（示例）', '电子', [['PDF', 3000]], { booth: B }],
+  ['透卡套组（示例）', '周边', [['6 张', 2500]], { pdd: P }], ['帆布袋（示例）', '布艺', [['米白', 4900], ['浅蓝', 4900]], { taobao: T, pdd: P, booth: B, amazon: A }], ['画集电子版（示例）', '电子', [['PDF', 3000]], { booth: B }],
 ];
 goods.forEach(([name, category, skus, links], i) => catalog.save(null, { name, category, description: '示例商品，链接指向店铺首页。', images: [], status: 'on', sort: -i, links, events: [], skus: skus.map(([specName, price]) => ({ specName, price })) }));
 if (news) news.items = [

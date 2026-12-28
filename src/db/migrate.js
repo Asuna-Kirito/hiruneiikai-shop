@@ -1,5 +1,6 @@
-/* 老库升级。版本号存在 PRAGMA user_version 里：0 = 展会功能之前的库（或空库），2 = 展会、账号，3 = 公告、多语言 */
-export const VERSION = 3;
+/* 老库升级。版本号存在 PRAGMA user_version 里：0 = 展会功能之前的库（或空库），2 = 展会、账号，3 = 公告、多语言，4 = 场次负责人、临时账号、订单留痕 */
+export const PRIVACY = '邮箱是选填的，只用来找回订单。不发广告，不给任何人，订单结束 30 天后自动从我们这里删除。\n\n订单只记你买了什么、取件码和时间，不需要名字和电话。\n\n为防止刷单，订单里会存一个网络来源标记，从它还原不出 IP 地址。\n\n想提前删除，用「反馈问题」把订单号告诉我们。';
+export const VERSION = 4;
 
 const has = (raw, t) => !!raw.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(t);
 const addColumn = (raw, t, col, def) => {
@@ -12,7 +13,7 @@ export function migrate(raw, schema, file) {
   if (from < VERSION && has(raw, 'orders')) {
     raw.prepare('VACUUM INTO ?').run(`${file}.v${from || 1}-${Date.now()}.bak`); // 升级前留一份原样的
     raw.exec('PRAGMA foreign_keys=OFF; BEGIN IMMEDIATE');
-    try { if (from === 0) toV2(raw, schema); toV3(raw); raw.exec(`PRAGMA user_version=${VERSION}; COMMIT`); } catch (e) { raw.exec('ROLLBACK'); throw e; }
+    try { if (from === 0) toV2(raw, schema); if (from < 3) toV3(raw); toV4(raw); raw.exec(`PRAGMA user_version=${VERSION}; COMMIT`); } catch (e) { raw.exec('ROLLBACK'); throw e; }
     raw.exec('PRAGMA foreign_keys=ON');
     raw.exec(schema);
     return;
@@ -71,4 +72,11 @@ function toV3(raw) {
   const { copyright, ...s } = JSON.parse(row.data), old = s.blocks.find((b) => b.type === 'news'); // 版权声明换成新的默认文字
   const news = { id: old?.id || 'news', type: 'news', on: true, title: '公告', items: (old?.items || []).map((n) => ({ ...n, date: /^20\d\d-\d\d-\d\d$/.test(n.date) ? n.date : '', body: '', image: '', pin: false })) };
   raw.prepare("UPDATE config SET data=? WHERE k='site'").run(JSON.stringify({ ...s, blocks: [news, ...s.blocks.filter((b) => !['news', 'events', 'follow'].includes(b.type)), ...s.blocks.filter((b) => b.type === 'follow')] })); // 关注放最后，页脚跟着它
+}
+
+const OLD_PRIVACY = '下单只收集你填的称呼和邮箱，用来找回订单、核对取货，不会给别人。';
+function toV4(raw) {
+  if (has(raw, 'users')) { addColumn(raw, 'users', 'lead', 'INTEGER NOT NULL DEFAULT 0'); addColumn(raw, 'users', 'expires_at', 'INTEGER NOT NULL DEFAULT 0'); }
+  const row = raw.prepare("SELECT data FROM config WHERE k='site'").get(), s = row && JSON.parse(row.data), p = s?.pages?.find((x) => x.body?.startsWith(OLD_PRIVACY)); // 没改过的隐私说明换成新的
+  if (p) { p.body = PRIVACY; raw.prepare("UPDATE config SET data=? WHERE k='site'").run(JSON.stringify(s)); }
 }

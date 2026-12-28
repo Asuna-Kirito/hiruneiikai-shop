@@ -1,14 +1,22 @@
 /* 商品、展会 */
-import { bad, readJson } from '../lib/http.js';
+import { bad, HttpError, readJson } from '../lib/http.js';
 
 const BIG = 512 * 1024;
-export function adminGoodsRoutes({ r, catalog, events, live, audit }) {
-  r.add('GET', '/api/admin/products', () => ({ products: catalog.list({ admin: true }) }));
+/** 两个人同时改一样东西：打开编辑时的版本和现在的对不上，就不让后面的人悄悄盖掉前面的，告诉他是谁改的 */
+export function sameVersion(db, seen, now, actions, about = '') {
+  if (seen === undefined || seen === now) return;
+  const last = db.get(`SELECT at, who FROM audit WHERE action IN (${actions.map(() => '?').join(',')}) AND (?='' OR detail=? OR detail LIKE ?) ORDER BY id DESC LIMIT 1`, ...actions, about, about, about + ' %');
+  const who = last ? db.get('SELECT name FROM users WHERE username=?', last.who)?.name || last.who : '';
+  throw new HttpError(409, 'EDIT_CONFLICT', `${who || '有人'}刚刚也改了这里`, { who, at: last?.at || 0 });
+}
+export function adminGoodsRoutes({ r, db, catalog, events, live, audit }) {
+  r.add('GET', '/api/admin/products', ({ req }) => ({ products: catalog.list({ admin: true }).map((p) => (req.user.events ? { ...p, at: Object.fromEntries(Object.entries(p.at).filter(([e]) => req.user.events.includes(Number(e)))) } : p)) }), 'lead'); // 负责人看不到别场的库存
   r.add('POST', '/api/admin/products', async ({ req }) => { const product = catalog.save(null, await readJson(req, BIG)); live.catalogChanged(); audit(req, '新增商品', product.name); return { product }; });
   r.add('POST', '/api/admin/products/drafts', async ({ req }) => { const products = catalog.drafts((await readJson(req, BIG)).items); live.catalogChanged(); audit(req, '批量新增', `${products.length} 个`); return { products }; });
   r.add('PUT', '/api/admin/products/order', async ({ req }) => { catalog.reorder((await readJson(req, BIG)).ids); live.catalogChanged(); return { ok: true }; });
   r.add('PUT', '/api/admin/products/:id', async ({ req, params }) => {
     const b = await readJson(req, BIG), id = Number(params.id), old = catalog.get(id);
+    sameVersion(db, b.seen, old.updatedAt, ['编辑商品', '改价', '上架', '下架'], old.name);
     const product = catalog.save(id, b); live.catalogChanged();
     const moved = product.skus.flatMap((k) => { const o = old.skus.find((x) => x.id === k.id); return o && o.price !== k.price ? [`${k.specName} ${o.price / 100}→${k.price / 100}`] : []; });
     audit(req, moved.length ? '改价' : '编辑商品', [product.name, ...moved].join(' '));
@@ -25,10 +33,12 @@ export function adminGoodsRoutes({ r, catalog, events, live, audit }) {
   /** 取货员也要知道自己那几场叫什么 */
   r.add('GET', '/api/admin/events', ({ req }) => ({ events: events.list().filter((e) => !req.user.events || req.user.events.includes(e.id)) }), 'staff');
   r.add('POST', '/api/admin/events', async ({ req }) => { const event = events.save(null, await readJson(req)); live.catalogChanged(); audit(req, '新增展会', event.name); return { event }; });
-  r.add('PUT', '/api/admin/events/:id', async ({ req, params }) => { const event = events.save(Number(params.id), await readJson(req)); live.catalogChanged(); audit(req, '编辑展会', event.name); return { event }; });
-  r.add('GET', '/api/admin/events/:id/goods', ({ params }) => ({ goods: events.goods(Number(params.id)) }));
-  r.add('PUT', '/api/admin/events/:id/goods', async ({ req, params }) => { const id = Number(params.id); events.setGoods(id, (await readJson(req, BIG)).goods); live.catalogChanged(); audit(req, '改展会商品', events.get(id).name); return { goods: events.goods(id) }; });
+  r.add('PUT', '/api/admin/events/:id', async ({ req, params }) => { const b = await readJson(req), was = events.get(Number(params.id)); sameVersion(db, b.seen, was.updatedAt, ['编辑展会', '开始接单', '暂停接单'], was.name); const event = events.save(was.id, b); live.catalogChanged(); audit(req, '编辑展会', event.name); return { event }; });
+  /** 负责人只能动分给自己的场次 */
+  const own = (req, id) => { if (req.user.events && !req.user.events.includes(id)) throw new HttpError(404, 'EVENT_NOT_FOUND', '展会不存在或已被删除'); return id; };
+  r.add('GET', '/api/admin/events/:id/goods', ({ req, params }) => ({ goods: events.goods(own(req, Number(params.id))) }), 'lead');
+  r.add('PUT', '/api/admin/events/:id/goods', async ({ req, params }) => { const id = own(req, Number(params.id)); events.setGoods(id, (await readJson(req, BIG)).goods); live.catalogChanged(); audit(req, '改展会商品', events.get(id).name); return { goods: events.goods(id) }; }, 'lead');
   r.add('POST', '/api/admin/events/:id/copy', ({ req, params }) => { const event = events.copy(Number(params.id)); audit(req, '复制展会', event.name); return { event }; });
-  r.add('PUT', '/api/admin/events/:id/accepting', async ({ req, params }) => { const id = Number(params.id), { on } = await readJson(req); events.setAccepting(id, on); live.catalogChanged(); audit(req, on ? '开始接单' : '暂停接单', events.get(id).name); return { ok: true }; });
+  r.add('PUT', '/api/admin/events/:id/accepting', async ({ req, params }) => { const id = own(req, Number(params.id)), { on } = await readJson(req); events.setAccepting(id, on); live.catalogChanged(); audit(req, on ? '开始接单' : '暂停接单', events.get(id).name); return { ok: true }; }, 'lead');
   r.add('DELETE', '/api/admin/events/:id', ({ req, params }) => { const e = events.remove(Number(params.id)); live.catalogChanged(); audit(req, '删除展会', e.name); return { ok: true }; });
 }

@@ -1,4 +1,4 @@
-/* 订单：查码、核销、撤回、取消、筛选、导出。取货员只看得到自己的展会 */
+/* 订单：查码、核销、撤回、取消、筛选、导出。取货员只看得到自己的展会。手机上右滑取货、左滑取消 */
 import { $, $$, html, icon, put, raw, when, yuan } from '/js/lib/dom.js';
 import { ask, busy, toast } from '/js/lib/ui.js';
 import { api, can, ctx, eventBox, fail, loadEvents, none, opts, panel, RANGES, rangeBox, route, span, sw, view } from '/admin/js/core.js';
@@ -10,9 +10,10 @@ const STATUS = { pending: '待取', picked_up: '已取', cancelled: '已取消' 
 let filter = { q: '', status: 'pending', range: 'all', from: '', to: '', sort: 'new', product: '', event: '', page: 1 };
 /** 正在用本机留的名单（断网，或者网慢到半天没回应） */
 let away = false;
+const touchy = matchMedia('(hover: none)').matches;
 let rows = [], info = { total: 0, sum: 0, pages: 0 }, seq = 0, waiting = false;
 export const fresh = new Set();
-const sel = new Set();
+const sel = new Set(), logs = new Set(); // 勾选的、展开了记录的
 
 function query(csv) {
   const f = filter, q = f.q.trim(), [from, to] = span(f);
@@ -21,8 +22,8 @@ function query(csv) {
   return new URLSearchParams(Object.entries({ ...p, sort: f.sort, page: csv ? '' : f.page }).filter(([, v]) => v));
 }
 export async function pageOrders() {
-  put(view, html`<div class="head"><h1>订单</h1>${can('admin') && sw('open', ctx.site.acceptingOrders !== false, '接单')}${can('admin') && html`<a class="ico" id="csv" href="#" download aria-label="导出表格" title="导出当前筛选">${icon('save')}</a>`}<button class="ico" data-act="o-print" aria-label="打印待取清单" title="打印待取清单，断网时照着发货">${icon('slip')}</button><button class="ico" data-act="sound" aria-label="提示音" title="新订单响铃" aria-pressed="${String(audio.on)}">${icon(audio.on ? 'bell' : 'mute')}</button></div>
-    <div class="codebox"><input id="q" inputmode="search" placeholder="取件码、订单号、邮箱、称呼" aria-label="取件码、订单号、邮箱或称呼" autocomplete="off" value="${filter.q}"><button class="ico" data-act="q-clear" aria-label="清空">${icon('x')}</button></div>
+  put(view, html`<div class="head"><h1>订单</h1>${can('admin') && sw('open', ctx.site.acceptingOrders !== false, '接单')}${can('lead') && html`<a class="ico" id="csv" href="#" download aria-label="导出表格" title="导出当前筛选">${icon('save')}</a>`}<button class="ico" data-act="o-print" aria-label="打印待取清单" title="打印待取清单，断网时照着发货">${icon('slip')}</button><button class="ico" data-act="sound" aria-label="提示音" title="新订单响铃" aria-pressed="${String(audio.on)}">${icon(audio.on ? 'bell' : 'mute')}</button></div>
+    <div class="codebox"><input id="q" inputmode="search" placeholder="取件码、订单号、邮箱" aria-label="取件码、订单号或邮箱" autocomplete="off" value="${filter.q}"><button class="ico" data-act="q-clear" aria-label="清空">${icon('x')}</button></div>
     <div class="bar"><div class="seg">${[...Object.entries(STATUS), ['', '全部']].map(([k, v]) => html`<button data-act="seg" data-s="${k}" aria-pressed="${String(k === filter.status)}">${v}</button>`)}</div><div class="stat" id="stats"></div></div>
     <div class="filters" id="filters"></div><div id="away"></div><div id="pill" style="display:contents"></div><div id="list"></div><div id="bulk"></div>`);
   let t;
@@ -73,15 +74,16 @@ function draw() {
   // 不同展会、不同时间可能有相同的码，待取的排最前
   const list = filter.q.trim() ? [...rows].sort((a, b) => (b.status === 'pending') - (a.status === 'pending')) : rows, many = ctx.events.length > 1;
   for (const id of sel) if (!rows.some((o) => o.id === id && o.status === 'pending')) sel.delete(id);
-  put($('#list'), list.length ? html`<p class="mute count">${info.total} 笔${info.sum !== undefined && `，共 ${yuan(info.sum)}`}</p><div class="cards">${list.map((o) => card(o, many))}</div>
+  put($('#list'), list.length ? html`<p class="mute count">${touchy && filter.status !== 'cancelled' && html`<span class="how">${filter.status === 'picked_up' ? '右滑撤回' : can('lead') && !away ? '右滑取货，左滑取消' : '右滑取货'}</span>`}${info.total} 笔${info.sum !== undefined && `，共 ${yuan(info.sum)}`}</p><div class="cards">${list.map((o) => card(o, many))}</div>
     ${info.pages > 1 && html`<div class="pager"><button class="ico" data-act="page" data-d="-1" aria-label="上一页" ${raw(info.page <= 1 ? 'disabled' : '')}>${icon('left')}</button><span class="num">${info.page} / ${info.pages}</span><button class="ico" data-act="page" data-d="1" aria-label="下一页" ${raw(info.page >= info.pages ? 'disabled' : '')}>${icon('right')}</button></div>`}`
     : none(filter.q.trim() ? '没有找到' : '暂无订单'));
+  $('#list').classList.toggle('can-cancel', can('lead') && !away);
   put($('#bulk'), sel.size ? html`<div class="bulk"><b class="num">${sel.size}</b><button class="btn soft sm" data-act="sel-src">选同来源</button><button class="btn warn sm" data-act="bulk">批量取消</button><button class="ico" data-act="sel-none" aria-label="取消选择">${icon('x')}</button></div>` : '');
 }
-const card = (o, many) => { const p = o.status === 'pending', boss = can('admin') && !away, n = o.items.reduce((s, i) => s + i.qty, 0); return html`<article class="card ${o.status} ${fresh.has(o.id) ? 'new' : ''} ${sel.has(o.id) ? 'sel' : ''}"><header>${p && boss && html`<label class="pick"><input type="checkbox" data-act="o-sel" data-id="${o.id}" aria-label="选中 ${o.pickupCode}" ${raw(sel.has(o.id) ? 'checked' : '')}></label>`}<span class="num c">${o.pickupCode}</span><span>${o.customerLabel}${!p && html`<br>${o.cancelBy === 'expired' ? '超时取消' : STATUS[o.status]}`}</span>${p && boss && html`<button class="ico" data-act="o-cancel" data-id="${o.id}" aria-label="取消订单">${icon('trash')}</button>`}</header>
+const card = (o, many) => { const p = o.status === 'pending', boss = can('lead') && !away, n = o.items.reduce((s, i) => s + i.qty, 0); return html`<article data-id="${o.id}" class="card ${o.status} ${fresh.has(o.id) ? 'new' : ''} ${sel.has(o.id) ? 'sel' : ''}"><header>${p && can('admin') && !away && html`<label class="pick"><input type="checkbox" data-act="o-sel" data-id="${o.id}" aria-label="选中 ${o.pickupCode}" ${raw(sel.has(o.id) ? 'checked' : '')}></label>`}<span class="num c">${o.pickupCode}</span><span>${o.customerLabel}${!p && html`<br>${o.cancelBy === 'expired' ? '超时取消' : STATUS[o.status]}`}</span>${p && boss && html`<button class="ico" data-act="o-cancel" data-id="${o.id}" aria-label="取消订单">${icon('trash')}</button>`}</header>
     ${many && html`<p class="at-event">${o.event?.name}</p>`}<ul>${o.items.map((i) => html`<li><span>${i.name} <span class="mute">${i.spec}</span></span><b>×${i.qty}</b>${p && boss && html`<button class="gone" data-act="o-gone" data-id="${o.id}" data-sku="${i.skuId}">没货</button>`}</li>`)}</ul>${o.note && html`<p class="note">${o.note}</p>`}
-    <footer><span class="num">${yuan(o.totalAmount)}<small>${n} 件</small></span>${p ? html`<button class="btn" data-act="o-pickup" data-id="${o.id}">${icon('check')}取货</button>` : o.status === 'picked_up' && html`<button class="btn soft sm" data-act="o-undo" data-id="${o.id}">撤回</button>`}</footer>
-    <small>${o.orderNo}　${when(o.createdAt).slice(5)}${o.pickedUpAt && html` 取于 ${when(o.pickedUpAt).slice(5)}`}${p && o.version > 1 && '　改过单'}${o.email && html`<br><span class="sel">${o.email}</span>`}${o.source && html`　来源 ${o.source}`}</small></article>`; };
+    <footer><span class="num">${yuan(o.totalAmount)}<small>${n} 件</small></span>${p ? html`<button class="btn" data-act="o-pickup" data-id="${o.id}">${icon('check')}${o.totalAmount ? '收款取货' : '取货'}</button>` : o.status === 'picked_up' && html`<button class="btn soft sm" data-act="o-undo" data-id="${o.id}">撤回</button>`}</footer>
+    <small>${o.orderNo}　${when(o.createdAt).slice(5)}${o.pickedUpAt && html` 取于 ${when(o.pickedUpAt).slice(5)}`}${p && o.version > 1 && '　改过单'}${o.email && html`<br><span class="sel">${o.email}</span>`}${o.source && html`　来源 ${o.source}`}</small>${o.log?.length > 0 && html`<div class="hist"><button data-act="o-log" data-id="${o.id}" aria-expanded="${String(logs.has(o.id))}">记录 ${o.log.length}${icon('down')}</button>${logs.has(o.id) && html`<ol>${o.log.map((l) => html`<li><time>${when(l.at).slice(5)}</time><b>${l.who || '系统'}</b><span>${l.action}${l.detail && html`<small>${l.detail}</small>`}</span></li>`)}</ol>`}</div>`}</article>`; };
 
 /** 选个原因或自己写一句，顾客会在订单里看到；开了邮箱服务还会发邮件 */
 function reason({ title, tip, chips, check = '', ok, run }) {
@@ -96,6 +98,7 @@ async function undo(id) {
   await loadOrders();
 }
 export const orderActs = {
+  'o-log'(b) { const id = Number(b.dataset.id); if (!logs.delete(id)) logs.add(id); draw(); },
   'o-print': (b) => busy(b, () => printList(filter.event)),
   seg(b) { filter = { ...filter, q: '', status: b.dataset.s, page: 1 }; sel.clear(); $('#q').value = ''; $$('.seg button').forEach((x) => x.setAttribute('aria-pressed', String(x === b))); loadOrders(); },
   'q-clear'() { filter.q = ''; filter.page = 1; $('#q').value = ''; $('#q').focus(); loadOrders(); },
@@ -149,3 +152,36 @@ export const liveOrders = () => { timer ||= setTimeout(() => {
 document.addEventListener('pointermove', (e) => { if (e.pointerType !== 'mouse') return; const was = over; over = !!e.target.closest?.('#list .card'); if (was && !over) settle(); }, { passive: true });
 document.addEventListener('pointerdown', (e) => { if (e.pointerType !== 'mouse' && e.target.closest?.('#list')) { touchUntil = Date.now() + 2500; setTimeout(settle, 2600); } }, { passive: true });
 document.documentElement.addEventListener('pointerleave', () => { over = false; settle(); });
+
+/* ---------- 滑动：右滑取货（已取的右滑是撤回），左滑取消。只认手指横着划，竖着划照常滚动 ---------- */
+const FAR = 108; // 划过这么远才算数，没到就弹回
+let drag = null;
+const back = (el) => { el.style.transition = 'transform .25s cubic-bezier(.34, 1.4, .64, 1)'; el.style.transform = ''; delete el.dataset.go; setTimeout(() => { el.style.transition = ''; }, 260); };
+document.addEventListener('pointerdown', (e) => {
+  const el = e.pointerType !== 'mouse' && e.isPrimary && e.target.closest?.('#list .card');
+  drag = el && !e.target.closest('input, .hist') ? { el, x: e.clientX, y: e.clientY, d: 0, on: false } : null;
+}, { passive: true });
+document.addEventListener('pointermove', (e) => {
+  if (!drag || !e.isPrimary) return;
+  const dx = e.clientX - drag.x, dy = e.clientY - drag.y, { el } = drag;
+  if (!drag.on) { if (Math.abs(dy) > 12 && Math.abs(dy) > Math.abs(dx)) { drag = null; return; } if (Math.abs(dx) < 14) return; drag.on = true; }
+  const right = !!$('[data-act=o-pickup], [data-act=o-undo]', el), left = !!$('[data-act=o-cancel]', el);
+  drag.d = dx > 0 ? (right ? dx : dx * .15) : left ? dx : dx * .15; // 没有对应操作的方向只能拽动一点
+  el.style.transform = `translateX(${drag.d}px)`;
+  const go = drag.d > FAR ? 'right' : drag.d < -FAR ? 'left' : '';
+  if (go !== (el.dataset.go || '')) { if (go) { el.dataset.go = go; navigator.vibrate?.(12); } else delete el.dataset.go; }
+}, { passive: true });
+const release = (e) => {
+  if (!drag) return;
+  const { el, d, on } = drag; drag = null;
+  if (!on) return;
+  const eat = (c) => { c.stopPropagation(); c.preventDefault(); }; // 滑完手指底下正好是按钮，那一下不算点
+  addEventListener('click', eat, true); setTimeout(() => removeEventListener('click', eat, true), 80);
+  if (e.type === 'pointercancel' || Math.abs(d) < FAR) return back(el);
+  const b = $(d > 0 ? '[data-act=o-pickup], [data-act=o-undo]' : '[data-act=o-cancel]', el);
+  if (!b) return back(el);
+  if (d < 0) { back(el); return orderActs['o-cancel'](b); } // 取消要选原因，先弹回再打开
+  el.style.transition = 'transform .2s ease-in, opacity .2s'; el.style.transform = 'translateX(110%)'; el.style.opacity = '0';
+  orderActs[b.dataset.act](b)?.finally?.(() => { if (el.isConnected) { el.style.opacity = ''; back(el); } });
+};
+for (const n of ['pointerup', 'pointercancel']) document.addEventListener(n, release);

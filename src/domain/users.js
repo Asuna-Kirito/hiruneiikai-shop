@@ -1,11 +1,12 @@
 import { createHash, createHmac, randomBytes, randomInt, scrypt, scryptSync, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 import { bad, cookies, HttpError } from '../lib/http.js';
-import { email as checkEmail, isId, text } from '../lib/validate.js';
+import { date, dayEnd, email as checkEmail, isId, text } from '../lib/validate.js';
 
 const DAY = 864e5, MIN = 60000, TTL = 7 * DAY;
 export const RESET_TTL = 30 * MIN, INVITE_TTL = DAY;
-export const RANK = { staff: 1, admin: 2, super: 3 };
+/** 取货员 < 场次负责人 < 管理员 < 超级管理员。前两种只看得到分给自己的展会 */
+export const RANK = { staff: 1, lead: 2, admin: 3, super: 4 };
 const scryptAsync = promisify(scrypt), COST = { N: 16384, r: 8, p: 1 };
 const sha = (s) => createHash('sha256').update(s).digest('hex');
 const pack = (salt, key) => `s1$${salt.toString('base64url')}$${key.toString('base64url')}`;
@@ -30,7 +31,7 @@ export function createUsers(db, { envUser, envPassword, limiter, salt }) {
   const secret = (s) => createHmac('sha256', salt).update(s).digest('base64url');
   const row = (id) => isId(id) && db.get('SELECT * FROM users WHERE id=?', id);
   const eventsOf = (id) => db.all('SELECT event_id FROM user_events WHERE user_id=?', id).map((r) => r.event_id);
-  const view = (u) => ({ id: u.id, username: u.username, name: u.name, email: u.email, role: u.role, disabled: !!u.disabled, ready: !!u.password, createdAt: u.created_at, loginAt: u.login_at, events: u.role === 'staff' ? eventsOf(u.id) : null });
+  const view = (u) => ({ id: u.id, username: u.username, name: u.name, email: u.email, role: u.role === 'staff' && u.lead ? 'lead' : u.role, disabled: !!u.disabled, expiresOn: u.expires_at ? new Date(u.expires_at + 288e5 - 1).toISOString().slice(0, 10) : '', ready: !!u.password, createdAt: u.created_at, loginAt: u.login_at, events: u.role === 'staff' ? eventsOf(u.id) : null });
   const must = (id) => { const u = row(id); if (!u) throw new HttpError(404, 'USER_NOT_FOUND', '账号不存在'); return u; };
 
   /* .env 里的密码只用来建第一个超级管理员；之后改了它再重启，等于把超级管理员的密码重置成新的（忘记密码时的后路） */
@@ -60,6 +61,7 @@ export function createUsers(db, { envUser, envPassword, limiter, salt }) {
     for (const k of keys) limiter.hit(k, 15 * MIN); // 先记上再去算哈希，并发一起猜也数得到；成功了再退回来
     const ok = await verify(pw, u?.password || DUMMY);
     if (!u || !ok || !u.password || u.disabled) throw new HttpError(401, 'BAD_LOGIN', '账号或密码不正确');
+    if (u.expires_at && u.expires_at <= Date.now()) throw new HttpError(401, 'ACCOUNT_EXPIRED', '这个临时账号到期了，找管理员延长');
     for (const k of keys) limiter.undo(k);
     const now = Date.now();
     db.run('UPDATE users SET login_at=? WHERE id=?', now, u.id);
@@ -75,7 +77,7 @@ export function createUsers(db, { envUser, envPassword, limiter, salt }) {
     const t = cookies(req).sid;
     if (!t) return null;
     const h = sha(t), now = Date.now();
-    const s = db.get('SELECT s.seen_at, u.* FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires_at>? AND u.disabled=0', h, now);
+    const s = db.get('SELECT s.seen_at, u.* FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires_at>? AND u.disabled=0 AND (u.expires_at=0 OR u.expires_at>?)', h, now, now);
     if (!s) return null;
     if (now - s.seen_at > 5 * MIN) db.run('UPDATE sessions SET seen_at=? WHERE token_hash=?', now, h);
     return { ...view(s), session: h };
@@ -138,19 +140,20 @@ export function createUsers(db, { envUser, envPassword, limiter, salt }) {
     if (!/^[\w.-]{2,30}$/.test(username)) throw bad('登录名用 2 到 30 位字母、数字');
     const name = text(b.name, '名字', 20), mail = checkEmail(b.email, { required: false });
     if (!Object.hasOwn(RANK, b.role)) throw bad('权限不正确');
-    const evs = b.role === 'staff' ? [...new Set(Array.isArray(b.events) ? b.events : [])] : [];
+    const local = b.role === 'staff' || b.role === 'lead', role = local ? 'staff' : b.role, lead = b.role === 'lead' ? 1 : 0, until = b.expiresOn && b.role !== 'super' ? dayEnd(date(b.expiresOn, '到期日期')) : 0;
+    const evs = local ? [...new Set(Array.isArray(b.events) ? b.events : [])] : [];
     if (!evs.every((e) => isId(e) && db.get("SELECT 1 FROM events WHERE id=? AND status<>'deleted'", e))) throw bad('展会不正确');
-    if (b.role === 'staff' && !evs.length) throw bad('取货员至少要选一场展会');
+    if (local && !evs.length) throw bad('至少要选一场展会');
     return db.tx(() => {
       if (db.get('SELECT 1 FROM users WHERE username=? AND id<>?', username, id || 0)) throw bad('这个登录名有人用了');
       if (mail && db.get('SELECT 1 FROM users WHERE email=? AND id<>?', mail, id || 0)) throw bad('这个邮箱有人用了');
       const disabled = b.disabled === true ? 1 : 0;
       if (id) {
         const u = must(id);
-        db.run('UPDATE users SET username=?, name=?, email=?, role=?, disabled=? WHERE id=?', username, name, mail, b.role, disabled, id);
+        db.run('UPDATE users SET username=?, name=?, email=?, role=?, lead=?, expires_at=?, disabled=? WHERE id=?', username, name, mail, role, lead, until, disabled, id);
         if (u.role === 'super' && !u.disabled && u.password && !supers()) throw new HttpError(409, 'LAST_SUPER', '至少留一个能登录的超级管理员');
-        if (disabled || u.role !== b.role) db.run('DELETE FROM sessions WHERE user_id=?', id);
-      } else id = Number(db.run('INSERT INTO users(username,name,email,role,created_at) VALUES(?,?,?,?,?)', username, name, mail, b.role, Date.now()).lastInsertRowid);
+        if (disabled || u.role !== role || u.lead !== lead) db.run('DELETE FROM sessions WHERE user_id=?', id);
+      } else id = Number(db.run('INSERT INTO users(username,name,email,role,lead,expires_at,created_at) VALUES(?,?,?,?,?,?,?)', username, name, mail, role, lead, until, Date.now()).lastInsertRowid);
       db.run('DELETE FROM user_events WHERE user_id=?', id);
       for (const e of evs) db.run('INSERT INTO user_events(user_id,event_id) VALUES(?,?)', id, e);
       return view(row(id));

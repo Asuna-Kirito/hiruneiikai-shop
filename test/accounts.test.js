@@ -35,10 +35,10 @@ test('取货员：只能查和核销自己的展会，其他接口全部 403', a
   assert.equal((await admin('GET', '/api/admin/audit')).json.audit.find((x) => x.action === '取件').who, 'helper', '谁核销的有记录');
 });
 
-test('管理员能管内容，动不了账号和邮箱服务', async (t) => {
+test('管理员能管内容，动不了别的管理员和邮箱服务', async (t) => {
   const s = await boot(t), { call } = await hire(s, { username: 'boss', role: 'admin' });
   assert.equal((await call('GET', '/api/admin/products')).status, 200);
-  for (const [m, u] of [['GET', 'users'], ['POST', 'users'], ['PUT', 'users/1'], ['POST', 'users/1/link'], ['DELETE', 'users/1'], ['GET', 'mail'], ['PUT', 'mail'], ['GET', 'audit']]) assert.equal(code(await call(m, '/api/admin/' + u, m === 'GET' ? undefined : {})), 'FORBIDDEN', u);
+  for (const [m, u] of [['POST', 'users'], ['PUT', 'users/1'], ['POST', 'users/1/link'], ['DELETE', 'users/1'], ['GET', 'mail'], ['PUT', 'mail'], ['GET', 'audit']]) assert.equal(code(await call(m, '/api/admin/' + u, m === 'GET' ? undefined : {})), 'FORBIDDEN', u);
 });
 
 test('设密码链接：只能用一次、30 分钟过期、新的一出旧的作废、弱密码不收', async (t) => {

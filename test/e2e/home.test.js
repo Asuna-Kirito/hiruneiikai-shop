@@ -50,7 +50,7 @@ test('关注：点了才出二维码；QQ 答错晃一下、答对给群号；�
 test('页脚只有版权和两个入口；反馈写到一半关掉不丢；图片右键被挡', async (t) => {
   const s = await boot(t, { context: DESK }), p = s.page; await s.product(); await p.goto(s.base + '/#follow'); await until(p, 'follow'); assert.match(await p.textContent('#foot'), /午睡委员会[\s\S]*©[\s\S]*请勿转载或用于商业用途/); assert.deepEqual(await p.locator('#foot nav > *').allTextContents(), ['隐私说明', '反馈问题']);
   await p.click('#foot [data-page=privacy]'); await p.waitForSelector('.pop.doc'); await p.keyboard.press('Escape'); await p.waitForSelector('.pop', { state: 'detached' }); await p.click('#foot [data-feedback]'); await p.fill('.pop textarea', '点了没反应'); await p.keyboard.press('Escape'); await p.waitForSelector('.pop', { state: 'detached' }); await p.goto(s.base + '/shop'); await p.click('#foot [data-feedback]'); assert.equal(await p.inputValue('.pop textarea'), '点了没反应'); await p.click('.pop .btn'); await p.waitForSelector('.toast:has-text("收到了")');
-  await p.goto(s.base + '/'); await p.waitForSelector('#kv'); assert.equal(await p.evaluate(() => document.querySelector('#kv').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))), false);
+  await p.goto(s.base + '/shop'); await p.waitForSelector('#list'); assert.equal(await p.evaluate(() => { const i = document.createElement('img'); i.src = '/uploads/x.webp'; document.body.append(i); return i.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })); }), false);
 });
 
 test('四种语言：切换后全站跟着变、记得住、没有漏翻的中文；下单报错也是对应语言', async (t) => {
@@ -64,4 +64,19 @@ test('四种语言：切换后全站跟着变、记得住、没有漏翻的中�
 test('减弱动态、动画库没加载到：普通滚动，内容完整、能下单', async (t) => {
   const s = await boot(t); await s.product(); const a = await s.context({ ...PHONE, reducedMotion: 'reduce' }), p = await a.newPage(); await s.shop('', p); await s.buy(p); await p.goto(s.base + '/'); await p.waitForSelector('#deck.flow .belt-view.still .tile'); await p.evaluate(() => scrollTo(0, 1e6)); await nap(200); assert.ok(await p.evaluate(() => scrollY) > 500);
   const b = await s.context(PHONE); await b.route('**/a/anim-*', (r) => r.abort()); const q = await b.newPage(); await q.goto(s.base + '/'); await q.waitForSelector('#deck.flow .belt .tile'); await s.shop('', q); await s.buy(q, 'b@b.com'); assert.equal((await s.orders()).length, 2);
+});
+
+test('背景画：每页镜头不同，点她换表情，翻页散成粒子不报错；不翻页时用静态图', async (t) => {
+  const s = await boot(t, { context: DESK }), p = s.page; await s.product(); await s.event({ name: '春季展', city: '成都', booth: 'B07', startsOn: day(9) }); await open(s); const c = (k) => p.evaluate((x) => document.querySelector('#paper').dataset[x], k);
+  await p.waitForSelector('#paper.on'); await until(p, 'hero'); const f0 = await c('face'); await p.mouse.click(860, 420); assert.notEqual(await c('face'), f0); assert.match(await p.textContent('.soonest'), /下一场[\s\S]*春季展[\s\S]*B07/);
+  for (const n of ['news', 'goods', 'follow']) { await p.keyboard.press('PageDown'); await until(p, n); await nap(900); assert.equal(await c('shot'), n); }
+  const png = async (q) => { const b = (await q.screenshot()).toString('base64'); return q.evaluate(async (d) => { const i = new Image(); i.src = 'data:image/png;base64,' + d; await i.decode(); const c = Object.assign(document.createElement('canvas'), { width: 40, height: 40 }), g = c.getContext('2d'); g.drawImage(i, 0, 0, 40, 40); return new Set(Array.from({ length: 1600 }, (_, k) => [...g.getImageData(k % 40, k / 40 | 0, 1, 1).data].map((v) => v >> 4).join())).size; }, b); };
+  await p.keyboard.press('Home'); await until(p, 'hero'); await nap(1500); assert.ok(await png(p) > 150, '画真的画出来了');
+  const q = await (await s.context({ ...PHONE, reducedMotion: 'reduce' })).newPage(); await q.goto(s.base + '/'); await q.waitForSelector('#deck.flow'); await nap(800); assert.equal(await q.locator('#paper').count() && await q.locator('#paper.on').count(), 0); assert.ok(await png(q) > 80, '静态图也在');
+});
+
+test('全部公告：主页只放几条，「全部」页分页、筛选、展开、直达某一条', async (t) => {
+  const s = await boot(t, { context: DESK }), p = s.page, { site } = await s.admin('GET', '/settings'), items = Array.from({ length: 30 }, (_, i) => ({ date: day(-i * 20), tag: i % 3 ? '更新' : '发售', text: `第 ${i} 条`, body: `正文 ${i}`, pin: i === 7 })); await s.admin('PUT', '/site', { ...site, blocks: site.blocks.map((b) => (b.type === 'news' ? { ...b, items } : b)) });
+  await p.goto(s.base + '/#news'); await until(p, 'news'); assert.equal(await p.locator('.board li').count(), 6); await p.click('.board .more'); await p.waitForSelector('.newsroom article'); assert.equal(new URL(p.url()).pathname, '/news'); assert.equal(await p.locator('.newsroom article').count(), 12); assert.match(await p.textContent('.newsroom .yr'), /置顶/);
+  await p.click('.newsroom article >> nth=1'); await p.waitForSelector('.newsroom article.on:has-text("正文 0")'); const link = p.url(); assert.match(link, /id=\w{8}/); await p.click('.pager [data-p="3"] >> nth=0'); await p.waitForFunction(() => document.querySelectorAll('.newsroom article').length === 6); await p.click('[data-tag=发售]'); await p.waitForFunction(() => [...document.querySelectorAll('.newsroom article i')].every((x) => x.textContent === '发售')); await p.goto(link); await p.waitForSelector('.newsroom article.on:has-text("正文 0")');
 });

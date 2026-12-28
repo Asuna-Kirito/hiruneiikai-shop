@@ -1,7 +1,7 @@
 /* 商品：列表、上下架、排序、编辑。编辑面板分三步：是什么 → 多少钱 → 在哪儿卖 */
 import { $, cost, html, icon, put, raw } from '/js/lib/dom.js';
 import { ask, pic, toast } from '/js/lib/ui.js';
-import { api, cents, ctx, eventBox, fail, field, input, loadEvents, none, panel, route, stop, sw, view } from '/admin/js/core.js';
+import { api, cents, ctx, eventBox, fail, field, input, loadEvents, none, panel, route, save as save409, stop, sw, view } from '/admin/js/core.js';
 import { pics } from '/admin/js/pics.js';
 import { sortable } from '/admin/js/sortable.js';
 import { chooseFiles, uploadAll } from '/admin/js/upload.js';
@@ -9,7 +9,7 @@ import { chooseFiles, uploadAll } from '/admin/js/upload.js';
 export const goods = { list: [] };
 const f = { q: '', event: '' };
 export async function loadProducts() { goods.list = (await api('GET', '/api/admin/products')).products; }
-const NAMES = { taobao: '淘宝', pdd: '拼多多', booth: 'BOOTH' };
+const NAMES = { taobao: '淘宝', pdd: '拼多多', booth: 'BOOTH', amazon: '亚马逊' };
 
 export function drawProducts() {
   if (route().a !== 'products') return;
@@ -42,9 +42,9 @@ export async function pageProducts(b) {
 export function editProduct(id) {
   const src = goods.list.find((x) => x.id === Number(id)), evs = ctx.events.filter((e) => !e.ended || src?.at[e.id]);
   if (id !== 'new' && !src) { toast('商品不存在', true); return void (location.hash = '#/products'); }
-  const data = src ? { name: src.name, category: src.category, description: src.description, limit: src.limit || '', on: src.status === 'on', images: src.images, taobao: src.links.taobao || '', pdd: src.links.pdd || '', booth: src.links.booth || '', other: src.links.other || '', otherName: src.links.otherName || '', events: evs.filter((e) => src.at[e.id]).map((e) => e.id),
+  const data = src ? { name: src.name, category: src.category, description: src.description, limit: src.limit || '', on: src.status === 'on', images: src.images, taobao: src.links.taobao || '', pdd: src.links.pdd || '', booth: src.links.booth || '', amazon: src.links.amazon || '', seen: src.updatedAt, other: src.links.other || '', otherName: src.links.otherName || '', events: evs.filter((e) => src.at[e.id]).map((e) => e.id),
     skus: src.skus.map((s) => { const stock = Object.fromEntries(evs.map((e) => [e.id, src.at[e.id]?.[s.id] ?? ''])); return { id: s.id, specName: s.specName, price: (s.price / 100).toFixed(2).replace(/\.00$/, ''), stock, was: { ...stock } }; }) }
-    : { name: '', category: '', description: '', limit: '', on: true, images: [], taobao: '', pdd: '', booth: '', other: '', otherName: '', events: evs.length === 1 ? [evs[0].id] : [], skus: [{ specName: '默认', price: '', stock: {} }] };
+    : { name: '', category: '', description: '', limit: '', on: true, images: [], taobao: '', pdd: '', booth: '', amazon: '', other: '', otherName: '', events: evs.length === 1 ? [evs[0].id] : [], skus: [{ specName: '默认', price: '', stock: {} }] };
   panel({
     title: src ? '编辑商品' : '新增商品', data, draft: 'p2:' + id,
     body: (p) => html`<section class="part"><h3>是什么</h3><div class="f">图片<div id="pi"></div><small>第一张当封面，按住可以拖动换顺序</small></div>
@@ -52,7 +52,7 @@ export function editProduct(id) {
         ${field('介绍', html`<textarea name="description" maxlength="3000">${p.description}</textarea>`)}</section>
       <section class="part"><h3>规格和价格</h3><div id="skus"></div><button type="button" class="btn soft sm" data-k="add">${icon('plus')}加一个规格</button></section>
       <section class="part"><h3>现场取货</h3><div id="where"></div>${field('每单限购', input('limit', p.limit, 'inputmode="numeric" maxlength="2" placeholder="不限"'))}</section>
-      <section class="part"><h3>网购链接</h3><p class="hint">在 App 里点分享、复制链接，整段粘贴进来就行。没有的留空。</p>${Object.entries(NAMES).map(([k, n]) => field(n, input(k, p[k], 'inputmode="url" autocomplete="off"')))}<div class="two other">${field('其他，叫什么', input('otherName', p.otherName, 'maxlength="12" placeholder="例如 微店"'))}${field('链接', input('other', p.other, 'inputmode="url" autocomplete="off"'))}</div></section>`,
+      <section class="part"><h3>网购链接</h3><p class="hint">在 App 里点分享、复制链接，整段粘贴进来就行。没有的留空。</p>${Object.entries(NAMES).map(([k, n]) => field(n, input(k, p[k], 'inputmode="url" autocomplete="off"')))}${src?.links.other && html`<div class="two other">${field('其他，叫什么', input('otherName', p.otherName, 'maxlength="12" placeholder="例如 微店"'))}${field('链接', input('other', p.other, 'inputmode="url" autocomplete="off"'))}</div>`}</section>`,
     foot: html`${src && html`<button class="ico" data-k="del" aria-label="删除商品">${icon('trash')}</button>`}${sw('on', data.on, '上架')}`,
     setup(d, p, keep) {
       const skus = () => put($('#skus', d), html`<div class="sku sku-h"><span>规格</span><span>价格（元，0 为无料）</span></div>${p.skus.map((s, i) => html`<div class="sku" data-i="${i}"><input data-n="specName" maxlength="60" aria-label="规格名" value="${s.specName}"><input data-n="price" inputmode="decimal" aria-label="价格（元）" value="${s.price}"><button type="button" class="ico" data-k="rm" aria-label="删除规格">${icon('x')}</button></div>`)}`);
@@ -88,8 +88,8 @@ export function editProduct(id) {
       if (!/^\d{0,2}$/.test(String(p.limit).trim())) return stop(d, 'limit', '限购填 1 到 99，留空为不限');
       if (p.on && skus.some((s) => s.price === 0) && !src?.skus.some((s) => s.price === 0) && !(await ask({ title: '价格是 0', body: '会显示为“无料”', ok: '就是无料', cancel: '去改价' }))) return false;
       const kept = src ? Object.keys(src.at).map(Number).filter((e) => !evs.some((x) => x.id === e)) : []; // 已结束的展会不在表单里，原样保留
-      const body = { name: p.name, category: p.category, description: p.description, images: p.images, limit: Number(p.limit) || 0, status: p.on ? 'on' : 'off', sort: src?.sort ?? Math.max(0, ...goods.list.map((x) => x.sort)) + 1, skus, events: [...p.events, ...kept], links: { taobao: p.taobao, pdd: p.pdd, booth: p.booth, other: p.other, otherName: p.otherName } };
-      await api(src ? 'PUT' : 'POST', '/api/admin/products' + (src ? '/' + src.id : ''), body);
+      const body = { name: p.name, category: p.category, description: p.description, images: p.images, limit: Number(p.limit) || 0, status: p.on ? 'on' : 'off', sort: src?.sort ?? Math.max(0, ...goods.list.map((x) => x.sort)) + 1, skus, events: [...p.events, ...kept], links: { taobao: p.taobao, pdd: p.pdd, booth: p.booth, amazon: p.amazon, other: p.other, otherName: p.otherName } };
+      await (src ? save409('/api/admin/products/' + src.id, { ...body, seen: p.seen }) : api('POST', '/api/admin/products', body));
       toast('已保存'); await loadProducts(); drawProducts();
     },
     closed: () => { if (route().a === 'products' && route().b) location.replace('#/products'); },

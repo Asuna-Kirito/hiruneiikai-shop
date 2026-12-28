@@ -13,7 +13,7 @@ export function createCatalog(db, events) {
   const OPEN = "e.status='on' AND (e.ends_on='' OR e.ends_on>=?)";
   const view = (p, skus, at) => ({
     id: p.id, name: p.name, description: p.description, category: p.category, images: JSON.parse(p.images), links: JSON.parse(p.links),
-    status: p.status, sort: p.sort, limit: p.buy_limit, createdAt: p.created_at, skus, at,
+    status: p.status, sort: p.sort, limit: p.buy_limit, createdAt: p.created_at, updatedAt: p.updated_at, skus, at,
   });
 
   /** 一次取回再在内存里归组，不逐个商品查 */
@@ -29,7 +29,7 @@ export function createCatalog(db, events) {
         hot = new Set(db.all(`SELECT i.product_id AS id, SUM(i.qty) n FROM orders o JOIN order_items i ON i.order_id=o.id
           WHERE o.created_at>=? AND o.status<>'cancelled' GROUP BY i.product_id HAVING n>=5 ORDER BY n DESC LIMIT 3`, Date.now() - 30 * 864e5).map((r) => r.id));
       }
-      for (const p of out) { if (hot.has(p.id)) p.hot = true; delete p.status; delete p.sort; }
+      for (const p of out) { if (hot.has(p.id)) p.hot = true; delete p.status; delete p.sort; delete p.updatedAt; }
     }
     return out;
   }
@@ -64,7 +64,7 @@ export function createCatalog(db, events) {
     const evs = b.events ?? null; // null = 不改动在哪几场卖
     if (evs !== null && (!Array.isArray(evs) || evs.length > 500 || !evs.every(isId))) throw bad('展会不正确');
     const l = b.links ?? {};
-    const links = { taobao: link(l.taobao, '淘宝链接', 'taobao'), pdd: link(l.pdd, '拼多多链接', 'pdd'), booth: link(l.booth, 'BOOTH 链接', 'booth'), other: link(l.other, '其他链接'), otherName: text(l.otherName, '其他链接的名字', 12) };
+    const links = { taobao: link(l.taobao, '淘宝链接', 'taobao'), pdd: link(l.pdd, '拼多多链接', 'pdd'), booth: link(l.booth, 'BOOTH 链接', 'booth'), amazon: link(l.amazon, '亚马逊链接', 'amazon'), other: link(l.other, '其他链接'), otherName: text(l.otherName, '其他链接的名字', 12) };
     if (links.other && !links.otherName) links.otherName = '其他';
     if (!links.other) links.otherName = '';
     return {
@@ -121,7 +121,7 @@ export function createCatalog(db, events) {
   /** 前台正在卖的库存，键是“展会:规格”。下单后只推送变化的几个数字 */
   const stocks = () => new Map(db.all(`SELECT x.event_id AS e, x.sku_id AS s, x.stock AS n FROM event_skus x JOIN events e ON e.id=x.event_id JOIN skus k ON k.id=x.sku_id JOIN products p ON p.id=k.product_id
     WHERE x.stock IS NOT NULL AND k.deleted=0 AND p.status='on' AND ${OPEN}`, today()).map((r) => [`${r.e}:${r.s}`, r.n]));
-  const lowStock = (n) => db.all(`SELECT p.id, p.name, k.spec_name AS spec, x.stock, e.name AS event FROM event_skus x JOIN events e ON e.id=x.event_id JOIN skus k ON k.id=x.sku_id JOIN products p ON p.id=k.product_id
-    WHERE x.stock IS NOT NULL AND x.stock<=? AND k.deleted=0 AND p.status='on' AND ${OPEN} ORDER BY x.stock, p.id LIMIT 20`, n, today());
+  const lowStock = (n, scope = null) => db.all(`SELECT p.id, p.name, k.spec_name AS spec, x.stock, e.name AS event FROM event_skus x JOIN events e ON e.id=x.event_id JOIN skus k ON k.id=x.sku_id JOIN products p ON p.id=k.product_id
+    WHERE x.stock IS NOT NULL AND x.stock<=? AND k.deleted=0 AND p.status='on' AND ${OPEN}${scope ? ` AND e.id IN (${scope.map(Number).join(',') || '-1'})` : ''} ORDER BY x.stock, p.id LIMIT 20`, n, today());
   return { list, get, save, setStatus, reorder, drafts, stocks, lowStock };
 }

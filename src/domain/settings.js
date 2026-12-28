@@ -1,4 +1,5 @@
-import { randomInt } from 'node:crypto';
+import { PRIVACY } from '../db/migrate.js';
+import { createHash, randomBytes, randomInt } from 'node:crypto';
 import { DEFAULT_TR } from './translate.js';
 import { bad } from '../lib/http.js';
 import { date, image, int, link, list, text } from '../lib/validate.js';
@@ -17,7 +18,7 @@ export const DEFAULT_SITE = {
   copyright: '站内制品图版权完全归本社团所有，请勿转载或用于商业用途。',
   links: [],
   pages: [
-    { id: 'privacy', title: '隐私说明', body: '下单只收集你填的称呼和邮箱，用来找回订单、核对取货，不会给别人。\n\n为防止刷单，订单里会存一个网络来源标记，从它还原不出 IP 地址。\n\n订单默认保存三年后自动删除。想提前删除，用「反馈问题」告诉我们。' },
+    { id: 'privacy', title: '隐私说明', body: PRIVACY },
   ],
   blocks: [
     { id: 'news', type: 'news', on: true, title: '公告', items: [] },
@@ -38,14 +39,15 @@ const BLOCKS = {
   text: (b) => ({ body: text(b.body, '正文', 3000), image: image(b.image, '配图') }),
   banner: (b) => ({ image: image(b.image, '横幅') }),
   news: (b) => ({
-    items: list(b.items, '公告', 100).map((n) => ({
+    items: list(b.items, '公告', 300).map((n) => ({
+      id: /^[a-z0-9]{8}$/.test(n.id) ? n.id : randomBytes(4).toString('hex'),
       date: date(n.date, '公告日期'), tag: text(n.tag, '标签', 6), text: text(n.text, '公告标题', 80, { required: true }), body: text(n.body, '公告内容', 3000), image: image(n.image, '公告图'), url: link(n.url, '链接'), pin: n.pin === true,
     })),
   }),
 };
 
 /** 下单规则。只有管理端能看到，不下发给访客 */
-export const DEFAULT_RULES = { boothOn: false, boothKey: '', expireHours: 168, maxPending: 5, maxPerIp: 500, maxQty: 20, keepDays: 1095, lowStock: 5 };
+export const DEFAULT_RULES = { boothOn: false, boothKey: '', expireHours: 168, maxPending: 5, maxPerIp: 500, maxQty: 20, keepDays: 1095, mailDays: 30, lowStock: 5 };
 const DEFAULT_FOLLOW = { taobao: { url: '', qr: '' }, pdd: { url: '', qr: '' }, qq: { no: '', url: '', qr: '', question: '', answers: [] } };
 export const DEFAULT_MAIL = { on: false, host: '', port: 465, user: '', pass: '', from: '', siteUrl: '' };
 const newKey = () => Array.from({ length: 8 }, () => 'abcdefghjkmnpqrstuvwxyz23456789'[randomInt(31)]).join('');
@@ -58,6 +60,8 @@ export function createSettings(db) {
   const write = (k, v) => { db.run('INSERT INTO config(k,data) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET data=excluded.data', k, JSON.stringify(v)); cache.delete(k); };
   if (!db.get("SELECT 1 FROM config WHERE k='rules'")) write('rules', { ...DEFAULT_RULES, boothKey: newKey() });
 
+  /** 单份配置的版本：两个人同时改时，后保存的能发现 */
+  const rev = (k) => createHash('sha1').update(JSON.stringify({ ...read(k, null), acceptingOrders: 0 })).digest('hex').slice(0, 12);
   const getSite = () => read('site', DEFAULT_SITE);
   const getRules = () => read('rules', DEFAULT_RULES);
   const getFollow = () => read('follow', DEFAULT_FOLLOW);
@@ -77,10 +81,10 @@ export function createSettings(db) {
 
   /** 发给所有访客的内容：群号、答案不在里面 */
   function getPublic() {
-    const site = getSite(), f = getFollow(), { boothOn, expireHours, maxPending, maxQty } = getRules();
+    const site = getSite(), f = getFollow(), { boothOn, expireHours, maxPending, maxQty, mailDays } = getRules();
     return {
       site: { ...site, blocks: site.blocks.filter((b) => b.on) },
-      rules: { booth: boothOn, expireHours, maxPending, maxQty },
+      rules: { booth: boothOn, expireHours, maxPending, maxQty, mailDays },
       follow: { taobao: f.taobao, pdd: f.pdd, qq: { on: !!(f.qq.no || f.qq.url || f.qq.qr), question: f.qq.question } },
       mail: getMail().on,
     };
@@ -91,7 +95,7 @@ export function createSettings(db) {
     const uniq = (id, label) => { if (typeof id !== 'string' || !/^[\w-]{1,40}$/.test(id) || ids.has(id)) throw bad(`${label} ID 不正确`); ids.add(id); return id; };
     const s = {
       name: text(b.name, '中文名', 16, { required: true }), circleName: text(b.circleName, '英文名', 24), watermark: b.watermark === true, tagline: text(b.tagline, '副标题', 40), intro: text(b.intro, '社团介绍', 300),
-      slides: list(b.slides ?? [], '设定图', 8).map((x) => ({ image: image(x.image, '设定图') })).filter((x) => x.image),
+      slides: list(b.slides ?? [], '设定图', 8).map((x) => ({ image: image(x.image, '首屏大图'), x: Number.isInteger(x.x) && x.x >= 0 && x.x <= 100 ? x.x : 55 })).filter((x) => x.image),
       notice: text(b.notice, '公告', 60), acceptingOrders, icp: text(b.icp, 'ICP 备案号', 50), police: text(b.police, '公安备案号', 50), copyright: text(b.copyright, '版权声明', 600),
       links: list(b.links ?? [], '友情链接', 12).map((x) => ({ name: text(x.name, '链接名称', 12, { required: true }), url: link(x.url, '链接') })).filter((x) => x.url),
       pages: list(b.pages ?? [], '说明页', 12).map((x) => ({ id: uniq(x.id, '说明页'), title: text(x.title, '说明页标题', 20, { required: true }), body: text(x.body, '说明页内容', 5000) })),
@@ -108,7 +112,7 @@ export function createSettings(db) {
     const r = {
       boothOn: b.boothOn, boothKey: b.renewKey === true ? newKey() : getRules().boothKey,
       expireHours: int(b.expireHours, '保留小时数', 0, 8760), maxPending: int(b.maxPending, '每人待取上限', 1, 50), maxPerIp: int(b.maxPerIp, '同一网络待取上限', 10, 8000),
-      maxQty: int(b.maxQty, '每种最多件数', 1, 99), keepDays: int(b.keepDays, '订单保存天数', 30, 3650), lowStock: int(b.lowStock, '低库存提醒', 0, 999),
+      maxQty: int(b.maxQty, '每种最多件数', 1, 99), keepDays: int(b.keepDays, '订单保存天数', 30, 3650), lowStock: int(b.lowStock, '低库存提醒', 0, 999), mailDays: int(b.mailDays ?? 30, '邮箱保留天数', 0, 3650),
     };
     write('rules', r);
     return r;
@@ -147,7 +151,7 @@ export function createSettings(db) {
     return m;
   }
   return {
-    getSite, getRules, getFollow, getMail, getTr, saveTr, getPublic, saveSite, saveRules, saveFollow, saveMail, openQq,
+    rev, getSite, getRules, getFollow, getMail, getTr, saveTr, getPublic, saveSite, saveRules, saveFollow, saveMail, openQq,
     setAccepting(on) { if (typeof on !== 'boolean') throw bad('接单开关不正确'); write('site', { ...getSite(), acceptingOrders: on }); },
   };
 }

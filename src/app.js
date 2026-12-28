@@ -108,6 +108,8 @@ export function createApp({ dataDir, adminUser = 'admin', adminPassword, trustPr
       for (let done; (done = orders.expire()).length;) { done.forEach((o) => live.orderChanged(o)); await new Promise(setImmediate); }
       const before = Date.now() - settings.getRules().keepDays * 864e5;
       while (orders.purge(before)) await new Promise(setImmediate); // 小批量删，中间让出，不阻塞下单
+      const { mailDays } = settings.getRules();
+      if (mailDays) while (orders.forget(Date.now() - mailDays * 864e5)) await new Promise(setImmediate);
       db.run('DELETE FROM audit WHERE at<?', before);
       feedback.purge(before);
       users.sweep();

@@ -24,7 +24,7 @@ function check() {
 
 test('文字不被遮挡、不重叠', { timeout: 420000 }, async (t) => {
   const s = await boot(t), p0 = await s.product({ name: '亚克力立牌特别长的名字要换行', category: '周边', skus: [{ specName: 'A 款', price: 3800 }, { specName: 'B 款', price: 3800 }, { specName: '一整套加特典', price: 7000 }] });
-  for (let i = 0; i < 6; i++) await s.product({ name: '徽章' + i, links: { taobao: 'https://item.taobao.com/1', pdd: 'https://mobile.yangkeduo.com/1', booth: 'https://a.booth.pm/1' } });
+  for (let i = 0; i < 6; i++) await s.product({ name: '徽章' + i, links: { taobao: 'https://item.taobao.com/1', pdd: 'https://mobile.yangkeduo.com/1', booth: 'https://a.booth.pm/1', amazon: 'https://www.amazon.co.jp/1' } });
   await s.admin('PUT', '/events/' + s.E, { name: '上海同人展', city: '上海', place: '国家会展中心 3 号馆', booth: 'A12', hours: '10:00–16:30', startsOn: day(4), endsOn: day(5), status: 'on', accepting: true });
   await s.admin('PUT', '/follow', { taobao: { url: 'https://shop1.taobao.com/' }, pdd: { url: 'https://mobile.yangkeduo.com/' }, qq: { no: '123456789', question: 'x', answers: ['x'] } });
   const bad = [];
@@ -34,7 +34,7 @@ test('文字不被遮挡、不重叠', { timeout: 420000 }, async (t) => {
     await p.goto(s.base + '/shop'); await p.waitForSelector('#list .tile'); await nap(400); await see('商店'); await p.locator(`.tile[data-pid="${p0.id}"] .spec`).click(); await p.locator('.specs [data-act=inc]').first().click(); await nap(900); await see('选规格');
     await p.evaluate(() => scrollTo(0, 300)); await nap(200); await see('往下滚'); await p.evaluate(() => { location.hash = '#/p/' + document.querySelector('.tile').dataset.pid; }); await nap(700); await see('详情'); await p.evaluate(() => { location.hash = '#/checkout'; }); await nap(700); await see('结算');
     await p.fill('#email', 'a@b.com'); await p.click('[data-act=submit]'); await p.click('.ask [value=ok]'); await p.waitForSelector('.slip'); await nap(3600); await see('票'); await p.evaluate(() => { location.hash = '#/orders'; }); await nap(600); await see('我的订单'); await p.evaluate(() => { location.hash = '#/find'; }); await nap(500); await see('找回');
-    await p.goto(s.base + '/shop/online'); await p.waitForSelector('.buy'); await nap(400); await see('网购'); await c.close();
+    await p.goto(s.base + '/shop/online'); await p.waitForSelector('.buy'); await nap(400); await see('网购'); await p.goto(s.base + '/news'); await p.waitForSelector('.newsroom article'); await nap(400); await p.locator('[data-n]').first().click(); await see('全部公告'); await c.close();
   }
   assert.deepEqual(bad, []);
 });

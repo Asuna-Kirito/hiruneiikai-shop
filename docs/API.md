@@ -27,12 +27,11 @@
 | GET | `/healthz` | 正常 200，数据库写不进去 503 |
 
 ```json
-POST /api/orders        请求头 X-Visitor-Id：浏览器生成的随机 ID（可选）
+POST /api/orders        请求头 X-Visitor-Id：浏览器生成的随机 ID（可选）。email 选填
 {
   "eventId": 1,
   "idempotencyKey": "9f1c2ab04d5e6f708192a3b4c5d6e7f8",
-  "email": "hoshino@example.com",
-  "customerLabel": "小林",
+  "email": "",
   "boothKey": "",
   "items": [{ "skuId": 1, "qty": 2, "price": 1500 }]
 }
@@ -42,13 +41,16 @@ POST /api/orders        请求头 X-Visitor-Id：浏览器生成的随机 ID（�
 
 ## 后台
 
-用 `sid` Cookie 登录，没登录返回 `401`，权限不够返回 `403 FORBIDDEN`。没标的都是管理员以上。
+用 `sid` Cookie 登录，没登录返回 `401`，权限不够返回 `403 FORBIDDEN`。没标的都是管理员以上；取消、拿掉缺货、导出、数据、`events/:id/goods`、`events/:id/accepting` 场次负责人也能用。
+
+保存商品、展会、`site`、`follow`、`rules`、`tr` 时可以带 `seen`（打开编辑时的 `updatedAt`，或 `settings` 里 `seen` 的对应值）。这期间别人改过就返回 `409 EDIT_CONFLICT`，带 `who`、`at`；去掉 `seen` 再发就是强制覆盖。
 
 | 方法 | 路径 | 权限 |
 |---|---|---|
 | POST | `/api/admin/login` `/forgot` `/reset` `/reset/check` | 不用登录 |
 | POST | `/api/admin/logout` | 取货员 |
 | GET PUT | `/api/admin/me`，PUT `/me/password` `/me/email`，POST `/me/email/code` `/me/kick` | 取货员 |
+| | 取货员和场次负责人（`lead`）只返回、只能操作自己的展会，别场一律 `404`。`orders` 每笔带 `log`：`{at, who, action, detail}` | |
 | GET | `/api/admin/orders?q=&status=&event=&product=&from=&to=&sort=&page=` | 取货员（只返回自己的展会） |
 | POST | `/api/admin/orders/:id/pickup` `{version, at?}`，`/undo-pickup`。`at` 是断网时记下的取货时间。已经不是待取状态时，错误里带 `now` | 取货员 |
 | GET | `/api/admin/orders/pending` 全部待取，给断网取货用，不含邮箱 | 取货员 |
@@ -72,7 +74,7 @@ PUT /api/admin/products/3
 {
   "name": "亚克力立牌", "category": "周边", "description": "", "images": ["/uploads/….webp"], "status": "on", "limit": 0, "sort": 5,
   "events": [1, 2],
-  "links": { "taobao": "https://m.tb.cn/…", "pdd": "", "booth": "" },
+  "links": { "taobao": "https://m.tb.cn/…", "pdd": "", "booth": "", "amazon": "" },
   "skus": [{ "id": 7, "specName": "A 款", "price": 3800, "stock": { "1": 20, "2": null } }]
 }
 ```

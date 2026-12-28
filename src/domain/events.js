@@ -5,7 +5,7 @@ import { date, isId, text, today } from '../lib/validate.js';
 export function createEvents(db) {
   const view = (e) => ({
     id: e.id, name: e.name, city: e.city, place: e.place, booth: e.booth, hours: e.hours, note: e.note,
-    startsOn: e.starts_on, endsOn: e.ends_on, status: e.status, accepting: !!e.accepting, ended: !!e.ends_on && e.ends_on < today(),
+    startsOn: e.starts_on, endsOn: e.ends_on, status: e.status, accepting: !!e.accepting, updatedAt: e.updated_at, ended: !!e.ends_on && e.ends_on < today(),
   });
   const ORDER = "ORDER BY starts_on='', starts_on, id"; // 日期近的在前，没写日期的放最后
   const row = (id) => isId(id) && db.get('SELECT * FROM events WHERE id=?', id);
@@ -19,7 +19,7 @@ export function createEvents(db) {
   const list = () => db.all(`SELECT e.*, (SELECT COUNT(DISTINCT s.product_id) FROM event_skus x JOIN skus s ON s.id=x.sku_id AND s.deleted=0 JOIN products p ON p.id=s.product_id AND p.status<>'deleted' WHERE x.event_id=e.id) AS goods,
       (SELECT COUNT(*) FROM orders o WHERE o.event_id=e.id AND o.status='pending') AS pending FROM events e WHERE e.status<>'deleted' ${ORDER}`)
     .map((e) => ({ ...view(e), goods: e.goods, pending: e.pending }));
-  const listPublic = () => db.all(`SELECT * FROM events WHERE status='on' AND (ends_on='' OR ends_on>=?) ${ORDER}`, today()).map(view).map(({ status, ended, ...e }) => e);
+  const listPublic = () => db.all(`SELECT * FROM events WHERE status='on' AND (ends_on='' OR ends_on>=?) ${ORDER}`, today()).map(view).map(({ status, ended, updatedAt, ...e }) => e);
 
   /** 下单前检查这场还收不收单 */
   function mustOpen(id) {

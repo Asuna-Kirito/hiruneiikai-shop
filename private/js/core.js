@@ -1,14 +1,23 @@
 /* 后台公共件：请求、当前账号、表单小组件、右侧编辑面板 */
-import { $, html, icon, put, raw } from '/js/lib/dom.js';
+import { $, html, icon, put, raw, when } from '/js/lib/dom.js';
 import { api as rawApi } from '/js/lib/api.js';
 import { store } from '/js/lib/store.js';
-import { toast } from '/js/lib/ui.js';
+import { ask, toast } from '/js/lib/ui.js';
 
 export { rawApi };
 export const api = async (...a) => { try { return await rawApi(...a); } catch (e) { if (e.status === 401) location.reload(); throw e; } };
+/** 保存。body.seen 是打开编辑时的版本：这期间别人改过，就先问用谁的，不会悄悄盖掉 */
+export async function save(url, body) {
+  try { return await api('PUT', url, body); } catch (e) {
+    if (e.code !== 'EDIT_CONFLICT') throw e;
+    const mine = await ask({ title: `${e.who || '有人'}刚刚也改了这里`, body: `${e.at ? when(e.at).slice(5) + ' 保存的。' : ''}\n用你的：对方那次修改会被盖掉。\n看最新的：放弃你这次的修改，重新打开。`, ok: '用我的', cancel: '看最新的', danger: true });
+    if (mine) { const { seen, ...rest } = body; return api('PUT', url, rest); }
+    throw Object.assign(new Error('没有保存，打开看看最新内容'), { stale: true });
+  }
+}
 export const fail = (e) => toast(e.message, true);
 export const ctx = { me: null, site: {}, events: [], pending: 0, feedback: 0, menu() {} };
-export const RANK = { staff: 1, admin: 2, super: 3 };
+export const RANK = { staff: 1, lead: 2, admin: 3, super: 4 };
 export const can = (role) => RANK[ctx.me?.role] >= RANK[role];
 export const view = $('#view');
 export const route = () => { const [, a = 'orders', b = ''] = location.hash.replace(/^#/, '').split('/'); return { a, b }; };
@@ -54,9 +63,10 @@ export function panel({ title, data, draft = '', body, foot = '', setup, save, s
     if (k !== 'save' || busy) return;
     const b = $('[data-k=save]', d);
     busy = true; b.disabled = true; b.classList.add('busy');
-    try { if (await save(p, d) !== false) { if (key) store.del(key); d.close('saved'); } } catch (x) { fail(x); } finally { busy = false; b.disabled = false; b.classList.remove('busy'); }
+    try { if (await save(p, d) !== false) { if (key) store.del(key); d.close('saved'); } } catch (x) { fail(x); if (x.stale) { if (key) store.del(key); d.close('stale'); } } finally { busy = false; b.disabled = false; b.classList.remove('busy'); }
   });
-  d.addEventListener('close', () => { d.remove(); closed?.(); });
+  d.addEventListener('close', () => { const stale = d.returnValue === 'stale', tip = $('.toast', d); d.remove(); if (tip) { document.body.append(tip); tip.showPopover?.(); } // “已保存”挂在编辑框里，框关了要留下来
+    closed?.(); dispatchEvent(new CustomEvent('panel-closed', { detail: stale })); });
   document.body.append(d); d.showModal();
   setup?.(d, p, keep);
   if (saved && JSON.stringify(saved) !== base) toast('已恢复上次没保存的内容', false, { label: '丢弃', run: () => { store.del(key); d.close(); panel({ title, data, draft, body, foot, setup, save, saveText, closed }); } });

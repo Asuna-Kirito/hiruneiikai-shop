@@ -1,4 +1,4 @@
-/* 订单查询、核销、统计、导出。取货员只能查和核销自己那几场 */
+/* 订单查询、核销、统计、导出。取货员只能查和核销自己那几场，负责人还能处理缺货、取消、导出、看数据，同样只限自己那几场 */
 import { bad, readJson } from '../lib/http.js';
 import { sendJson } from '../lib/send.js';
 
@@ -8,7 +8,8 @@ export function adminOrderRoutes({ r, orders, reader, live, settings, catalog, d
     from: Number(query.get('from')) || 0, to: Number(query.get('to')) || 0, product: Number(query.get('product')) || 0, page: Number(query.get('page')) || 1, scope: req.user.events,
   });
   /** 取货员看不到邮箱、来源，也看不到金额合计 */
-  const trim = (user, o) => { if (user.role !== 'staff') return o; const { email, visitor, source, watchKey, ...rest } = o; return rest; };
+  const trim = (user, o) => { if (user.role !== 'staff') return o; const { email, visitor, source, watchKey, log, ...rest } = o; return rest; };
+  const whoIs = (u) => u.name || u.username; // 留痕里写的名字
   r.add('GET', '/api/admin/orders', async ({ req, query }) => {
     const out = await reader.call('search', filter(req, query));
     if (req.user.role === 'staff') { out.orders = out.orders.map((o) => trim(req.user, o)); delete out.sum; delete out.stats.todayPicked; }
@@ -17,19 +18,19 @@ export function adminOrderRoutes({ r, orders, reader, live, settings, catalog, d
   r.add('GET', '/api/admin/orders/pending', async ({ req, res }) => sendJson(req, res, 200, { orders: await reader.call('pending', { scope: req.user.events }) }, { 'Cache-Control': 'no-cache' }), 'staff');
   r.add('POST', '/api/admin/orders/:id/pickup', async ({ req, params }) => {
     const { version, at } = await readJson(req);
-    const order = orders.pickup(Number(params.id), version, req.user.events, at); live.orderChanged(order); audit(req, '取件', order.orderNo); return { order: trim(req.user, order) };
+    const order = orders.pickup(Number(params.id), version, req.user.events, at, whoIs(req.user)); live.orderChanged(order); audit(req, '取件', order.orderNo); return { order: trim(req.user, order) };
   }, 'staff');
   r.add('POST', '/api/admin/orders/:id/undo-pickup', ({ req, params }) => {
-    const out = orders.undoPickup(Number(params.id), req.user.events); live.orderChanged(out.order); audit(req, '撤回取件', out.order.orderNo); return { ...out, order: trim(req.user, out.order) };
+    const out = orders.undoPickup(Number(params.id), req.user.events, whoIs(req.user)); live.orderChanged(out.order); audit(req, '撤回取件', out.order.orderNo); return { ...out, order: trim(req.user, out.order) };
   }, 'staff');
   r.add('POST', '/api/admin/orders/:id/cancel', async ({ req, params }) => {
-    const order = orders.cancelByAdmin(Number(params.id), (await readJson(req)).note); live.orderChanged(order); live.mailOrder(order, true); audit(req, '取消订单', `${order.orderNo} ${order.note}`); return { order };
-  });
+    const order = orders.cancelByAdmin(Number(params.id), (await readJson(req)).note, whoIs(req.user), req.user.events); live.orderChanged(order); live.mailOrder(order, true); audit(req, '取消订单', `${order.orderNo} ${order.note}`); return { order };
+  }, 'lead');
   r.add('POST', '/api/admin/orders/:id/remove-item', async ({ req, params }) => {
-    const order = orders.removeItem(Number(params.id), await readJson(req)); live.orderChanged(order); live.mailOrder(order, true); audit(req, '拿掉商品', `${order.orderNo} ${order.note}`); return { order };
-  });
+    const order = orders.removeItem(Number(params.id), await readJson(req), whoIs(req.user), req.user.events); live.orderChanged(order); live.mailOrder(order, true); audit(req, '拿掉商品', `${order.orderNo} ${order.note}`); return { order };
+  }, 'lead');
   r.add('POST', '/api/admin/orders/bulk-cancel', async ({ req }) => {
-    const b = await readJson(req), done = orders.bulkCancel(b.ids, b.note);
+    const b = await readJson(req), done = orders.bulkCancel(b.ids, b.note, whoIs(req.user));
     done.forEach((o) => live.orderChanged(o));
     audit(req, '批量取消', `${done.length} 笔`);
     return { cancelled: done.length };
@@ -47,12 +48,12 @@ export function adminOrderRoutes({ r, orders, reader, live, settings, catalog, d
       part = await reader.call('csv', { f, last: part.last });
     }
     res.end();
-  });
-  r.add('GET', '/api/admin/stats', async ({ query }) => {
+  }, 'lead');
+  r.add('GET', '/api/admin/stats', async ({ req, query }) => {
     const now = Date.now(), to = Number(query.get('to')) || now, from = Number(query.get('from')) || to - 7 * 864e5;
     if (!(from < to) || to - from > 1100 * 864e5) throw bad('时间范围不正确');
     const { lowStock } = settings.getRules();
-    return { ...await reader.call('stats', { from, to, event: Number(query.get('event')) || 0 }), from, to, lowStock, low: catalog.lowStock(lowStock) };
-  });
+    return { ...await reader.call('stats', { from, to, event: Number(query.get('event')) || 0, scope: req.user.events }), from, to, lowStock, low: catalog.lowStock(lowStock, req.user.events) };
+  }, 'lead');
   r.add('GET', '/api/admin/audit', () => ({ audit: db.all('SELECT at, who, action, detail FROM audit ORDER BY id DESC LIMIT 200') }), 'super');
 }

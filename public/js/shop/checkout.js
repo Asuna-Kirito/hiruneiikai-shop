@@ -1,10 +1,11 @@
-/* 结算：核对取货地点和商品 → 填称呼、邮箱 → 再确认一次 → 提交。断网、刷新、连点都不会多单 */
+/* 结算：核对取货地点和商品 → 邮箱选填 → 再确认一次 → 提交。断网、刷新、连点都不会多单 */
 import { $, html, icon, patch, put, raw, yuan } from '/js/lib/dom.js';
 import { store, uid, visitorId } from '/js/lib/store.js';
 import { api } from '/js/lib/api.js';
 import { ask, pic, toast } from '/js/lib/ui.js';
 import { eventDays, eventPlace } from '/js/lib/goods.js';
 import { lang, t, tx } from '/js/lib/i18n.js';
+import { conf } from '/js/lib/site.js';
 import { active, changed, event, getCart, getEditing, putCart, S, saveActive } from '/js/shop/state.js';
 import { empty, fill, go, lock, page, route, show, title } from '/js/shop/sheet.js';
 import { blocked, dropQuote, lines, loadQuote, onQuote, total, wire } from '/js/shop/cart.js';
@@ -35,10 +36,9 @@ page('checkout', 'mid', (_, first) => {
   if (!at) return fill(html`<div class="ghost"></div>`);
   if (!first && $('#who')) { const open = $('.bill-box').open; put($('#bill'), goods()); $('.bill-box').open = open; return drawFoot(); } // 只更新金额，不碰正在填的框
   fill(html`<div class="check"><div><section class="take"><h3>${icon('pin')}${tx(at.name)}</h3><dl>${[[t('时间'), [eventDays(at), tx(at.hours)].filter(Boolean).join(' ')], [t('地点'), eventPlace(at)]].map(([k, v]) => v && html`<div><dt>${k}</dt><dd>${v}</dd></div>`)}</dl></section>
-      <form id="who" novalidate><label>${t('邮箱')}<em>${t('必填，用来找回订单')}</em><input id="email" type="email" inputmode="email" autocomplete="email" autocapitalize="off" spellcheck="false" maxlength="100" value="${field('email')}" placeholder="${e?.email || 'name@example.com'}"></label><p class="err" id="mail-err" role="alert"></p>
-        <label>${t('称呼')}<em>${t('选填')}</em><input id="customerLabel" maxlength="20" autocomplete="nickname" enterkeyhint="done" value="${field('customerLabel')}"></label></form></div><div id="bill">${goods()}</div></div>`);
+      <form id="who" novalidate><label>${t('邮箱')}<em>${t('选填')}</em><input id="email" type="email" inputmode="email" autocomplete="email" autocapitalize="off" spellcheck="false" enterkeyhint="done" maxlength="100" value="${field('email')}" placeholder="${e?.email || 'name@example.com'}"></label><p class="err" id="mail-err" role="alert"></p>
+        <p class="vow">${icon('lock')}<span>${conf.mail ? t('只用来找回订单，并发一份取件码给你。') : t('只用来找回订单。')}${t('不发广告，不给任何人。')}${conf.rules.mailDays > 0 && t('订单结束 {n} 天后自动删除。', { n: conf.rules.mailDays })}<br>${t('不填也行，下单后把取件码截个图。')}</span></p></form></div><div id="bill">${goods()}</div></div>`);
   drawFoot();
-  if (innerWidth >= 760 && !$('#email').value && !e) $('#email').focus();
 });
 function drawFoot() {
   const e = getEditing();
@@ -47,7 +47,6 @@ function drawFoot() {
 const redraw = () => { if (route().a === 'checkout') show(); };
 onQuote(redraw);
 document.addEventListener('input', (e) => {
-  if (e.target.id === 'customerLabel') setField('customerLabel', e.target.value);
   if (e.target.id === 'email') { setField('email', e.target.value.trim()); $('#mail-err').textContent = ''; }
 });
 document.addEventListener('submit', (e) => { if (e.target.id === 'who') { e.preventDefault(); $('[data-act=submit]').click(); } });
@@ -76,12 +75,12 @@ export async function recover() {
 
 async function submit() {
   if (lock.busy) return;
-  const edit = getEditing(), at = edit?.event || event(), mail = $('#email').value.trim(), need = !edit || !!mail;
-  if (need && !okMail(mail)) { $('#mail-err').textContent = mail ? t('邮箱格式不对') : t('填一下邮箱，之后靠它找回订单'); return $('#email').focus(); }
+  const edit = getEditing(), at = edit?.event || event(), mail = $('#email').value.trim();
+  if (mail && !okMail(mail)) { $('#mail-err').textContent = t('邮箱格式不对，改一下或清空'); return $('#email').focus(); }
   if (!navigator.onLine) return toast(t('已离线，联网后再提交'), true);
   const n = lines().reduce((s, l) => s + l.qty, 0);
   lock.busy = true; // 确认框开着时就上锁，连点也只会有一个
-  if (!(await ask({ title: edit ? t('保存修改？') : t('确认下单？'), ok: edit ? t('保存') : t('下单'), cancel: t('再看看'), body: html`<dl class="sure"><div><dt>${t('取货')}</dt><dd>${tx(at.name)}<br>${[eventDays(at), tx(at.city)].filter(Boolean).join(' ')}</dd></div><div><dt>${t('商品')}</dt><dd>${t('共 {n} 件', { n })}　${yuan(total())}</dd></div><div><dt>${t('邮箱')}</dt><dd>${mail || edit.email}</dd></div></dl>` }))) { lock.busy = false; return; }
+  if (!(await ask({ title: edit ? t('保存修改？') : t('确认下单？'), ok: edit ? t('保存') : t('下单'), cancel: t('再看看'), body: html`<dl class="sure"><div><dt>${t('取货')}</dt><dd>${tx(at.name)}<br>${[eventDays(at), tx(at.city)].filter(Boolean).join(' ')}</dd></div><div><dt>${t('商品')}</dt><dd>${t('共 {n} 件', { n })}　${yuan(total())}</dd></div>${(mail || edit?.email) && html`<div><dt>${t('邮箱')}</dt><dd>${mail || edit.email}</dd></div>`}</dl>` }))) { lock.busy = false; return; }
   document.activeElement?.blur?.();
   drawFoot();
   let next = '';
@@ -90,7 +89,7 @@ async function submit() {
       const c = active(), e = getEditing(), ev = S.event;
       if (!e && !c.key) { c.key = uid(); saveActive(c); } // 先存下来再发，刷新后重试仍是同一个键
       if (!e) setSent(c.key, ev);
-      const body = { items: wire(c.items), customerLabel: field('customerLabel').slice(0, 20), email: mail, boothKey: store.get('booth', ''), lang };
+      const body = { items: wire(c.items), customerLabel: e?.customerLabel || '', email: mail, boothKey: store.get('booth', ''), lang };
       try {
         const r = e ? await api('PUT', '/api/orders/' + encodeURIComponent(e.orderNo), { ...body, pickupCode: e.pickupCode, version: e.version })
           : await api('POST', '/api/orders', { ...body, eventId: ev, idempotencyKey: c.key }, { 'X-Visitor-Id': visitorId() });

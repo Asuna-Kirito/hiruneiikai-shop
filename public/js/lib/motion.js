@@ -1,6 +1,6 @@
 /* 动效：点击、纸花、撕票、飞入购物车、列表切换。用 GSAP 和 canvas-confetti；减弱动态或库没加载到时全部静止 */
 import { $$ } from '/js/lib/dom.js';
-import { backdrop } from '/js/lib/backdrop.js';
+import { scene } from '/js/lib/scene.js';
 import { boot } from '/js/lib/i18n.js';
 import { fonts, offline, script, worth } from '/js/lib/load.js';
 
@@ -28,11 +28,11 @@ const topLayer = () => $$('dialog[open]').at(-1) || document.body; // 有弹窗�
 const io = 'IntersectionObserver' in window ? new IntersectionObserver((l) => l.forEach((e) => { if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); } }), { rootMargin: '0px 0px -8% 0px' }) : null;
 export const reveal = (root = document) => $$('.hd, .rv', root).forEach((el) => (io ? io.observe(el) : el.classList.add('in')));
 
-export let paper = null; // 背景网点，翻页时可以推它一把
+export let paper = null; // 背景画，只有主页有
 export function decorate() {
   document.documentElement.classList.add('js');
   const c = document.querySelector('#paper');
-  if (c) paper = backdrop(c);
+  if (c && !calm) paper = scene(c);
   fonts(); offline();
 }
 

@@ -1,7 +1,7 @@
 /* 设置：关注链接、下单规则、摊位码、邮箱服务 */
 import { $, $$, html, icon, put, raw } from '/js/lib/dom.js';
 import { ask, busy, copy, toast } from '/js/lib/ui.js';
-import { api, can, ctx, fail, field, input, loadEvents, opts, route, sw, view } from '/admin/js/core.js';
+import { api, save, can, ctx, fail, field, input, loadEvents, opts, route, sw, view } from '/admin/js/core.js';
 import { pics } from '/admin/js/pics.js';
 import { qrcode } from '/vendor/qrcode.js';
 
@@ -24,18 +24,22 @@ function follow(el) {
     ${field('进群问题', input('question', f.qq.question, 'maxlength="60" placeholder="例如 星野最喜欢做的事是？"'), '答对才看得到群号。留空就直接显示')}${field('答案', input('answers', f.qq.answers.join('，'), 'maxlength="300" placeholder="睡觉，午睡"'), '可以写好几个，用逗号隔开，对一个就行。不分大小写')}</section>`,
   async (x) => {
     const v = (n) => x[n].value.trim();
-    set.follow = (await api('PUT', '/api/admin/follow', { taobao: { url: v('taobaoUrl'), qr: qr.taobao[0] || '' }, pdd: { url: v('pddUrl'), qr: qr.pdd[0] || '' }, qq: { no: v('no'), url: v('qqUrl'), qr: qr.qq[0] || '', question: v('question'), answers: v('answers').split(/[,，、\n]/).map((s) => s.trim()).filter(Boolean) } })).follow;
+    await keep('follow', { taobao: { url: v('taobaoUrl'), qr: qr.taobao[0] || '' }, pdd: { url: v('pddUrl'), qr: qr.pdd[0] || '' }, qq: { no: v('no'), url: v('qqUrl'), qr: qr.qq[0] || '', question: v('question'), answers: v('answers').split(/[,，、\n]/).map((s) => s.trim()).filter(Boolean) } });
   });
   $$('[data-f]', form0).forEach((b) => pics(b, (qr[b.dataset.f] = f[b.dataset.f].qr ? [f[b.dataset.f].qr] : []), 1, () => {}, true));
 }
+/** 存一份配置，记下新版本；别人刚改过又选了看最新的，就整页重取 */
+async function keep(k, body) {
+  try { const r = await save('/api/admin/' + k, { ...body, seen: set.seen[k] }); set[k] = r[k]; set.seen[k] = r.seen; } catch (e) { if (e.stale) pageSettings(route().b); throw e; }
+}
 const whole = (x, n, name) => { const s = x[n].value.trim(); if (!/^\d+$/.test(s)) { x[n].focus(); throw new Error(`${name}填整数`); } return Number(s); };
-const putRules = async (over) => { set.rules = (await api('PUT', '/api/admin/rules', { ...set.rules, ...over })).rules; };
+const putRules = (over) => keep('rules', { ...set.rules, ...over });
 function rules(el) {
   const r = set.rules, n = (k, label, tip) => field(label, input(k, r[k], 'inputmode="numeric" maxlength="5"'), tip);
   form(el, html`<section class="box"><h2>数量</h2><div class="two">${n('maxQty', '每种商品每单最多几件', '单独设了限购的商品按它自己的')}${n('maxPending', '每人最多几笔没取的订单', '取了货或取消后能再下')}</div></section>
-    <section class="box"><h2>保留</h2><div class="two">${n('expireHours', '订单保留几小时', '只管没填日期的展会；填了日期的，保留到展会结束。0 为一直保留')}${n('keepDays', '订单记录存几天', '1095 天是三年，到期自动删除')}</div></section>
+    <section class="box"><h2>保留</h2><div class="two">${n('expireHours', '订单保留几小时', '只管没填日期的展会；填了日期的，保留到展会结束。0 为一直保留')}${n('keepDays', '订单记录存几天', '1095 天是三年，到期自动删除')}</div>${n('mailDays', '订单结束几天后抹掉邮箱', '下单页会把这个天数告诉顾客。0 为不抹')}</section>
     <section class="box"><h2>提醒和防刷</h2><div class="two">${n('lowStock', '库存剩几件时提醒', '显示在「数据」里')}${n('maxPerIp', '同一网络最多几笔没取的订单', '会场 WiFi 人多就调大')}</div></section>`,
-  (x) => putRules({ maxQty: whole(x, 'maxQty', '件数'), maxPending: whole(x, 'maxPending', '笔数'), expireHours: whole(x, 'expireHours', '小时数'), keepDays: whole(x, 'keepDays', '天数'), lowStock: whole(x, 'lowStock', '件数'), maxPerIp: whole(x, 'maxPerIp', '笔数') }));
+  (x) => putRules({ maxQty: whole(x, 'maxQty', '件数'), maxPending: whole(x, 'maxPending', '笔数'), expireHours: whole(x, 'expireHours', '小时数'), keepDays: whole(x, 'keepDays', '天数'), mailDays: whole(x, 'mailDays', '天数'), lowStock: whole(x, 'lowStock', '件数'), maxPerIp: whole(x, 'maxPerIp', '笔数') }));
 }
 let ev = '';
 function booth(el) {

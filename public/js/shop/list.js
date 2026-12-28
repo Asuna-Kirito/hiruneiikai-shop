@@ -48,7 +48,7 @@ page('events', 'mid', () => { title(t('在哪儿取货')); fill(pickEvent()); })
 /* ---------- 商品格 ---------- */
 function extra(p, fav) {
   const like = html`<button class="fav" data-act="fav" data-id="${p.id}" aria-pressed="${String(fav.has(p.id))}" aria-label="${t('喜欢')} ${tx(p.name)}">${icon('heart')}</button>`;
-  if (S.mode === 'online') return html`${like}<div class="buys">${linksOf(p).map((l) => html`<button class="buy ${l.kind}" data-leave="${l.url}" data-name="${l.name}" data-kind="${l.kind}">${l.name}</button>`)}</div>`;
+  if (S.mode === 'online') return html`${like}<div class="buys n${linksOf(p).length}">${linksOf(p).map((l) => html`<button class="buy ${l.kind}" data-leave="${l.url}" data-name="${l.name}" data-kind="${l.kind}">${l.name}</button>`)}</div>`;
   if (soldOut(p, S.event)) return like;
   if (p.skus.length === 1) return html`${like}<div class="quick">${step(p.skus[0].id, tx(p.name))}</div>`;
   return html`${like}<div class="quick"><button class="spec" data-act="spec" data-id="${p.id}" data-keep="${p.id}" aria-expanded="${String(openSpec === p.id)}"></button></div>${openSpec === p.id && html`<div class="specs">${specs(p)}</div>`}`;

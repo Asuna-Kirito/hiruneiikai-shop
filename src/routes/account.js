@@ -53,23 +53,30 @@ export function accountRoutes({ r, users, limiter, mailer, settings, secure, aud
 
   /* ---------- 账号管理：只有超级管理员 ---------- */
   const invite = (id, ttl) => ({ path: '/admin/reset#' + users.passwordLink(id, ttl), minutes: ttl / MIN });
-  r.add('GET', '/api/admin/users', () => ({ users: users.list() }), 'super');
-  r.add('POST', '/api/admin/users', async ({ req }) => { const user = users.save(null, await readJson(req)); audit(req, '新建账号', user.username); return { user, link: invite(user.id, INVITE_TTL) }; }, 'super');
+  /** 超级管理员管所有人；管理员只能开、改、删取货员和场次负责人 */
+  const mayTouch = (req, role) => req.user.role === 'super' || role === 'staff' || role === 'lead';
+  const roleOf = (id) => users.list().find((u) => u.id === id)?.role;
+  const guard = (req, ...roles) => { if (!roles.every((x) => mayTouch(req, x))) throw new HttpError(403, 'FORBIDDEN', '你只能管取货员和场次负责人的账号'); };
+  r.add('GET', '/api/admin/users', ({ req }) => ({ users: users.list().filter((u) => mayTouch(req, u.role)) }), 'admin');
+  r.add('POST', '/api/admin/users', async ({ req }) => { const b = await readJson(req); guard(req, b.role); const user = users.save(null, b); audit(req, '新建账号', user.username); return { user, link: invite(user.id, INVITE_TTL) }; }, 'admin');
   r.add('PUT', '/api/admin/users/:id', async ({ req, params }) => {
     const id = Number(params.id), b = await readJson(req);
+    guard(req, b.role, roleOf(id));
     if (id === req.user.id && (b.role !== 'super' || b.disabled)) throw bad('不能停用自己，也不能降自己的权限');
     const user = users.save(id, b); audit(req, '编辑账号', user.username); return { user };
-  }, 'super');
+  }, 'admin');
   r.add('POST', '/api/admin/users/:id/link', ({ req, params }) => {
     const u = users.list().find((x) => x.id === Number(params.id));
     if (!u) throw new HttpError(404, 'USER_NOT_FOUND', '账号不存在');
+    guard(req, u.role);
     if (u.disabled) throw bad('账号已停用');
     audit(req, '生成设密码链接', u.username);
     return { link: invite(u.id, u.ready ? RESET_TTL : INVITE_TTL) };
-  }, 'super');
+  }, 'admin');
   r.add('DELETE', '/api/admin/users/:id', ({ req, params }) => {
     if (Number(params.id) === req.user.id) throw bad('不能删除自己');
+    guard(req, roleOf(Number(params.id)));
     audit(req, '删除账号', users.remove(Number(params.id)).username);
     return { ok: true };
-  }, 'super');
+  }, 'admin');
 }

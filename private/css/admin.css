@@ -185,3 +185,15 @@ table { width: 100%; border-collapse: collapse; font-size: 14px; } td, th { padd
   body:has(.paper-list) > :not(.paper-list) { display: none !important; } body:has(.paper-list) { display: block; padding: 0; margin: 0; background: #fff; }
   .paper-list { display: block; color: #000; font-size: 12px; } .paper-list h1 { font-size: 20px; } .paper-list table { width: 100%; border-collapse: collapse; } .paper-list th, .paper-list td { padding: 5px 8px; border-bottom: 1px solid #999; text-align: left; vertical-align: top; } .paper-list tr { break-inside: avoid; } .paper-list td:first-child { font-size: 18px; font-weight: 700; } .paper-list thead { display: table-header-group; } .paper-list .box i { display: block; width: 15px; height: 15px; border: 1.5px solid #000; }
 }
+/* 滑动：卡片移开时露出要做的事 */
+@media (hover: none) { #list .card { position: relative; touch-action: pan-y; } #list { overflow-x: clip; }
+  #list .card.pending::before, #list .card.picked_up::before, .can-cancel .card.pending::after { position: absolute; top: -2px; bottom: -2px; width: 100vw; display: grid; align-items: center; padding: 0 26px; font: 400 24px/1 var(--art); transition: background .15s; }
+  #list .card.pending::before { content: '取货'; right: 100%; margin-right: 10px; justify-items: end; background: #cdeedd; color: #14613f; } #list .card.picked_up::before { content: '撤回'; right: 100%; margin-right: 10px; justify-items: end; background: #dfe6fb; color: var(--ink); }
+  .can-cancel .card.pending::after { content: '取消'; left: 100%; margin-left: 10px; background: #ffe0e8; color: #a5124f; }
+  #list .card[data-go=right]::before { background: #1f9d66; color: #fff; } #list .card[data-go=left]::after { background: var(--rose); color: #fff; } }
+.how { float: right; }
+/* 每笔订单的经过 */
+.hist { margin-top: 8px; border-top: 1px dashed var(--line); } .hist button { display: flex; align-items: center; gap: 4px; min-height: 36px; font-size: 13px; color: var(--mute); } .hist .i { width: 16px; height: 16px; transition: rotate .2s; } .hist [aria-expanded=true] .i { rotate: 180deg; }
+.hist ol { display: grid; gap: 8px; padding: 2px 0 6px; } .hist li { display: grid; grid-template-columns: 86px auto minmax(0, 1fr); gap: 10px; justify-content: start; align-items: baseline; padding: 0; font-size: 13px; } .hist li b { font: 600 13px/1.4 sans-serif; } .hist time { color: var(--mute); font: 500 13px/1.4 var(--num); } .hist small { display: block; margin: 0; overflow-wrap: anywhere; }
+.focus { display: flex; align-items: center; gap: 12px; margin-top: 10px; font-size: 14px; } .focus img { width: 46px; height: 84px; object-fit: cover; border: 2px solid var(--line); } .focus input { flex: 1; min-width: 0; padding: 0; border: 0; accent-color: var(--rose); }
+.people em.lead { background: var(--gold); }

@@ -2,19 +2,21 @@
 import { readdir, stat, statfs } from 'node:fs/promises';
 import path from 'node:path';
 import { HttpError, readBody, readJson } from '../lib/http.js';
+import { sameVersion } from './admin-goods.js';
 import { email as checkEmail } from '../lib/validate.js';
 
 const BIG = 512 * 1024;
 export function adminSiteRoutes({ r, settings, media, feedback, mailer, live, audit, adm, pub, db, limiter, dataDir, root, health, lag }) {
   r.add('GET', '/api/admin/stream', ({ req, res }) => adm.connect(req, res), 'staff');
-  r.add('GET', '/api/admin/settings', () => ({ site: settings.getSite(), follow: settings.getFollow(), rules: settings.getRules(), mail: settings.getMail().on, feedback: feedback.open() }));
-  r.add('PUT', '/api/admin/site', async ({ req }) => { const site = settings.saveSite(await readJson(req, BIG)); live.siteChanged(); audit(req, '发布主页'); return { site }; });
+  const seen = () => Object.fromEntries(['site', 'follow', 'rules', 'tr'].map((k) => [k, settings.rev(k)])), same = (b, k, action) => sameVersion(db, b.seen, settings.rev(k), [action]);
+  r.add('GET', '/api/admin/settings', () => ({ site: settings.getSite(), follow: settings.getFollow(), rules: settings.getRules(), mail: settings.getMail().on, feedback: feedback.open(), seen: seen() }));
+  r.add('PUT', '/api/admin/site', async ({ req }) => { const b = await readJson(req, BIG); same(b, 'site', '发布主页'); const site = settings.saveSite(b); live.siteChanged(); audit(req, '发布主页'); return { site, seen: settings.rev('site') }; });
   r.add('PUT', '/api/admin/accepting', async ({ req }) => { const { on } = await readJson(req); settings.setAccepting(on); live.siteChanged(); audit(req, on ? '开始接单' : '暂停接单', '全部'); return { ok: true }; });
-  r.add('PUT', '/api/admin/follow', async ({ req }) => { const follow = settings.saveFollow(await readJson(req)); live.siteChanged(); audit(req, '修改关注链接'); return { follow }; });
-  r.add('PUT', '/api/admin/rules', async ({ req }) => { const rules = settings.saveRules(await readJson(req)); live.siteChanged(); audit(req, '修改下单规则'); return { rules }; });
+  r.add('PUT', '/api/admin/follow', async ({ req }) => { const b = await readJson(req); same(b, 'follow', '修改关注链接'); const follow = settings.saveFollow(b); live.siteChanged(); audit(req, '修改关注链接'); return { follow, seen: settings.rev('follow') }; });
+  r.add('PUT', '/api/admin/rules', async ({ req }) => { const b = await readJson(req); same(b, 'rules', '修改下单规则'); const rules = settings.saveRules(b); live.siteChanged(); audit(req, '修改下单规则'); return { rules, seen: settings.rev('rules') }; });
 
-  r.add('GET', '/api/admin/tr', () => ({ strings: live.strings(), tr: settings.getTr() }));
-  r.add('PUT', '/api/admin/tr', async ({ req }) => { const tr = settings.saveTr(await readJson(req, 4 * 1024 * 1024)); live.siteChanged(); audit(req, '修改翻译'); return { tr }; });
+  r.add('GET', '/api/admin/tr', () => ({ strings: live.strings(), tr: settings.getTr(), seen: settings.rev('tr') }));
+  r.add('PUT', '/api/admin/tr', async ({ req }) => { const b = await readJson(req, 4 * 1024 * 1024); same(b, 'tr', '修改翻译'); const tr = settings.saveTr(b); live.siteChanged(); audit(req, '修改翻译'); return { tr, seen: settings.rev('tr') }; });
 
   const mailView = () => { const { pass, ...m } = settings.getMail(); return { mail: { ...m, hasPass: !!pass }, status: mailer.status() }; }; // 密码只写不读
   r.add('GET', '/api/admin/mail', mailView, 'super');

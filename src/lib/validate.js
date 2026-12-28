@@ -35,10 +35,10 @@ export const maskEmail = (e) => e.replace(/^(.)(.*?)(.?)@/, (_, a, m, z) => `${a
 
 /** 各平台允许的域名，避免把别的网址误填进来，或被改成钓鱼链接 */
 export const HOSTS = {
-  taobao: [/(^|\.)taobao\.com$/, /(^|\.)tmall\.com$/, /(^|\.)tb\.cn$/], pdd: [/(^|\.)yangkeduo\.com$/, /(^|\.)pinduoduo\.com$/, /(^|\.)pinduoduo\.net$/], booth: [/(^|\.)booth\.pm$/],
+  taobao: [/(^|\.)taobao\.com$/, /(^|\.)tmall\.com$/, /(^|\.)tb\.cn$/], pdd: [/(^|\.)yangkeduo\.com$/, /(^|\.)pinduoduo\.com$/, /(^|\.)pinduoduo\.net$/], booth: [/(^|\.)booth\.pm$/], amazon: [/(^|\.)amazon\.(com|cn|co\.jp|co\.uk|de|fr|com\.[a-z]{2})$/, /(^|\.)amzn\.(to|asia|eu)$/, /^a\.co$/],
   qq: [/(^|\.)qq\.com$/],
 };
-const PLATFORM = { taobao: '淘宝', pdd: '拼多多', booth: 'BOOTH', qq: 'QQ' };
+const PLATFORM = { taobao: '淘宝', pdd: '拼多多', booth: 'BOOTH', amazon: '亚马逊', qq: 'QQ' };
 /** 可以直接粘贴 App 里“分享”出来的整段文字，自动取出里面的网址 */
 export function link(v, label, platform = '') {
   v = text(v, label, 2000);

@@ -8,7 +8,7 @@ import { send, sendJson, serveFile } from '../lib/send.js';
 import { LIBS, loadBuild, sheets } from '../lib/assets.js';
 import { sniffImage } from '../domain/media.js';
 
-const ENTRY = { home: '/js/home/main.js', shop: '/js/shop/main.js', admin: '/admin/js/main.js', login: '/admin/js/login.js', reset: '/admin/js/reset.js' };
+const ENTRY = { home: '/js/home/main.js', shop: '/js/shop/main.js', news: '/js/news/main.js', admin: '/admin/js/main.js', login: '/admin/js/login.js', reset: '/admin/js/reset.js' };
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 /** 没登录也能拿到的后台文件，其余一律要登录 */
 const OPEN_FILES = new Set(['js/login.js', 'js/reset.js', 'css/login.css']), FOREVER = 'public, max-age=31536000, immutable';
@@ -45,7 +45,7 @@ export function createPages({ root, users, settings, media, health, live }) {
     return () => done;
   }
   const stamp = (u) => createHash('sha256').update(readFileSync(path.join(PUBLIC, u))).digest('hex').slice(0, 10); // 和 tools/build.js 里算法一致，否则预加载的字体会下两遍
-  const pages = { home: template(PUBLIC, 'home.html'), shop: template(PUBLIC, 'shop.html'), admin: template(PRIVATE, 'admin.html'), login: template(PRIVATE, 'login.html'), reset: template(PRIVATE, 'reset.html') };
+  const pages = { home: template(PUBLIC, 'home.html'), shop: template(PUBLIC, 'shop.html'), news: template(PUBLIC, 'news.html'), admin: template(PRIVATE, 'admin.html'), login: template(PRIVATE, 'login.html'), reset: template(PRIVATE, 'reset.html') };
   const inner = (req, res, name) => send(req, res, 200, 'text/html; charset=utf-8', pages[name]().replace('{{boot}}', JSON.stringify({ sw: !!man, fonts: ['/fonts/smiley.css'] })), { 'Cache-Control': 'no-cache', 'X-Page': name });
   /** 离线脚本：版本号写进去，发新版时浏览器才知道要更新 */
   const sw = () => readFileSync(path.join(PUBLIC, 'sw.js'), 'utf8').replace('{{build}}', live.build);
@@ -73,11 +73,12 @@ export function createPages({ root, users, settings, media, health, live }) {
     const { site } = JSON.parse(first.site), tr = JSON.parse(first.tr), T = LOCALES[lang], x = (s) => tr[s] || s;
     const extra = { lang, t: T, tag: first.tag, build: live.build, sw: !!man, libs: man ? man.libs[kind] : LIBS[kind], fonts: man ? [man.fonts] : ['/fonts/smiley.css', '/css/fonts-more.css', '/css/fonts.css'], ...(man && kind === 'home' && { shop: [man.js[ENTRY.shop], ...man.preload[ENTRY.shop], man.css['public/shop.html']] }) };
     const boot = `${first.site.slice(0, -1)},"tr":${first.tr},"catalog":${first.catalog},${JSON.stringify(extra).slice(1)}`.replace(/</g, '\\u003c');
-    const vars = { lang, title: esc([x(site.name), site.circleName].filter(Boolean).join(' ')), desc: esc(x(site.tagline)), shop: esc(T['商店'] || '商店'), cart: esc(T['购物车'] || '购物车'), nav: esc(T['主导航'] || '主导航'), boot };
+    const vars = { lang, title: esc([x(site.name), site.circleName].filter(Boolean).join(' ')), desc: esc(x(site.tagline)), shop: esc(T['商店'] || '商店'), news: esc(T['全部公告'] || '全部公告'), cart: esc(T['购物车'] || '购物车'), nav: esc(T['主导航'] || '主导航'), boot };
     return pages[kind]().replace(/\{\{(\w+)\}\}/g, (_, k) => vars[k] ?? '');
   }
   return async function serve(req, res, p, url) {
     if (p === '/') return page(req, res, 'home.html', url);
+    if (p === '/news') return page(req, res, 'news.html', url);
     if (p === '/shop' || p === '/shop/online') return page(req, res, 'shop.html', url);
     const f = built?.files.get(p);
     if (f && (!p.startsWith('/admin/') || OPEN_FILES.has(p.slice(7)) || users.check(req))) {

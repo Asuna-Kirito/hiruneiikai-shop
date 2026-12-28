@@ -119,7 +119,8 @@ test('下单校验：数量、下架、缺货不超卖、软删除不影响旧�
   for (const qty of [0, -1, 1.5, '2', 100, null]) assert.equal((await order([{ skuId: a.id, qty, price: 1000 }])).status, 400, String(qty));
   assert.equal(code(await order([{ skuId: 9999, qty: 1, price: 1 }])), 'SKU_NOT_FOUND');
   assert.equal((await order([])).status, 400);
-  for (const email of ['', 'x', 'a@b', 'a b@c.com', '<x>@c.com', null]) assert.equal((await order([{ skuId: a.id, qty: 1, price: 1000 }], { email })).status, 400, String(email));
+  assert.equal((await order([{ skuId: a.id, qty: 1, price: 1000 }], { email: '' })).status, 201, '邮箱选填');
+  for (const email of ['x', 'a@b', 'a b@c.com', '<x>@c.com', 5]) assert.equal((await order([{ skuId: a.id, qty: 1, price: 1000 }], { email })).status, 400, String(email));
   assert.equal((await order([{ skuId: a.id, qty: 1, price: 1000 }], { idempotencyKey: 'x' })).status, 400);
 
   const rs = await Promise.all(Array.from({ length: 8 }, () => order([{ skuId: b.id, qty: 1, price: 1500 }])));

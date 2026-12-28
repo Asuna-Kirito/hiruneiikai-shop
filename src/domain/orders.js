@@ -89,6 +89,10 @@ export function createOrders(db, events, { pickCode = () => pad4(randomInt(10000
     }
     moveStock(eventId, q.deltas);
   }
+  /** 留痕：和改动在同一个事务里写，要么都成，要么都没有 */
+  const log = (id, who, action, detail = '', at = Date.now()) => db.run('INSERT INTO order_log(order_id,at,who,action,detail) VALUES(?,?,?,?,?)', id, at, who, action, String(detail).slice(0, 300));
+  const brief = (id) => itemsOf(id).map((l) => `${l.name} ${l.spec}×${l.qty}`).join('、');
+  const yuan = (c) => `¥${(c / 100).toFixed(2).replace(/\.00$/, '')}`;
   const mustPending = (o) => {
     if (o.status === 'picked_up') throw new HttpError(409, 'ORDER_CLOSED', '订单已取件，不能再改动', { now: o.status });
     if (o.status === 'cancelled') throw new HttpError(409, 'ORDER_CLOSED', '订单已取消，不能再改动', { now: o.status });
@@ -116,7 +120,7 @@ export function createOrders(db, events, { pickCode = () => pad4(randomInt(10000
   }
   const LANGS = new Set(['zh-CN', 'zh-TW', 'en', 'ja']), langOf = (v) => (LANGS.has(v) ? v : 'zh-CN');
   function create(body, { visitorId = '', ipTag = '', maxPending = 0, maxPerIp = 0, maxQty = 99 } = {}) {
-    const items = parseItems(body.items), label = text(body.customerLabel, '称呼', 20), mail = email(body.email);
+    const items = parseItems(body.items), label = text(body.customerLabel, '称呼', 20), mail = email(body.email, { required: false }); // 邮箱选填，不填就靠订单号找回
     if (!isId(body.eventId)) throw bad('还没选展会');
     return db.tx(() => {
       const dup = replay(body);
@@ -134,6 +138,7 @@ export function createOrders(db, events, { pickCode = () => pad4(randomInt(10000
          VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
         newOrderNo(), e.id, newPickupCode(e.id), rand(16), visitorId, ipTag, label, mail, q.total, body.idempotencyKey, hashOf(body, items), langOf(body.lang), now, now).lastInsertRowid);
       writeItems(id, e.id, q);
+      log(id, '顾客', '下单', `${brief(id)}，${yuan(q.total)}`, now);
       return { order: view(byId(id)), replayed: false };
     });
   }
@@ -150,17 +155,19 @@ export function createOrders(db, events, { pickCode = () => pad4(randomInt(10000
       db.run('DELETE FROM order_items WHERE order_id=?', o.id);
       writeItems(o.id, o.event_id, q);
       db.run('UPDATE orders SET customer_label=?, email=?, total_amount=?, version=version+1, updated_at=? WHERE id=?', label, mail ?? o.email, q.total, Date.now(), o.id);
+      log(o.id, '顾客', '改单', `${brief(o.id)}，${yuan(o.total_amount)}→${yuan(q.total)}`);
       return view(byId(o.id));
     });
   }
 
-  function cancelRow(o, by, note = '') {
+  function cancelRow(o, by, note = '', who = '') {
     mustPending(o);
     const back = new Map();
     for (const l of itemsOf(o.id)) if (l.held) back.set(l.skuId, (back.get(l.skuId) || 0) - l.qty);
     moveStock(o.event_id, back);
     const now = Date.now();
     db.run("UPDATE orders SET status='cancelled', cancelled_at=?, cancel_by=?, note=?, updated_at=?, version=version+1 WHERE id=?", now, by, note, now, o.id);
+    log(o.id, who || (by === 'customer' ? '顾客' : '系统'), by === 'expired' ? '超时取消' : '取消', note);
     return view(byId(o.id));
   }
   const cancelByCustomer = (orderNo, code) => db.tx(() => cancelRow(mine(orderNo, code), 'customer'));
@@ -171,10 +178,10 @@ export function createOrders(db, events, { pickCode = () => pad4(randomInt(10000
     if (scope && !scope.includes(o.event_id)) throw new HttpError(404, 'ORDER_NOT_FOUND', '订单不存在');
     return o;
   };
-  const cancelByAdmin = (id, note) => db.tx(() => cancelRow(byId(id), 'admin', text(note, '留言', 100)));
+  const cancelByAdmin = (id, note, who, scope = null) => db.tx(() => cancelRow(inScope(id, scope), 'admin', text(note, '留言', 100), who));
   /** 某件没货了：从这笔订单里拿掉，写一句原因给顾客看。soldOut 时库存不退回，并把这一场标成售罄；全拿光了就等于取消 */
-  const removeItem = (id, { skuId, note, soldOut = true, version }) => db.tx(() => {
-    const o = byId(id), why = text(note, '留言', 100);
+  const removeItem = (id, { skuId, note, soldOut = true, version }, who, scope = null) => db.tx(() => {
+    const o = inScope(id, scope), why = text(note, '留言', 100);
     mustPending(o); mustVersion(o, version);
     const all = itemsOf(o.id), gone = all.filter((l) => l.skuId === skuId), left = all.filter((l) => l.skuId !== skuId);
     if (!gone.length) throw new HttpError(404, 'SKU_NOT_FOUND', '订单里没有这件商品');
@@ -182,31 +189,34 @@ export function createOrders(db, events, { pickCode = () => pad4(randomInt(10000
     if (soldOut) db.run('UPDATE event_skus SET stock=0 WHERE event_id=? AND sku_id=?', o.event_id, skuId);
     else moveStock(o.event_id, new Map([[skuId, -gone.filter((l) => l.held).reduce((n, l) => n + l.qty, 0)]]));
     db.run('DELETE FROM order_items WHERE order_id=? AND sku_id=?', o.id, skuId);
-    if (!left.length) return cancelRow(o, 'admin', told);
+    log(o.id, who, '拿掉缺货', told);
+    if (!left.length) return cancelRow(o, 'admin', told, who);
     db.run('UPDATE orders SET total_amount=?, note=?, version=version+1, updated_at=? WHERE id=?', left.reduce((n, l) => n + l.price * l.qty, 0), [o.note, told].filter(Boolean).join('\n').slice(-600), Date.now(), o.id);
     return view(byId(o.id));
   });
   /** at：断网时先在店员设备上记下的取货时间，恢复后补交 */
-  const pickup = (id, version, scope = null, at = 0) => db.tx(() => {
+  const pickup = (id, version, scope = null, at = 0, who = '') => db.tx(() => {
     const o = inScope(id, scope);
     mustPending(o);
     mustVersion(o, version); // 顾客刚改过单时，不让店员按旧内容核销
     const now = Date.now(), when = Number.isInteger(at) && at >= o.created_at && at <= now && now - at < 3 * 864e5 ? at : now;
     db.run("UPDATE orders SET status='picked_up', picked_up_at=?, updated_at=?, version=version+1 WHERE id=?", when, now, id);
+    log(id, who, '收款取货', yuan(o.total_amount) + (when === now ? '' : '，断网时记下，后来补交'), when);
     return view(byId(id));
   });
   /** 误点“已取件”时撤回；原码若已被新订单占用则换一个新码 */
-  const undoPickup = (id, scope = null) => db.tx(() => {
+  const undoPickup = (id, scope = null, who = '') => db.tx(() => {
     const o = inScope(id, scope);
     if (o.status !== 'picked_up') throw new HttpError(409, 'NOT_PICKED_UP', '只有已取件的订单可以撤回');
     const taken = db.get("SELECT 1 FROM orders WHERE event_id=? AND pickup_code=? AND status='pending'", o.event_id, o.pickup_code);
     db.run("UPDATE orders SET status='pending', picked_up_at=NULL, pending_since=?, pickup_code=?, updated_at=?, version=version+1 WHERE id=?",
       Date.now(), taken ? newPickupCode(o.event_id) : o.pickup_code, Date.now(), id);
+    log(id, who, '撤回取货', taken ? '原取件码已被占用，换了新码' : '');
     return { order: view(byId(id)), codeChanged: !!taken };
   });
-  const bulkCancel = (ids, note) => {
+  const bulkCancel = (ids, note, who) => {
     if (!Array.isArray(ids) || !ids.length || ids.length > 200 || !ids.every(isId)) throw bad('一次最多取消 200 笔');
-    return db.tx(() => [...new Set(ids)].map((id) => db.get("SELECT * FROM orders WHERE id=? AND status='pending'", id)).filter(Boolean).map((o) => cancelRow(o, 'admin', text(note, '留言', 100))));
+    return db.tx(() => [...new Set(ids)].map((id) => db.get("SELECT * FROM orders WHERE id=? AND status='pending'", id)).filter(Boolean).map((o) => cancelRow(o, 'admin', text(note, '留言', 100), who)));
   };
 
   /* ---------- 维护 ---------- */
@@ -220,9 +230,11 @@ export function createOrders(db, events, { pickCode = () => pad4(randomInt(10000
   /** 清理超过保存期的已结束订单，返回这一批删掉的数量 */
   const purge = (before) => db.tx(() => {
     const ids = db.all("SELECT id FROM orders WHERE created_at<? AND status<>'pending' ORDER BY created_at LIMIT 300", before);
-    for (const { id } of ids) { db.run('DELETE FROM order_items WHERE order_id=?', id); db.run('DELETE FROM orders WHERE id=?', id); }
+    for (const { id } of ids) { db.run('DELETE FROM order_items WHERE order_id=?', id); db.run('DELETE FROM order_log WHERE order_id=?', id); db.run('DELETE FROM orders WHERE id=?', id); }
     return ids.length;
   });
+  /** 订单结束一段时间后，抹掉邮箱：找回早就用不上了，留着只有泄露的风险。返回这一批抹了几笔 */
+  const forget = (before) => Number(db.run("UPDATE orders SET email='', customer_label='' WHERE id IN (SELECT id FROM orders WHERE email<>'' AND status<>'pending' AND updated_at<? LIMIT 300)", before).changes);
   /** 用幂等键找回：顾客提交后刷新或断网，没看到结果时用 */
   function recover(key) {
     const o = typeof key === 'string' && db.get('SELECT * FROM orders WHERE idempotency_key=?', key);
@@ -236,5 +248,5 @@ export function createOrders(db, events, { pickCode = () => pad4(randomInt(10000
     return view(o);
   }
   const contactOf = (id) => { const o = byId(id); return { email: o.email, lang: o.lang }; };
-  return { recover, replay, quote, create, update, lookup, byEmail, hintsByEmail, byEmailAndCode, byBoth, contactOf, removeItem, cancelByCustomer, cancelByAdmin, pickup, undoPickup, bulkCancel, expire, purge, view };
+  return { recover, replay, quote, create, update, lookup, byEmail, hintsByEmail, byEmailAndCode, byBoth, contactOf, removeItem, cancelByCustomer, cancelByAdmin, pickup, undoPickup, bulkCancel, expire, purge, forget, view };
 }

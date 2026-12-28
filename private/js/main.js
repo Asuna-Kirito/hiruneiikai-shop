@@ -19,8 +19,8 @@ import { pageTr, trActs } from '/admin/js/translate.js';
 
 /* 名字、图标、最低权限、页面 */
 const PAGES = {
-  orders: ['订单', 'slip', 'staff', pageOrders], products: ['商品', 'grid', 'admin', pageProducts], events: ['展会', 'cal', 'admin', pageEvents], stats: ['数据', 'chart', 'admin', () => pageStats()],
-  home: ['主页', 'home', 'admin', pageHome], media: ['图片', 'image', 'admin', pageMedia], feedback: ['反馈', 'talk', 'admin', pageFeedback], translate: ['翻译', 'globe', 'admin', pageTr], settings: ['设置', 'gear', 'admin', pageSettings], users: ['账号', 'users', 'super', pageUsers], me: ['我的', 'user', 'staff', pageMe],
+  orders: ['订单', 'slip', 'staff', pageOrders], products: ['商品', 'grid', 'admin', pageProducts], events: ['展会', 'cal', 'lead', pageEvents], stats: ['数据', 'chart', 'lead', () => pageStats()],
+  home: ['主页', 'home', 'admin', pageHome], media: ['图片', 'image', 'admin', pageMedia], feedback: ['反馈', 'talk', 'admin', pageFeedback], translate: ['翻译', 'globe', 'admin', pageTr], settings: ['设置', 'gear', 'admin', pageSettings], users: ['账号', 'users', 'admin', pageUsers], me: ['我的', 'user', 'staff', pageMe],
 };
 const MAIN = 4; // 手机底部放得下的个数，其余收进“更多”
 const acts = {
@@ -52,6 +52,10 @@ addEventListener('hashchange', render);
 addEventListener('beforeunload', (e) => { if (dirty()) e.preventDefault(); });
 
 /* ---------- 实时 ---------- */
+/** 商品、展会列表换成最新的 */
+let missed = false;
+function relist() { missed = false; const a = route().a; if (a === 'products') loadProducts().then(drawProducts).catch(() => {}); else if (a === 'events') pageEvents(); }
+addEventListener('panel-closed', (e) => { if (missed || e.detail) setTimeout(relist, 30); }); // 编辑时别人改过的，关掉编辑框再补上
 let es, up = false, was = false, statTimer = 0;
 const refresh = () => { loadOrders(); if (route().a === 'stats') pageStats(true); if (route().a === 'products' && !route().b) loadProducts().then(drawProducts).catch(() => {}); };
 function connect() {
@@ -66,7 +70,7 @@ function connect() {
     liveOrders();
     if (route().a === 'stats' && !statTimer) statTimer = setTimeout(() => { statTimer = 0; if (route().a === 'stats') pageStats(true); }, 1500);
   });
-  es.addEventListener('catalog', () => { if (route().a === 'products' && !$('.lift') && !$('dialog[open]')) loadProducts().then(drawProducts).catch(() => {}); });
+  es.addEventListener('catalog', () => { if ($('dialog[open]')) missed = true; else if (!$('.lift')) relist(); });
   es.addEventListener('feedback', () => { if (can('admin')) refreshFeedback(); });
 }
 setInterval(() => { if (!document.hidden && !up) { loadOrders(); if (es?.readyState === 2) connect(); } }, 15000); // 长连接不通时改为轮询

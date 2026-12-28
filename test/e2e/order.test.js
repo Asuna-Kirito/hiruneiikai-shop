@@ -8,14 +8,13 @@ const NOSW = { ...PHONE, serviceWorkers: 'block' };
 test('完整流程：加购 → 核对 → 出票 → 刷新还在 → 摊主取货后票变样', async (t) => {
   const s = await boot(t), p = s.page;
   await s.product(); await s.shop(); await s.add();
-  await p.click('.cart [data-act=checkout]'); await p.click('[data-act=submit]');
-  assert.match(await p.textContent('#mail-err'), /邮箱/); assert.equal((await s.orders()).length, 0);
+  await p.click('.cart [data-act=checkout]');
   for (const bad of ['hoshino', '11@11', 'a@b', 'a b@c.com', '@qq.com', 'a@qq.']) { await p.fill('#email', bad); await p.click('[data-act=submit]'); await p.waitForSelector('#mail-err:has-text("格式不对")'); assert.equal(await p.locator('.ask').count(), 0, bad); }
   await p.fill('#email', 'hoshino@qq.com');
-  await p.fill('#customerLabel', '小林'); await p.click('[data-act=submit]');
+  await p.click('[data-act=submit]');
   assert.match(await p.textContent('.ask'), /现场[\s\S]*1 件[\s\S]*hoshino@qq\.com/); await p.click('.ask [value=no]'); assert.equal((await s.orders()).length, 0, '点“再看看”不下单');
   await p.click('[data-act=submit]'); await s.confirm(); const c = await s.ticket(), [o] = await s.orders();
-  assert.deepEqual([c, o.customerLabel, o.email, await s.cart()], [o.pickupCode, '小林', 'hoshino@qq.com', []]);
+  assert.deepEqual([c, o.email, await s.cart()], [o.pickupCode, 'hoshino@qq.com', []]);
   await p.waitForFunction((x) => document.querySelector('.code').textContent === x, c); assert.equal(await p.locator('.sheet-foot button').count(), 1, '票上只留存图');
   await p.reload(); assert.equal(await s.ticket(), c);
   await s.admin('POST', `/orders/${o.id}/pickup`, { version: 1 }); await p.waitForSelector('.stamp:has-text("取货完成")'); await p.click('.sheet-foot a'); await p.waitForSelector('.mine .picked_up:has-text("取货完成")');
@@ -29,14 +28,14 @@ test('出票动画：走纸时点一下能跳过；中途关掉不报错', async
   await s.add(); await s.checkout(p, ''); await s.confirm(); await p.waitForSelector('#sheet[data-printing]'); await p.keyboard.press('Escape'); await nap(2500);
 });
 
-test('东西多的票先收起明细，点开能看全；邮箱和称呼下次自动填好', async (t) => {
+test('东西多的票先收起明细，点开能看全；邮箱下次自动填好', async (t) => {
   const s = await boot(t), p = s.page; for (let i = 0; i < 8; i++) await s.product({ name: '商品' + i }); await s.shop();
   for (let i = 0; i < 8; i++) await s.add(p, 0);
   await p.click('.cart [data-act=checkout]'); assert.equal(await p.locator('.bill-box[open]').count(), 0);
-  await p.fill('#email', 'a@gmail.com'); await p.fill('#customerLabel', '小林');
+  await p.fill('#email', 'a@gmail.com');
   await p.click('[data-act=submit]'); await s.confirm(); await s.ticket();
   assert.ok(await p.locator('.bill li').first().isHidden()); await p.click('.bill summary'); assert.equal(await p.locator('.bill li:visible').count(), 8);
-  await p.goto(s.base + '/shop'); await p.waitForSelector('#list'); await s.add(); await p.click('.cart [data-act=checkout]'); assert.deepEqual([await p.inputValue('#email'), await p.inputValue('#customerLabel')], ['a@gmail.com', '小林']);
+  await p.goto(s.base + '/shop'); await p.waitForSelector('#list'); await s.add(); await p.click('.cart [data-act=checkout]'); assert.equal(await p.inputValue('#email'), 'a@gmail.com');
 });
 
 test('疯狂连点下单：只有一单', async (t) => {
@@ -132,4 +131,10 @@ test('摊位码：直接打开不能下单，扫码打开可以，刷新后仍�
 test('两个标签页同步；正在看的商品被下架、删除', async (t) => {
   const s = await boot(t), p = s.page, x = await s.product(); await s.shop(); const q = await s.ctx.newPage(); await s.shop('', q); await s.add(q); await p.waitForFunction(() => document.querySelector('#list .step input')?.value === '1');
   await p.click('#list h3'); await p.waitForSelector('.rows'); await s.admin('PATCH', `/products/${x.id}/status`, { status: 'off' }); await p.waitForSelector('.off-t:has-text("已下架")'); await s.admin('DELETE', '/products/' + x.id); await p.waitForSelector('.sheet .empty:has-text("不存在")');
+});
+
+test('不填邮箱也能下单：写明只用来找回；票上提醒存图；换设备只凭订单号找回', async (t) => {
+  const s = await boot(t), p = s.page; await s.product(); await s.shop(); await s.add(); await p.click('.cart [data-act=checkout]'); assert.match(await p.textContent('.vow'), /只用来找回订单[\s\S]*不发广告[\s\S]*30 天后自动删除[\s\S]*不填也行/); assert.match(await p.textContent('#who label'), /选填/); assert.equal(await p.locator('#who input').count(), 1, '不再要称呼');
+  await p.click('[data-act=submit]'); assert.ok(!(await p.textContent('.sure')).includes('邮箱')); await s.confirm(); const c = await s.ticket(), [o] = await s.orders(); assert.deepEqual([o.pickupCode, o.email], [c, '']); assert.match(await p.textContent('.keep'), /没留邮箱/);
+  const q = await (await s.context()).newPage(); await s.shop('#/find', q); await q.fill('#find [name=no]', o.orderNo); await q.click('#find .btn'); assert.equal(await s.ticket(q), c);
 });

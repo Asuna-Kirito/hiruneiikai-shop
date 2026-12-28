@@ -5,7 +5,7 @@ CREATE TABLE IF NOT EXISTS products (
   description TEXT    NOT NULL DEFAULT '',
   category    TEXT    NOT NULL DEFAULT '',
   images      TEXT    NOT NULL DEFAULT '[]',               -- JSON 数组
-  links       TEXT    NOT NULL DEFAULT '{}',               -- 网购链接 JSON：{taobao,pdd,booth,other,otherName}
+  links       TEXT    NOT NULL DEFAULT '{}',               -- 网购链接 JSON：{taobao,pdd,booth,amazon,other,otherName}
   status      TEXT    NOT NULL DEFAULT 'on' CHECK (status IN ('on','off','deleted')),
   sort        INTEGER NOT NULL DEFAULT 0,                  -- 越大越靠前
   buy_limit   INTEGER NOT NULL DEFAULT 0,                  -- 每单限购，0 = 不限
@@ -106,11 +106,22 @@ CREATE TABLE IF NOT EXISTS order_items (
 CREATE INDEX IF NOT EXISTS ix_items_sum ON order_items(order_id, product_id, qty, price);
 CREATE INDEX IF NOT EXISTS ix_items_product ON order_items(product_id, order_id);
 
+-- 每笔订单从下单到取货的全过程：谁、什么时候、做了什么。只增不改
+CREATE TABLE IF NOT EXISTS order_log (
+  id       INTEGER PRIMARY KEY AUTOINCREMENT,
+  order_id INTEGER NOT NULL,
+  at       INTEGER NOT NULL,
+  who      TEXT    NOT NULL DEFAULT '',
+  action   TEXT    NOT NULL,
+  detail   TEXT    NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS ix_order_log ON order_log(order_id, id);
+
 -- 主页、规则、关注链接、邮箱等单份配置，都是一段 JSON
 CREATE TABLE IF NOT EXISTS config (k TEXT PRIMARY KEY, data TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT NOT NULL);
 
--- 后台账号。super 超级管理员 / admin 管理员 / staff 取货员（只能看指定展会的订单、核销）
+-- 后台账号。super 超级管理员 / admin 管理员 / staff 只管指定的几场：lead=1 是场次负责人，否则是取货员
 CREATE TABLE IF NOT EXISTS users (
   id         INTEGER PRIMARY KEY AUTOINCREMENT,
   username   TEXT    NOT NULL UNIQUE COLLATE NOCASE,
@@ -119,6 +130,8 @@ CREATE TABLE IF NOT EXISTS users (
   role       TEXT    NOT NULL CHECK (role IN ('super','admin','staff')),
   password   TEXT    NOT NULL DEFAULT '',                  -- scrypt；空 = 还没设密码，不能登录
   disabled   INTEGER NOT NULL DEFAULT 0,
+  lead       INTEGER NOT NULL DEFAULT 0,
+  expires_at INTEGER NOT NULL DEFAULT 0,                   -- 临时账号到期时间，0 = 长期
   created_at INTEGER NOT NULL,
   login_at   INTEGER NOT NULL DEFAULT 0
 );

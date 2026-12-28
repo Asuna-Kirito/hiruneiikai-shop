@@ -1,8 +1,8 @@
 /* 展会：时间、地点、摊位，以及每场卖什么、带多少 */
-import { $, cost, html, icon, put, raw } from '/js/lib/dom.js';
+import { $, cost, html, icon, patch, put, raw } from '/js/lib/dom.js';
 import { ask, busy, copy, pic, toast } from '/js/lib/ui.js';
 import { eventDays, eventPlace } from '/js/lib/goods.js';
-import { api, ctx, fail, field, input, loadEvents, none, panel, route, stop, sw, view } from '/admin/js/core.js';
+import { api, can, ctx, fail, field, input, loadEvents, none, panel, route, save as store409, stop, sw, view } from '/admin/js/core.js';
 import { goods, loadProducts } from '/admin/js/products.js';
 
 const url = (e) => `${location.origin}/shop?e=${e.id}`;
@@ -10,22 +10,22 @@ export async function pageEvents(b) {
   try { await Promise.all([loadEvents(), goods.list.length || loadProducts()]); } catch (e) { return fail(e); }
   if (route().a !== 'events') return;
   draw();
-  if (b) edit(b);
+  if (b && can('admin')) edit(b);
 }
 function draw() {
   const now = ctx.events.filter((e) => !e.ended), old = ctx.events.filter((e) => e.ended);
-  put(view, html`<div class="head"><h1>展会</h1><a class="btn sm" href="#/events/new">${icon('plus')}新增</a></div>
+  patch(view, html`<div class="head"><h1>展会</h1>${can('admin') && html`<a class="btn sm" href="#/events/new">${icon('plus')}新增</a>`}</div>
     ${now.length ? html`<div class="venues">${now.map(card)}</div>` : none('还没有展会', html`<p class="hint">建一场，填上时间地点，再选卖哪些，前台马上就能下单。</p><a class="btn" href="#/events/new">新建一场</a>`)}
     ${old.length > 0 && html`<details class="old"><summary>已结束 ${old.length} 场</summary><div class="venues">${old.map(card)}</div></details>`}`);
 }
 const card = (e) => html`<article class="venue ${e.status} ${e.ended ? 'ended' : ''}"><header><span class="num">${eventDays(e) || '没填日期'}</span>${e.ended ? html`<em>已结束</em>` : e.status === 'off' ? html`<em>没显示</em>` : !e.accepting && html`<em class="warn">暂停接单</em>`}</header>
   <h2>${e.name}</h2><p>${eventPlace(e) || '没填地点'}</p><p>${e.hours}</p><ul><li><b class="num">${e.goods}</b>种商品</li><li><b class="num">${e.pending}</b>笔待取</li></ul>
-  <footer><a class="btn soft sm" href="#/events/${e.id}">编辑</a><button class="btn sm" data-act="e-goods" data-id="${e.id}">选商品</button><button class="ico" data-act="e-copy" data-id="${e.id}" aria-label="复制一场" title="复制一场">${icon('copy')}</button><button class="ico" data-act="e-link" data-id="${e.id}" aria-label="复制这场的网址" title="复制网址">${icon('link')}</button>${!e.ended && sw('acc', e.accepting, '接单', `data-act="e-acc" data-id="${e.id}"`)}</footer></article>`;
+  <footer>${can('admin') && html`<a class="btn soft sm" href="#/events/${e.id}">编辑</a>`}<button class="btn sm" data-act="e-goods" data-id="${e.id}">选商品</button>${can('admin') && html`<button class="ico" data-act="e-copy" data-id="${e.id}" aria-label="复制一场" title="复制一场">${icon('copy')}</button>`}<button class="ico" data-act="e-link" data-id="${e.id}" aria-label="复制这场的网址" title="复制网址">${icon('link')}</button>${!e.ended && sw('acc', e.accepting, '接单', `data-act="e-acc" data-id="${e.id}"`)}</footer></article>`;
 
 function edit(id) {
   const src = ctx.events.find((x) => x.id === Number(id));
   if (id !== 'new' && !src) return void (location.hash = '#/events');
-  const data = src ? { name: src.name, city: src.city, place: src.place, booth: src.booth, hours: src.hours, note: src.note, startsOn: src.startsOn, endsOn: src.endsOn, on: src.status === 'on' } : { name: '', city: '', place: '', booth: '', hours: '', note: '', startsOn: '', endsOn: '', on: true };
+  const data = src ? { name: src.name, city: src.city, place: src.place, booth: src.booth, hours: src.hours, note: src.note, startsOn: src.startsOn, endsOn: src.endsOn, on: src.status === 'on', seen: src.updatedAt } : { name: '', city: '', place: '', booth: '', hours: '', note: '', startsOn: '', endsOn: '', on: true };
   panel({
     title: src ? '编辑展会' : '新增展会', data, draft: 'e:' + id,
     body: (p) => html`<section class="part">${field('展会名称', input('name', p.name, 'maxlength="40" placeholder="例如 CP32"'))}
@@ -43,7 +43,7 @@ function edit(id) {
     async save(p, d) {
       if (!p.name.trim()) return stop(d, 'name', '还没填展会名称');
       if (p.startsOn && p.endsOn && p.endsOn < p.startsOn) return stop(d, 'endsOn', '结束日期早于开始日期');
-      const { event } = await api(src ? 'PUT' : 'POST', '/api/admin/events' + (src ? '/' + src.id : ''), { ...p, status: p.on ? 'on' : 'off', accepting: src?.accepting ?? true });
+      const body = { ...p, status: p.on ? 'on' : 'off', accepting: src?.accepting ?? true }, { event } = await (src ? store409('/api/admin/events/' + src.id, body) : api('POST', '/api/admin/events', body));
       toast('已保存'); await loadEvents(); draw();
       if (!src) setTimeout(() => pickGoods(event.id), 50);
     },

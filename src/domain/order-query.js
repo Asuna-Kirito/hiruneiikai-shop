@@ -28,7 +28,8 @@ export function createOrderQuery(db, view) {
     const { sql, args } = where(f), size = 30, page = Math.min(Math.max(1, f.page || 1), 100000);
     const { n, sum } = db.get(`SELECT COUNT(*) n, COALESCE(SUM(o.total_amount),0) sum FROM orders o ${sql}`, ...args);
     const rows = db.all(`SELECT o.* FROM orders o ${sql} ORDER BY ${Object.hasOwn(SORT, f.sort) ? SORT[f.sort] : SORT.new} LIMIT ? OFFSET ?`, ...args, size, (page - 1) * size);
-    return { orders: rows.map((o) => ({ ...view(o, { full: true }), visitor: o.visitor_id.slice(0, 8), source: o.ip_tag.slice(0, 6) })), total: n, sum, page, pages: Math.ceil(n / size), stats: counts(f.scope, f.event) };
+    const logs = Map.groupBy(rows.length ? db.all(`SELECT order_id, at, who, action, detail FROM order_log WHERE order_id IN (${rows.map((o) => o.id).join(',')}) ORDER BY id`) : [], (l) => l.order_id);
+    return { orders: rows.map((o) => ({ ...view(o, { full: true }), log: (logs.get(o.id) || []).map(({ order_id, ...l }) => l), visitor: o.visitor_id.slice(0, 8), source: o.ip_tag.slice(0, 6) })), total: n, sum, page, pages: Math.ceil(n / size), stats: counts(f.scope, f.event) };
   }
   /** 店员设备上留的待取名单，断网时查码用。只给取货需要的，不含邮箱 */
   function pending({ scope }) {
@@ -62,8 +63,8 @@ export function createOrderQuery(db, view) {
     };
   }
   /** 统计区间内的走势和排行，按北京时间分桶 */
-  function stats({ from, to, event = 0 }) {
-    const hourly = to - from <= 2 * 864e5, step = hourly ? 36e5 : 864e5, at = only(null, event), oat = at.replace('event_id', 'o.event_id');
+  function stats({ from, to, event = 0, scope = null }) {
+    const hourly = to - from <= 2 * 864e5, step = hourly ? 36e5 : 864e5, at = only(scope, event), oat = at.replaceAll('event_id', 'o.event_id');
     const series = db.all(`SELECT (created_at+28800000)/${step} b, COUNT(*) orders, SUM(total_amount) amount FROM orders INDEXED BY ix_orders_time
       WHERE created_at>=? AND created_at<? AND status<>'cancelled'${at} GROUP BY b ORDER BY b`, from, to).map((r) => ({ at: r.b * step - 288e5, orders: r.orders, amount: r.amount }));
     const by = Object.fromEntries(db.all(`SELECT status, COUNT(*) n, SUM(total_amount) amount FROM orders INDEXED BY ix_orders_time WHERE created_at>=? AND created_at<?${at} GROUP BY status`, from, to).map((r) => [r.status, r]));

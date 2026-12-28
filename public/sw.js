@@ -3,7 +3,7 @@
    图片：小图最多留 80 张、大图 12 张，旧的自动删，合计不超过 5MB 左右
    接口、下单、后台数据一律不碰 */
 const PAGE = 'page', ASSET = 'asset', SMALL = 'small', LARGE = 'large', ADMIN = 'admin';
-const CAP = { [ASSET]: 60, [SMALL]: 80, [LARGE]: 12, [ADMIN]: 30 }, PAGES = ['/', '/shop', '/shop/online'];
+const CAP = { [ASSET]: 60, [SMALL]: 80, [LARGE]: 12, [ADMIN]: 30 }, PAGES = ['/', '/shop', '/shop/online', '/news'];
 
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (e) => e.waitUntil((async () => {

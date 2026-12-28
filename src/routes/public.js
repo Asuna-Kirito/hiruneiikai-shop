@@ -35,7 +35,9 @@ export function publicRoutes({ r, orders, settings, users, feedback, limiter, ma
   });
   /** 每个收件人每小时最多 10 封：防止有人拿别人的邮箱反复下单来轰炸 */
   const mailOrder = live.mailOrder = (o, changed) => {
-    const { email: to, lang } = orders.contactOf(o.id), m = orderMail(o, settings.getMail().siteUrl, changed, lang, live.translator(lang));
+    const { email: to, lang } = orders.contactOf(o.id);
+    if (!to) return; // 没留邮箱
+    const m = orderMail(o, settings.getMail().siteUrl, changed, lang, live.translator(lang));
     if (mailer.ready() && limiter.quiet('mail-to:' + to, 10, HOUR)) mailer.queue(to, m.subject, m.text);
   };
   r.add('POST', '/api/orders', async ({ req, res, ip }) => {

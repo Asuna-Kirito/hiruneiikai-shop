@@ -1,7 +1,7 @@
 /* 后台 */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { boot, day, nap, PASS } from './helpers.js';
+import { PASS, PHONE, SAFARI, boot, day, nap } from './helpers.js';
 
 const buy = (s, sku, over = {}) => fetch(s.base + '/api/orders', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ eventId: s.E, email: 'a@b.com', idempotencyKey: crypto.randomUUID(), items: [{ skuId: sku, qty: 1, price: 1000 }], ...over }) }).then((r) => r.json()).then((r) => r.order);
 
@@ -62,4 +62,20 @@ test('每一页在电脑和手机上都打得开、不横向溢出；登录失�
     if (o.isMobile) { await p.keyboard.press('Escape'); await nap(200); await p.click('[data-act=more]'); await p.click('.menu a:has-text("反馈")'); await p.waitForSelector('h1:has-text("反馈")'); }
   }
   const p = await s.adminPage(); s.app.db.run('DELETE FROM sessions'); await p.evaluate(() => { location.hash = '#/events'; }); await p.waitForSelector('#f [name=password]');
+});
+
+test('手机后台：右滑取货、可撤回；滑一半弹回；左滑选原因取消；竖着划不误触；每笔有经过', { skip: SAFARI }, async (t) => {
+  const s = await boot(t); await s.product(); await s.shop(); for (let i = 0; i < 3; i++) { await s.buy(s.page, i ? '' : 'a@example.com'); await s.page.keyboard.press('Escape'); await s.closed(); }
+  const p = await s.adminPage('', PHONE); await p.waitForSelector('.card'); await nap(500); const cd = await p.context().newCDPSession(p), ev = (type, x, y) => cd.send('Input.dispatchTouchEvent', { type, touchPoints: x === undefined ? [] : [{ x, y }] }), list = await s.orders();
+  const swipe = async (id, dx, dy = 0) => { await p.locator(`.card[data-id="${id}"]`).scrollIntoViewIfNeeded(); await nap(200); const b = await p.locator(`.card[data-id="${id}"]`).boundingBox(), x = b.x + b.width / 2, y = b.y + 60; await ev('touchStart', x, y); for (let i = 1; i <= 8; i++) { await ev('touchMove', x + dx * i / 8, y + dy * i / 8); await nap(16); } await ev('touchEnd'); await nap(700); };
+  await swipe(list[0].id, 60); assert.equal((await s.orders('?status=picked_up')).length, 0, '没划够'); await swipe(list[0].id, 20, -160); assert.equal((await s.orders('?status=picked_up')).length, 0, '竖着划是滚动');
+  await swipe(list[0].id, 170); await p.waitForSelector('.toast:has-text("已取货")'); assert.equal((await s.orders('?status=picked_up'))[0].id, list[0].id); await p.click('.toast button'); await p.waitForSelector(`.card.pending[data-id="${list[0].id}"]`); await nap(400);
+  await swipe(list[1].id, -170); await p.waitForSelector('dialog.panel'); await p.click('[data-k=save]'); await p.waitForSelector('.toast:has-text("已取消")'); assert.equal((await s.orders('?status=cancelled'))[0].id, list[1].id);
+  await p.click(`.card[data-id="${list[0].id}"] [data-act=o-log]`); assert.match(await p.textContent(`.card[data-id="${list[0].id}"] .hist ol`), /下单[\s\S]*收款取货[\s\S]*撤回取货/);
+});
+
+test('两个人同时改同一件商品：后保存的收到提示，选看最新的或用自己的', async (t) => {
+  const s = await boot(t), x = await s.product({ name: '原名' }), p = await s.adminPage('#/products/' + x.id); await p.waitForSelector('dialog.panel [name=name]'); const edit = async (n) => { await p.fill('dialog.panel [name=name]', n); await p.click('[data-k=save]'); await p.waitForSelector('.ask:has-text("也改了这里")'); };
+  await s.admin('PUT', '/products/' + x.id, { ...x, name: '别人改的' }); await edit('我改的'); await p.click('.ask [value=no]'); await p.waitForSelector('dialog.panel', { state: 'detached' }); await p.waitForSelector('.row:has-text("别人改的")'); const name = async () => (await s.admin('GET', '/products')).products[0].name; assert.equal(await name(), '别人改的');
+  await p.goto(s.base + '/admin#/products/' + x.id); await p.waitForSelector('dialog.panel [name=name]'); assert.equal(await p.inputValue('dialog.panel [name=name]'), '别人改的'); await s.admin('PUT', '/products/' + x.id, { ...x, name: '又改了' }); await edit('就用我的'); await p.click('.ask [value=ok]'); await p.waitForSelector('dialog.panel', { state: 'detached' }); assert.equal(await name(), '就用我的');
 });

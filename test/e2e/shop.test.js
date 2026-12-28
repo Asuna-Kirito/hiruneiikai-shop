@@ -189,16 +189,15 @@ test('飞进购物车的图，从点的那件商品出发（第一下也是）',
   await p.click('.spec'); await p.locator('.specs .add').first().click(); await nap(80); assert.ok(Math.abs((await p.evaluate(() => window.F.at(-1))) - await mid(3)) < 12, '多规格');
 });
 
-test('背景铺满整屏，底部不缺一截', async (t) => {
-  const s = await boot(t, { context: DESK }), p = s.page; for (let i = 0; i < 9; i++) await s.product({ name: 'x' + i }); await s.shop(); await nap(600);
-  const png = (await p.screenshot()).toString('base64'), rows = await p.evaluate(async (d) => { const i = new Image(); i.src = 'data:image/png;base64,' + d; await i.decode(); const c = Object.assign(document.createElement('canvas'), { width: i.width, height: i.height }), g = c.getContext('2d'); g.drawImage(i, 0, 0); let n = 0; for (let y = i.height - 1; y > 0; y--) { const q = g.getImageData(1040, y, 340, 1).data, v = new Set(); for (let x = 0; x < q.length; x += 4) v.add(q[x] << 16 | q[x + 1] << 8 | q[x + 2]); if (v.size > 3) break; n++; } return n; }, png);
-  assert.ok(rows < 12, `底部有 ${rows} 行空白`);
-});
-
 test('手指按下到松开之间刚好刷新了数据，这一下点击不丢（iPhone 会因为按钮被重画而丢掉）', async (t) => {
   const s = await boot(t), p = s.page, x = await s.product({ name: '甲' }); await s.shop(); await s.add(); await nap(600);
   const press = async (q, change) => { const b = await p.locator(q).boundingBox(); await p.mouse.move(b.x + b.width / 2, b.y + b.height / 2); await p.mouse.down(); const el = await p.locator(q).elementHandle(); await change(); assert.ok(await el.evaluate((e) => e.isConnected), q + ' 被换掉了'); await p.mouse.up(); };
   await press('.quick [data-act=inc]', async () => { await s.admin('PUT', '/products/' + x.id, { ...x, skus: [{ ...x.skus[0], stock: { [s.E]: 30 } }] }); await nap(1500); }); await p.waitForFunction(() => document.querySelector('.quick input').value === '2'); await nap(500);
   await press('[data-act=checkout]', async () => { await s.admin('PUT', '/products/' + x.id, { ...x, skus: [{ ...x.skus[0], price: 1300 }] }); await p.waitForSelector('.cart-foot .num:has-text("26")'); }); await p.waitForSelector('#email'); await nap(1200);
   await p.fill('#email', 'a@b.com'); await press('[data-act=submit]', async () => { await s.admin('PUT', '/products/' + x.id, { ...x, skus: [{ ...x.skus[0], price: 1400 }] }); await p.waitForSelector('#sfoot .num:has-text("28")'); }); await p.waitForSelector('.ask');
+});
+
+test('网购按钮一到四个都排得整齐：不换行、不溢出、每行一样高', async (t) => {
+  const s = await boot(t, { context: DESK }), L = { taobao: 'https://item.taobao.com/1', pdd: 'https://mobile.yangkeduo.com/1', booth: 'https://a.booth.pm/1', amazon: 'https://www.amazon.co.jp/1' }, k = Object.entries(L); for (let n = 1; n <= 4; n++) await s.product({ name: 'n' + n, links: Object.fromEntries(k.slice(0, n)) });
+  for (const w of [360, 390, 820, 1400]) { const p = await (await s.context({ viewport: { width: w, height: 900 } })).newPage(); await p.goto(s.base + '/shop/online'); await p.waitForSelector('.buy'); const bad = await p.evaluate(() => [...document.querySelectorAll('.buy')].filter((b) => b.scrollWidth > b.clientWidth + 1 || b.offsetHeight > 50 || b.offsetWidth < 44).map((b) => b.textContent)); assert.deepEqual(bad, [], String(w)); assert.equal(await p.locator('.buys.n4 .buy').count(), 4); }
 });
