@@ -3,7 +3,7 @@
 set -Eeuo pipefail
 bad() { set +e; trap - ERR; echo "✗ 第 $1 行：$2"; sudo journalctl -u shop -n 30 --no-pager 2>/dev/null; sudo docker logs shop-shop-1 --tail 30 2>&1; sudo ls -la /opt/shop/data; exit 1; }
 trap 'bad $LINENO "$BASH_COMMAND"' ERR
-W=$(mktemp -d); B=http://127.0.0.1; J=$(mktemp); OLD=ed4ad06; sudo systemctl stop nginx apache2 2>/dev/null || true
+W=$(mktemp -d); B=http://127.0.0.1; J=$(mktemp); OLD=aea5a7c; sudo systemctl stop nginx apache2 2>/dev/null || true
 req() { curl -sS -b "$J" -c "$J" -X "$1" -H 'Content-Type: application/json' ${3:+-d "$3"} "$B$2"; }
 login() { req POST /api/admin/login "{\"user\":\"admin\",\"password\":\"$1\"}"; }
 up() { for _ in $(seq 25); do curl -fsS $B/api/catalog 2>/dev/null | grep >/dev/null 老商品 && return 0; sleep 1; done; return 1; }

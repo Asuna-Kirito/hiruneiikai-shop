@@ -26,7 +26,7 @@ I
 scp "${o[@]}" -q -P 2222 "$W/in.sh" me@127.0.0.1:
 echo "### Debian 13：直接装"; vm 'bash in.sh first'; vm 'sudo reboot' || true; sleep 8; up; vm 'bash in.sh again'
 echo "### Debian 13：更新到一半断线"
-curl -fsSL -o "$W/old-update.sh" https://raw.githubusercontent.com/Asuna-Kirito/hiruneiikai-shop/3824887/deploy/update.sh; scp "${o[@]}" -q -P 2222 "$W/old-update.sh" me@127.0.0.1:
+curl -fsSL -o "$W/old-update.sh" https://raw.githubusercontent.com/Asuna-Kirito/hiruneiikai-shop/356dde1/deploy/update.sh; scp "${o[@]}" -q -P 2222 "$W/old-update.sh" me@127.0.0.1:
 done_n() { vm "sudo grep -c '成功：' /var/log/shop-update.log" || true; }
 cut_off() { # 开着终端跑，等日志里出现某句话就把连接硬断掉，再看它有没有自己做完
   local cmd="$1" mark="$2" was at pid; was="$(done_n)"; at="$(vm 'sudo grep -c "" /var/log/shop-update.log')"; ssh "${o[@]}" -tt -p 2222 me@127.0.0.1 "$cmd" >"$W/cut.txt" 2>&1 & pid=$!
