@@ -1,0 +1,19 @@
+# 两种数据库在 2 核 2G 里跑同一套抢购，手动触发
+name: 数据库对比
+on: workflow_dispatch
+permissions: { contents: read }
+jobs:
+  bench:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 26.15.1 }
+      - run: |
+          docker run -d --name db --cpus 2 --memory 2g -e MARIADB_ROOT_PASSWORD=bench -e MARIADB_DATABASE=bench -p 127.0.0.1:3307:3306 mariadb:lts
+          for _ in $(seq 60); do docker exec db healthcheck.sh --connect --innodb_initialized >/dev/null 2>&1 && break; sleep 1; done
+          mkdir /tmp/b && cp test/linux/bench/db.mjs /tmp/b/ && cd /tmp/b && npm init -y >/dev/null && npm i --silent mysql2
+          docker stats --no-stream --format 'MariaDB 空着时内存 {{.MemUsage}}' db
+          for i in 1 2; do MARIA=mysql://root:bench@127.0.0.1:3307/bench BENCH_DB=/tmp/b/x.db taskset -c 0,1 node db.mjs; done
+          docker stats --no-stream --format 'MariaDB 跑完内存 {{.MemUsage}}' db
