@@ -30,12 +30,12 @@ curl -fsSL -o "$W/old-update.sh" https://raw.githubusercontent.com/Asuna-Kirito/
 done_n() { vm "sudo grep -c '成功：' /var/log/shop-update.log" || true; }
 cut_off() { # 开着终端跑，等日志里出现某句话就把连接硬断掉，再看它有没有自己做完
   local cmd="$1" mark="$2" was at pid; was="$(done_n)"; at="$(vm 'sudo grep -c "" /var/log/shop-update.log')"; ssh "${o[@]}" -tt -p 2222 me@127.0.0.1 "$cmd" >"$W/cut.txt" 2>&1 & pid=$!
-  for _ in $(seq 100); do vm "sudo tail -n +$((at + 1)) /var/log/shop-update.log | grep -q '$mark'" && break; sleep .2; done; kill -9 $pid; wait $pid 2>/dev/null || true
+  vm "for _ in \$(seq 600); do sudo tail -n +$((at + 1)) /var/log/shop-update.log | grep -q '$mark' && break; sleep .05; done"; kill -9 $pid; wait $pid 2>/dev/null || true; if grep 更新完成 "$W/cut.txt"; then echo "断晚了，这次没测到"; return 1; fi
   for _ in $(seq 90); do [ "$(done_n)" -gt "$was" ] && break; sleep 2; done; vm "sudo tail -n +$((at + 1)) /var/log/shop-update.log | tail -8"; [ "$(done_n)" -gt "$was" ]; vm "curl -fsS http://127.0.0.1/healthz; ! pgrep -f 'shop-stage|shop-update[.]' ; ! ls -d /var/tmp/shop-* 2>/dev/null"
 }
-cut_off 'sudo shop-update --file shop.tar.gz' 检查环境; grep 断线不会中断 "$W/cut.txt"; cut_off 'sudo shop-update --file shop.tar.gz' 更新前先备份; echo "✓ 一键更新断线照样做完"
+cut_off 'sudo shop-update --file shop.tar.gz' 检查环境; grep 断线不会中断 "$W/cut.txt"; cut_off 'sudo shop-update --file shop.tar.gz' 直接装在系统里; echo "✓ 一键更新断线照样做完"
 cut_off 'cd app && sudo bash deploy.sh --no-upgrade' 检查环境; echo "✓ 直接运行 deploy.sh 断线照样做完"
 cut_off 'sudo bash old-update.sh --file shop.tar.gz' 检查环境; echo "✓ 用上一版的更新命令，断线也做完"
-(sleep 6; printf '\003'; sleep 6) | ssh "${o[@]}" -tt -p 2222 me@127.0.0.1 'sudo SHOP_BASE=http://10.255.255.1 shop-update' | tee /dev/stderr | grep >/dev/null 已取消; vm 'sudo tail -1 /var/log/shop-update.log' | grep 没更新成; vm 'curl -fsS http://127.0.0.1/healthz'; echo "✓ 下载时按 Ctrl+C 能取消"
+(sleep 6; printf '\003'; sleep 6) | ssh "${o[@]}" -tt -p 2222 me@127.0.0.1 'sudo SHOP_BASE=http://10.255.255.1 shop-update' >"$W/int.txt" 2>&1 || true; cat "$W/int.txt"; grep >/dev/null 已取消 "$W/int.txt"; vm 'sudo tail -1 /var/log/shop-update.log' | grep 没更新成; vm 'curl -fsS http://127.0.0.1/healthz'; echo "✓ 下载时按 Ctrl+C 能取消"
 echo "### Debian 13：换成 Docker"; vm 'bash in.sh docker'; vm 'sudo reboot' || true; sleep 8; up; vm 'bash in.sh again'
 echo "✓ Debian 13 全部通过"
