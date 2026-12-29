@@ -35,7 +35,7 @@
 | 全走服务器 | 约 8 人 | 约 500 人 |
 | 图片走 CDN | 约 60 人 | 约 3600 人 |
 
-程序本身不是瓶颈：在开发用的电脑上，单机每秒能出约 7700 个页面。先到顶的永远是带宽。
+程序本身不是瓶颈：在开发用的电脑上，单机每秒能出约 9000 个页面。先到顶的永远是带宽。
 
 ## 第一步：域名
 
@@ -104,22 +104,37 @@ sudo bash /opt/shop/tools/clean.sh
 
 会先问一遍，输入 `CLEAR` 才动手。商品、展会、订单、公告、图片、账号、设置全部清掉，域名和证书不动，最后给出新的初始密码。原来的数据挪到 `/opt/shop/cleared-时间`，后悔了按屏幕上的命令放回来。加 `--purge` 会连备份一起彻底删掉，找不回来。
 
+### 两种装法怎么选
+
+第一次运行 `deploy.sh` 会问一次，也可以直接加 `--host` 或 `--docker`。
+
+| | 直接装 | Docker |
+|---|---|---|
+| 组成 | 网站 + 系统的 Nginx | 三个容器：Nginx、MariaDB、网站 |
+| 数据库 | SQLite，一个文件 | MariaDB 11.8 长期支持版，InnoDB |
+| 内存 | 1GB 够用 | 建议 2GB 以上，脚本按机器大小分配 |
+| 55 人同时抢 40 件 | 0.05 秒内全部完成 | 0.2 秒内全部完成 |
+| 1000 人同时下单（开发电脑实测） | 最慢 0.9 秒 | 最慢 2.6 秒 |
+| 强行断电 | 不丢单，0.3 秒恢复 | 不丢单，约 1.5 秒恢复 |
+
+刷页面两种一样快，每秒约 9000 次。功能完全一样，数据包通用。**以后想换，加 `--host` 或 `--docker` 再运行一次**，数据自动搬过去，没成功会退回原来的装法。
+
 ### 用 Docker
 
-和上面的脚本二选一，不要两个都装。
-
 ```bash
-mkdir -p data backups && sudo chown 1000:1000 data backups
-docker compose up -d --build
-docker compose exec shop cat /data/.env
+sudo bash deploy.sh --docker --domain a.com --www --img img.a.com --email 你的邮箱
 ```
 
-最后一条看初始密码。网站只开在本机 `127.0.0.1:3000`，前面自己配 Nginx 或 Caddy 加 HTTPS。
+没装 Docker 会自动装。更新、`status`、`logs`、`restart`、`backup`、`password`、清空脚本，用法都和直接装一样。
 
-- **更新**：换上新代码，再运行 `docker compose up -d --build`。数据在 `data` 文件夹，不会动。
-- **备份**：网站自己做，在 `backups` 文件夹，隔几天一次在后台「备份」里设。
-- **清空**：`docker compose down && sudo mv data data.old && mkdir data && sudo chown 1000:1000 data && docker compose up -d`。
-- **从脚本安装的搬过来**：在原来的后台「备份」里导出，到 Docker 版的后台导入。
+- **数据在哪**：`/opt/shop/mariadb` 是数据库，`/opt/shop/data` 是图片，`/opt/shop/backups` 是备份。备份出来是一个文件，两种装法都能恢复。
+- **MariaDB 不对外开端口**，密码随机生成，写在 `/opt/shop/.env` 的 `DB_PASSWORD`。每笔订单都落盘才算成功。
+- **想用 OpenResty**：在 `/opt/shop/.env` 加一行 `WEB_IMAGE=openresty/openresty:alpine`，再运行一次部署。
+- **80 端口已经有 Nginx 在用**（同一台机器上还有别的网站）：不会再起一个 Nginx 容器，直接用现成的。
+- **直接装也想用 MariaDB**：在 `/opt/shop/.env` 写 `DB_URL=mariadb://用户:密码@地址/shop`，这个用户要能管理 `shop_` 开头的库，再重启。
+- **不要直接拷 `mariadb` 文件夹搬家**，用后台的「导出、导入」，跨版本、跨装法都能用。
+
+不用脚本、自己手动起的写法在 `docker-compose.yml` 开头。
 
 ## 第四步：给图片域名套 CDN
 

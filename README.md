@@ -26,6 +26,7 @@ node server.js
 npm test          # 单元测试 + 接口测试
 npm run test:e2e  # 真浏览器测试，用本机的 Edge
 # 换成 iPhone 用的 Safari 内核再测：先 npx playwright-core install webkit，再设环境变量 E2E_ENGINE=webkit 运行上一条
+TEST_DB_URL=mariadb://root:密码@127.0.0.1:3306/ npm test   # 同一套测试换到 MariaDB 上跑
 npm run build     # 打包前端。改过 public/ 或 private/ 里的文件后要重新运行，再重启网站
 npm run pack      # 打两个安装包：shop.tar.gz 空的，shop-demo.tar.gz 带示例内容
 npm run editor    # 重新打包公告编辑器，升级 Tiptap 后才需要
@@ -118,6 +119,7 @@ npm run backup    # 热备份数据库和图片到 backups/
 | `tools/demo.js` | 放入、清掉示例内容 |
 | `tools/clean.sh` | 在服务器上一键清空全部数据 |
 | `tools/editor/` | 公告编辑器的源码（Tiptap），打包后是 `private/js/vendor/editor.js` |
+| `src/db/` | 数据库：`sqlite.js`、`maria.js` 两个驱动，`transfer.js` 互相搬 |
 | `src/backup/` | 导出、导入、换数据、断电退回 |
 | `Dockerfile`、`docker-compose.yml` | 用 Docker 部署 |
 | `.github/workflows/linux.yml` | 手动触发：在真的 Linux 上走一遍部署、升级、退回、清空、Docker |
@@ -165,7 +167,9 @@ npm run backup    # 热备份数据库和图片到 backups/
 - **离线**：看过一次之后，断网也能打开商店、看过的图和自己的取件码。小图最多留 80 张、大图 12 张，合计约 5 MB，超了自动删旧的。需要 HTTPS，用 IP 直接访问时没有这一项。
 - **服务器**：部署脚本会打开 BBR，丢包多的网络下不会一丢包就大幅降速。
 
-单机压测：每秒 7700 个商店页面；280 个页面同时在线，库存变化全部推到；55 人抢 40 件，不超卖、不重码。所以没有用 Redis、MariaDB 和 Nginx 缓存：多几个要维护的服务，换来的只是库存数字变旧。
+单机压测：每秒约 9000 个商店页面；280 个页面同时在线，库存变化全部推到；1000 人同一秒抢 300 件，不超卖、不重码；下单时强杀 20 次，一笔不丢。混合流量连续 70 万次请求，内存稳定不涨。不用 Redis：库存、价格都在内存里备好了，多一个服务只会多一份可能过时的数据。
+
+**数据库**：直接安装用 SQLite（一个文件，不用装东西），Docker 方式用 MariaDB。业务代码只写一份 SQL，`src/db/dialect.js` 负责翻译；整套接口测试和浏览器测试在两种数据库上都跑。
 
 ## 安全
 
