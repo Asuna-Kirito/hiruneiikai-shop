@@ -3,6 +3,7 @@ const memo = new Map();
 const RULES = [
   [/\bINSERT OR IGNORE INTO\b/gi, 'INSERT IGNORE INTO'], [/\bINSERT OR REPLACE INTO\b/gi, 'REPLACE INTO'],
   [/\bON CONFLICT\s*(?:\([^)]*\))?\s*DO UPDATE SET\s+([\s\S]+)$/i, (_, set) => 'ON DUPLICATE KEY UPDATE ' + set.replace(/\bexcluded\.(\w+)/gi, 'VALUES($1)')],
+  [/\blast_insert_rowid\(\)/gi, 'LAST_INSERT_ID()'],
   [/\bINDEXED BY (\w+)/gi, 'FORCE INDEX ($1)'],
   [/(\bat|\))\/(\d+)/g, '$1 DIV $2'], // 整数除法
   [/\bMAX\((0|listed),/gi, 'GREATEST($1,'], // 两个数取大的
