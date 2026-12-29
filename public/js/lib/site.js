@@ -69,7 +69,7 @@ const errors = []; // 最近的脚本错误，随反馈一起发，方便定位
 const note = (m) => {
   if (!m || errors.length >= 5 || errors.includes(String(m).slice(0, 300))) return;
   errors.push(String(m).slice(0, 300));
-  if (!/ResizeObserver|Script error|Load failed|Failed to fetch|NetworkError|AbortError/i.test(m)) fetch('/api/oops', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: String(m).slice(0, 300), page: location.pathname }) }).catch(() => {}); // 浏览器自带的噪音、断网不算
+  if (!/EvalError|Content Security Policy|ResizeObserver|Script error|Load failed|Failed to fetch|NetworkError|AbortError/i.test(m)) fetch('/api/oops', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: String(m).slice(0, 300), page: location.pathname }) }).catch(() => {}); // 浏览器自带的噪音、断网不算；网站自己不用 eval，这类是顾客装的插件往页面里塞脚本被拦下了
 };
 addEventListener('error', (e) => note(e.message && `${e.message} @${(e.filename || '').split('/').pop()}:${e.lineno}`));
 addEventListener('unhandledrejection', (e) => note(e.reason?.message || e.reason));

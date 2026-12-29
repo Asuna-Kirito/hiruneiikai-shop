@@ -92,3 +92,4 @@ test('浏览器自带翻译闹脾气：偶尔失败会重试；翻不了的跳�
   await p.evaluate(() => { mode = 'half'; }); m = await go(); assert.match(m, /再点一次/);
   await p.evaluate(() => { mode = 'flaky'; }); m = await go(); assert.match(m, /翻好 \d+ 条。还有 2 条/); const en = await saved('en'), ja = await saved('ja'); for (const o of [en, ja]) { for (let i = 0; i < 26; i++) assert.ok(o[`独家抱枕第${i}弹`], String(i)); assert.equal(o.坏掉的句子, undefined); } assert.equal(await p.evaluate(() => most), 1, '一句一句来，不并发');
 });
+test('插件的噪音不记，真报错照记', async (t) => { const s = await boot(t), p = s.page; await s.shop(); await p.evaluate(() => { for (const m of ["Uncaught EvalError: Refused to evaluate a string as JavaScript because 'unsafe-eval' is not allowed", 'Uncaught TypeError: real bug']) dispatchEvent(new ErrorEvent('error', { message: m })); }); await p.waitForTimeout(600); const l = (await s.admin('GET', '/faults')).faults.map((x) => x.detail).join('|'); assert.match(l, /real bug/); assert.doesNotMatch(l, /EvalError/); });
