@@ -7,6 +7,7 @@
 #
 # 更新：传新包，再运行同一条命令。数据和密码保留；新版起不来会自动退回旧版。
 # 一条命令全包：检查系统、内存、磁盘、时间、网络、端口 → 系统安全更新 → 装好 Node、Nginx、HTTPS → 开机自启、自检、备份。
+#   --host / --docker                                     直接装在系统里 / 装成 Docker 容器。不写会问一次，以后记住
 #   sudo bash deploy.sh check                             只检查，什么都不改
 #   加 --no-upgrade                                       这次不更新系统软件
 # 日常：sudo bash deploy.sh status | logs | restart | backup | password | uninstall
@@ -23,7 +24,7 @@ NODE_LINE=v26.x
 NODE_MIN2=24.24.0   # 系统太旧跑不了 26 时，退而用 24 的安全版本
 NODE_LINE2=v24.x
 SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-CMD=install DOMAIN="" EMAIL="" CDN=0 IMG="" WWW="" UPGRADE=1
+CMD=install DOMAIN="" EMAIL="" CDN=0 IMG="" WWW="" UPGRADE=1 MODE=""
 
 say()  { printf '\033[1;36m==>\033[0m %s\n' "$*"; }
 warn() { printf '\033[1;33m[!]\033[0m %s\n' "$*"; }
@@ -40,7 +41,9 @@ while [ $# -gt 0 ]; do
     --email)  EMAIL="${2:?--email 后面要写邮箱}"; shift ;;
     --cdn)    CDN=1 ;;
     --no-upgrade) UPGRADE=0 ;;
-    -h|--help) sed -n '2,15p' "$0"; exit 0 ;;
+    --docker) MODE=docker ;;
+    --host)   MODE=host ;;
+    -h|--help) sed -n '2,16p' "$0"; exit 0 ;;
     *) die "不认识的参数：$1（--help 看用法）" ;;
   esac
   shift
@@ -57,25 +60,35 @@ wait_up() { for _ in $(seq 1 30); do health && return 0; sleep 1; done; return 1
 env_get() { [ -f "$DIR/.env" ] && sed -n "s/^$1=//p" "$DIR/.env" | tail -n 1 || true; }
 env_set() { touch "$DIR/.env"; sed -i -e "/^$1=/d" -e '$a\' "$DIR/.env"; printf '%s=%s\n' "$1" "$2" >> "$DIR/.env"; }
 if [ -f "$DIR/.env" ]; then p="$(env_get PORT)"; PORT="${p:-$PORT}"; fi
+# 上次是怎么装的。早先的版本没有记，都是直接装的
+WAS=""; if [ -f "$DIR/server.js" ]; then WAS="$(cat "$DIR/.mode" 2>/dev/null || echo host)"; fi
+NOW="${WAS:-host}"
+dc() { (cd "$DIR" && COMPOSE_PROFILES="$([ -f nginx/conf.d/$APP.conf ] && echo web || true)" docker compose "$@"); }
+app_start()   { if [ "$NOW" = docker ]; then dc up -d --no-build shop; else systemctl restart "$APP"; fi; }
+app_stop()    { if [ "$NOW" = docker ]; then dc stop shop; else systemctl stop "$APP"; fi; }
+app_restart() { if [ "$NOW" = docker ]; then dc up -d --no-build --force-recreate shop; else systemctl restart "$APP"; fi; }
+app_logs()    { if [ "$NOW" = docker ]; then dc logs --tail "${1:-30}" shop; else journalctl -u "$APP" -n "${1:-30}" --no-pager; fi; }
+app_node()    { if [ "$NOW" = docker ]; then dc run --rm --no-deps -T shop node "$@"; else (cd "$DIR" && setpriv --reuid="$RUN_USER" --regid="$RUN_USER" --clear-groups /opt/node/bin/node "$@"); fi; }
 
 # ---------- 日常命令 ----------
 case "$CMD" in
   status)
-    systemctl --no-pager --lines=0 status "$APP" || true
+    if [ "$NOW" = docker ]; then dc ps; else systemctl --no-pager --lines=0 status "$APP" || true; fi
     if health; then say "服务正常"; else warn "健康检查没通过，运行 sudo bash deploy.sh logs 看原因"; fi
     du -sh "$DIR/data" "$DIR/backups" 2>/dev/null || true; df -h "$DIR" | tail -n 1
     exit 0 ;;
-  logs) exec journalctl -u "$APP" -n 100 -f ;;
-  restart) systemctl restart "$APP"; if wait_up; then say "已重启"; exit 0; else die "重启后没起来，看 sudo bash deploy.sh logs"; fi ;;
-  backup) (cd "$DIR" && setpriv --reuid="$RUN_USER" --regid="$RUN_USER" --clear-groups /opt/node/bin/node tools/backup.js); ls -1t "$DIR/backups" | head -n 3; exit 0 ;;
+  logs) if [ "$NOW" = docker ]; then dc logs --tail 100 -f shop; exit 0; else exec journalctl -u "$APP" -n 100 -f; fi ;;
+  restart) app_restart; if wait_up; then say "已重启"; exit 0; else die "重启后没起来，看 sudo bash deploy.sh logs"; fi ;;
+  backup) app_node tools/backup.js; ls -1t "$DIR/backups" | head -n 3; exit 0 ;;
   password)
     pw="$(head -c 24 /dev/urandom | base64 | tr -d '/+=' | cut -c1-18)"
-    env_set ADMIN_PASSWORD "$pw"; systemctl restart "$APP"; wait_up || die "重启失败"
+    env_set ADMIN_PASSWORD "$pw"; app_restart; wait_up || die "重启失败"
     say "新密码：$pw（旧登录已全部失效）"; exit 0 ;;
   uninstall)
     read -r -p "停用服务，数据保留在 $DIR。输入 yes 确认：" a; [ "$a" = yes ] || exit 1
-    systemctl disable --now "$APP" "$APP-backup.timer" "$APP-health.timer" 2>/dev/null || true
-    rm -f "/etc/systemd/system/$APP.service" "/etc/systemd/system/$APP-backup.service" "/etc/systemd/system/$APP-backup.timer" "/etc/systemd/system/$APP-health.service" "/etc/systemd/system/$APP-health.timer"
+    if [ "$NOW" = docker ]; then dc --profile web down || true; fi
+    for u in "$APP" "$APP-backup.timer" "$APP-health.timer" "$APP-cert.timer"; do systemctl disable --now "$u" 2>/dev/null || true; done
+    rm -f "/etc/systemd/system/$APP.service" "/etc/systemd/system/$APP-backup.service" "/etc/systemd/system/$APP-backup.timer" "/etc/systemd/system/$APP-health.service" "/etc/systemd/system/$APP-health.timer" "/etc/systemd/system/$APP-cert.service" "/etc/systemd/system/$APP-cert.timer"
     rm -f "/etc/nginx/conf.d/$APP.conf"; systemctl daemon-reload; systemctl reload nginx 2>/dev/null || true
     say "已停用。数据还在 $DIR/data"; exit 0 ;;
 esac
@@ -133,6 +146,18 @@ if [ -f "$DIR/server.js" ]; then if health; then good "网站已经装过，正�
 if [ "$CMD" = check ]; then echo; if [ "$BAD" = 0 ]; then say "可以部署"; exit 0; else die "先解决上面打 ✗ 的"; fi; fi
 [ "$BAD" = 0 ] || die "先解决上面打 ✗ 的，再运行一次"
 
+# ---------- 怎么装 ----------
+if [ -z "$MODE" ] && [ -n "$WAS" ]; then MODE="$WAS"; fi
+if [ -z "$MODE" ] && [ -t 0 ]; then
+  echo; echo "装成哪种？"
+  echo "  1) 直接装在系统里：省内存，更新快（推荐）"
+  echo "  2) Docker：网站和 Nginx 各一个容器，和系统隔开"
+  read -r -p "输入 1 或 2，直接回车选 1：" a
+  case "$a" in ''|1) MODE=host ;; 2) MODE=docker ;; *) die "只能输入 1 或 2" ;; esac
+fi
+MODE="${MODE:-host}"
+if [ "$MODE" = docker ]; then say "用 Docker 安装"; else say "直接装在系统里"; fi
+
 pkg() {
   case "$PM" in
     # 刚开机的机器常有后台更新占着锁，等它；个别软件源失效也不该中断
@@ -182,6 +207,20 @@ if [ -n "${NEED_SWAP:-}" ] && [ ! -e /swapfile ] && [ "$free" -gt 3000 ]; then
   else rm -f /swapfile; note "这台机器不让加交换分区，不影响"; fi
 fi
 
+if [ "$MODE" = docker ]; then
+  # ---------- Docker ----------
+  if ! have docker; then
+    say "安装 Docker（官方脚本）"
+    T="$(mktemp -d)"; curl -fsSL --retry 3 -m 60 https://get.docker.com -o "$T/get.sh" || die "下载不了 Docker 安装脚本，检查外网"
+    sh "$T/get.sh" >/tmp/$APP-docker.log 2>&1 || sh "$T/get.sh" --mirror Aliyun >>/tmp/$APP-docker.log 2>&1 || die "Docker 没装上，日志在 /tmp/$APP-docker.log"
+    rm -rf "$T"
+  fi
+  systemctl enable -q --now docker 2>/dev/null || true
+  docker info >/dev/null 2>&1 || die "Docker 没有运行：systemctl status docker"
+  v="$(docker compose version --short 2>/dev/null | sed 's/^v//' || true)"
+  [ -n "$v" ] && [ "$(printf '%s\n2.24.0\n' "$v" | sort -V | head -n 1)" = 2.24.0 ] || { pkg docker-compose-plugin || pkg docker-compose-v2 || true; docker compose version >/dev/null 2>&1 || die "缺少 docker compose 插件 2.24 以上，先更新 Docker"; }
+  say "Docker $(docker version -f '{{.Server.Version}}')，Compose $(docker compose version --short)"
+else
 # ---------- Node.js：装到独立目录，不碰系统里已有的版本 ----------
 ver_ge() { [ "$(printf '%s\n%s\n' "$2" "$1" | sort -V | head -n 1)" = "$2" ]; }
 NODE=/opt/node/bin/node
@@ -227,20 +266,27 @@ if [ -z "$HAVE" ] || [ -n "${NEWER:-}" ] || ! { ver_ge "$HAVE" "$NODE_MIN" || { 
   say "Node.js $("$NODE" -v) 已安装"
   fi
 fi
+fi
 
 # ---------- 代码 ----------
 id "$RUN_USER" >/dev/null 2>&1 || useradd --system --user-group --home-dir "$DIR" --shell "$(command -v nologin || echo /bin/false)" "$RUN_USER"
 mkdir -p "$DIR/data" "$DIR/backups"
 FIRST=0; [ -f "$DIR/server.js" ] || FIRST=1
-CODE="server.js package.json src build public private tools"
+CODE="server.js package.json package-lock.json src build public private tools Dockerfile docker-compose.yml .dockerignore"
 if [ "$FIRST" = 0 ]; then
   say "更新前先备份数据"
-  (cd "$DIR" && "$NODE" tools/backup.js >/dev/null) || warn "备份没成功，继续更新"
+  app_node tools/backup.js >/dev/null || warn "备份没成功，继续更新"
+  if [ "$WAS" = docker ]; then docker tag hiruneiikai-shop hiruneiikai-shop:old 2>/dev/null || true; fi
+  if [ "$WAS" != "$MODE" ]; then # 换一种装法：数据、密码、证书都接着用
+    say "从${WAS/host/直接安装}换成${MODE/host/直接安装}"
+    if [ "$WAS" = docker ]; then dc --profile web down; else for u in "$APP-health.timer" "$APP-backup.timer" "$APP"; do systemctl disable --now "$u" 2>/dev/null || true; done; fi
+  fi
   rm -rf "$DIR/.old"; mkdir -p "$DIR/.old"
   for x in $CODE; do if [ -e "$DIR/$x" ]; then cp -a "$DIR/$x" "$DIR/.old/"; fi; done
 fi
 put_code() { for x in $CODE; do [ -e "$1/$x" ] || continue; rm -rf "${DIR:?}/$x"; cp -a "$1/$x" "$DIR/"; done; }
 put_code "$SRC"
+NOW="$MODE"
 
 # ---------- 配置 ----------
 if [ -z "$(env_get ADMIN_PASSWORD)" ]; then
@@ -255,18 +301,34 @@ fi
 # 80 端口被宝塔、1Panel、Caddy 等占着时，不去抢，改为直接开放端口
 WEB=nginx
 if [ -d /www/server/panel ]; then WEB=none; fi
-owner="$(ss -ltnpH 'sport = :80' 2>/dev/null | sed -n 's/.*users:(("\([^"]*\)".*/\1/p' | head -n 1 || true)"
+# Docker 方式自己带 Nginx；系统里已经有 Nginx 在跑的，就用它，不再另起一个去抢端口
+if [ "$MODE" = docker ] && docker ps --format '{{.Names}}' | grep -q "^$APP-web"; then owner=""; else owner="$(port_owner 80)"; fi
 if [ -n "$owner" ] && { [ "$owner" != nginx ] || [ ! -d /etc/nginx/conf.d ]; }; then WEB=none; fi
-if [ "$WEB" = nginx ]; then env_set HOST 127.0.0.1; env_set TRUST_PROXY 1
+BOX=0; if [ "$MODE" = docker ] && [ "$WEB" = nginx ] && [ -z "$owner" ]; then BOX=1; fi   # 1 = Nginx 也用容器
+if [ "$MODE" = docker ]; then # 容器里固定监听 0.0.0.0，开给谁由 BIND 决定
+  if [ "$WEB" = nginx ]; then env_set BIND 127.0.0.1; env_set TRUST_PROXY 1; else [ -n "$(env_get BIND)" ] || env_set BIND 0.0.0.0; [ -n "$(env_get TRUST_PROXY)" ] || env_set TRUST_PROXY 0; fi
+  [ -n "$(env_get HOST)" ] || env_set HOST 127.0.0.1
+  env_set SHOP_MEM "$((mem * 6 / 10))m"
+elif [ "$WEB" = nginx ]; then env_set HOST 127.0.0.1; env_set TRUST_PROXY 1
 else # 已经按提示改成走面板反代的，更新时不要改回去
   [ -n "$(env_get HOST)" ] || env_set HOST 0.0.0.0
   [ -n "$(env_get TRUST_PROXY)" ] || env_set TRUST_PROXY 0
 fi
-chown root:root "$DIR"; for x in $CODE; do chown -R root:root "$DIR/$x"; done; chown -R "$RUN_USER:$RUN_USER" "$DIR/data" "$DIR/backups"
+UIDS="$RUN_USER:$RUN_USER"; if [ "$MODE" = docker ]; then UIDS=1000:1000; fi   # 容器里的用户编号是 1000
+chown root:root "$DIR"; for x in $CODE; do if [ -e "$DIR/$x" ]; then chown -R root:root "$DIR/$x"; fi; done; chown -R "$UIDS" "$DIR/data" "$DIR/backups"
 chown root:"$RUN_USER" "$DIR/.env"; chmod 640 "$DIR/.env"; chmod 750 "$DIR/data" "$DIR/backups"
 
 # ---------- 系统服务 ----------
-say "配置系统服务：开机自启、崩溃拉起、每日备份、每分钟自检"
+if [ "$MODE" = docker ]; then
+  say "构建镜像"
+  mkdir -p "$DIR/nginx/conf.d"
+  if ! dc build shop >/tmp/$APP-build.log 2>&1; then tail -n 30 /tmp/$APP-build.log; die "镜像没构建成功。拉不到基础镜像时，给 Docker 配一个镜像加速地址再运行"; fi
+  CHECK_UP="docker inspect -f {{.State.Running}} \$(docker ps -aqf name=^$APP-shop | head -n 1) 2>/dev/null | grep -q true"; AGAIN="cd $DIR && docker compose restart shop"
+else
+  CHECK_UP="systemctl is-active --quiet $APP"; AGAIN="systemctl restart $APP"
+fi
+say "配置系统服务：开机自启、崩溃拉起、定期备份、每分钟自检"
+if [ "$MODE" = host ]; then
 cat > "/etc/systemd/system/$APP.service" <<U
 [Unit]
 Description=Circle shop
@@ -317,14 +379,22 @@ Persistent=true
 [Install]
 WantedBy=timers.target
 U
+fi
 # 进程还在但不响应（卡死）时，systemd 自己发现不了，靠这个每分钟探一次；连续三次失败才重启。
 # 只看有没有响应，不看 503：磁盘满时重启没用，只会把顾客踢下线；人为停掉服务时也不插手
+cat > "$DIR/.health.sh" <<U
+f=/run/$APP-fail
+${CHECK_UP} || exit 0
+if curl -sS -m 8 -o /dev/null http://127.0.0.1:$PORT/healthz; then rm -f \$f; exit 0; fi
+n=\$((\$(cat \$f 2>/dev/null || echo 0) + 1)); echo \$n > \$f
+if [ \$n -ge 3 ]; then rm -f \$f; ${AGAIN}; fi
+U
 cat > "/etc/systemd/system/$APP-health.service" <<U
 [Unit]
 Description=Circle shop health check
 [Service]
 Type=oneshot
-ExecStart=/bin/bash -c 'f=/run/$APP-fail; systemctl is-active --quiet $APP || exit 0; if curl -sS -m 8 -o /dev/null http://127.0.0.1:$PORT/healthz; then rm -f \$f; else n=\$((\$(cat \$f 2>/dev/null || echo 0)+1)); echo \$n > \$f; if [ \$n -ge 3 ]; then rm -f \$f; systemctl restart $APP; fi; fi'
+ExecStart=/bin/bash $DIR/.health.sh
 U
 cat > "/etc/systemd/system/$APP-health.timer" <<U
 [Unit]
@@ -339,31 +409,37 @@ U
 # SELinux 系统上，从 /root 拷来的文件带着错误标签，服务会读不了
 if have restorecon; then restorecon -RF /opt/node "$DIR" >/dev/null 2>&1 || true; fi
 systemctl daemon-reload
-systemctl enable -q "$APP" "$APP-backup.timer" "$APP-health.timer"
+systemctl enable -q "$APP-health.timer"; if [ "$MODE" = host ]; then systemctl enable -q "$APP" "$APP-backup.timer"; fi
 if [ "$FIRST" = 1 ] && [ -f "$SRC/DEMO" ] && [ ! -f "$DIR/data/shop.db" ]; then
   say "放入示例内容"
-  (cd "$DIR" && setpriv --reuid="$RUN_USER" --regid="$RUN_USER" --clear-groups "$NODE" tools/demo.js) || warn "示例没放进去，不影响使用"
+  app_node tools/demo.js || warn "示例没放进去，不影响使用"
 fi
 STAMP="$(mktemp)"
-systemctl restart "$APP"
+app_restart
 if ! wait_up; then
-  journalctl -u "$APP" -n 30 --no-pager || true
+  app_logs 30 || true
   if [ "$FIRST" = 0 ]; then
     warn "新版本没起来，退回旧版本"
-    systemctl stop "$APP" || true
+    app_stop || true
     # 新版可能已经把数据库升级过了，旧程序打不开。换回升级前自动留的那份，期间网站没起来，不会丢订单
     bak="$(find "$DIR/data" -maxdepth 1 -name 'shop.db.v*.bak' -newer "$STAMP" | sort | head -n 1)"
-    if [ -n "$bak" ]; then warn "数据库也退回升级前"; rm -f "$DIR/data/shop.db-wal" "$DIR/data/shop.db-shm"; cp "$bak" "$DIR/data/shop.db"; chown "$RUN_USER:$RUN_USER" "$DIR/data/shop.db"; fi
-    put_code "$DIR/.old"; systemctl restart "$APP"
+    if [ -n "$bak" ]; then warn "数据库也退回升级前"; rm -f "$DIR/data/shop.db-wal" "$DIR/data/shop.db-shm"; cp "$bak" "$DIR/data/shop.db"; chown "$UIDS" "$DIR/data/shop.db"; fi
+    put_code "$DIR/.old"
+    if [ "$WAS" != "$MODE" ]; then # 换装法没成功：回到原来那种
+      NOW="$WAS"; if [ "$WAS" = host ]; then chown -R "$RUN_USER:$RUN_USER" "$DIR/data" "$DIR/backups"; systemctl enable -q "$APP" "$APP-backup.timer"; systemctl start "$APP-backup.timer"; else chown -R 1000:1000 "$DIR/data" "$DIR/backups"; fi
+    elif [ "$MODE" = docker ]; then if docker image inspect hiruneiikai-shop:old >/dev/null 2>&1; then docker tag hiruneiikai-shop:old hiruneiikai-shop; else dc build shop >/dev/null 2>&1 || true; fi; fi
+    app_restart
     if wait_up; then die "已退回旧版本并恢复服务。把上面的日志发给我"; fi
   fi
   die "服务没起来，把上面的日志发给我"
 fi
-systemctl start "$APP-backup.timer" "$APP-health.timer"
+systemctl start "$APP-health.timer"; if [ "$MODE" = host ]; then systemctl start "$APP-backup.timer"; fi
+echo "$MODE" > "$DIR/.mode"
+if [ "$MODE" = docker ]; then rm -f "/etc/systemd/system/$APP.service" "/etc/systemd/system/$APP-backup.service" "/etc/systemd/system/$APP-backup.timer"; systemctl daemon-reload; docker image prune -f >/dev/null 2>&1 || true; fi   # 旧镜像不清，磁盘会越占越多
 say "服务已启动"
 
 # ---------- 防火墙：要赶在申请证书之前放行 ----------
-if [ "$WEB" = nginx ]; then OPEN="80 443"; elif [ "$(env_get HOST)" = 127.0.0.1 ]; then OPEN=""; else OPEN="$PORT"; fi
+if [ "$WEB" = nginx ]; then OPEN="80 443"; elif [ "$(env_get "$([ "$MODE" = docker ] && echo BIND || echo HOST)")" = 127.0.0.1 ]; then OPEN=""; else OPEN="$PORT"; fi
 if have ufw && ufw status 2>/dev/null | grep -q '^Status: active'; then for p in $OPEN; do ufw allow "$p/tcp" >/dev/null; done; fi
 if have firewall-cmd && firewall-cmd --state >/dev/null 2>&1; then for p in $OPEN; do firewall-cmd -q --permanent --add-port="$p/tcp"; done; firewall-cmd -q --reload; fi
 
@@ -378,7 +454,14 @@ fi
 
 # ---------- Nginx ----------
 if [ "$WEB" = nginx ]; then
+  if [ "$BOX" = 1 ]; then
+    CONFD="$DIR/nginx/conf.d" ngx="$DIR/nginx/nginx.conf"; mkdir -p "$CONFD" /var/www/html /etc/letsencrypt
+    printf 'worker_processes auto;\nworker_rlimit_nofile 20000;\npid /tmp/nginx.pid;\nevents { worker_connections 8192; }\nhttp {\n    include /etc/nginx/mime.types;\n    default_type application/octet-stream;\n    sendfile on;\n    keepalive_timeout 65;\n    server_tokens off;\n    access_log off;\n    error_log /dev/stderr warn;\n    include /etc/nginx/conf.d/*.conf;\n}\n' > "$ngx"
+    if [ ! -f "$CONFD/$APP.conf" ] && [ -f /etc/nginx/conf.d/$APP.conf ]; then cp /etc/nginx/conf.d/$APP.conf "$CONFD/"; fi   # 从直接安装换过来的，域名设置接着用
+  else
+  CONFD=/etc/nginx/conf.d
   have nginx || { say "安装 Nginx"; pkg nginx; }
+  if [ ! -f "$CONFD/$APP.conf" ] && [ -f "$DIR/nginx/conf.d/$APP.conf" ]; then mkdir -p "$CONFD"; mv "$DIR/nginx/conf.d/$APP.conf" "$CONFD/"; fi
   mkdir -p /etc/nginx/conf.d /var/www/html
   if have restorecon; then restorecon -RF /var/www >/dev/null 2>&1 || true; fi
   # 各发行版自带的 nginx.conf 差别很大：连接数偏小、有的不加载 conf.d、有的占着默认站点。改之前留一份原件
@@ -387,8 +470,9 @@ if [ "$WEB" = nginx ]; then
   sed -i -E 's/worker_connections[[:space:]]+[0-9]+;/worker_connections 8192;/' "$ngx"
   grep -q '^worker_rlimit_nofile' "$ngx" || sed -i '1i worker_rlimit_nofile 20000;' "$ngx"
   grep -Eq '^[^#]*conf\.d/\*\.conf' "$ngx" || sed -i -E '0,/^http[[:space:]]*\{/s//http {\n    include \/etc\/nginx\/conf.d\/*.conf;/' "$ngx"
+  fi
   V6=0; if grep -qs . /proc/net/if_inet6; then V6=1; fi
-  if grep -qs '^# cdn=1' "/etc/nginx/conf.d/$APP.conf"; then CDN=1; fi
+  if grep -qs '^# cdn=1' "$CONFD/$APP.conf"; then CDN=1; fi
   REAL=""
   if [ "$CDN" = 1 ]; then
     ips="$(curl -fsS -m 20 https://www.cloudflare.com/ips-v4 && echo && curl -fsS -m 20 https://www.cloudflare.com/ips-v6)" || die "拿不到 Cloudflare 的 IP 段"
@@ -425,13 +509,13 @@ N
   zones='limit_req_zone $binary_remote_addr zone=shop_login:5m rate=10r/m;
 limit_req_zone $binary_remote_addr zone=shop_api:10m rate=100r/s;
 limit_conn_zone $binary_remote_addr zone=shop_conn:10m;'
-  conf=/etc/nginx/conf.d/$APP.conf
+  conf="$CONFD/$APP.conf"
   cert="/etc/letsencrypt/live/$DOMAIN"
   if [ -z "$WWW" ] && grep -qs "^# www=1" "$conf"; then WWW=1; fi   # www 开头的一律跳到主域名
   if [ -z "$IMG" ] && [ -f "$conf" ]; then IMG="$(sed -n 's/^# img=//p' "$conf" | head -n 1)"; fi
   if [ -z "$DOMAIN" ] && [ -f "$conf" ]; then DOMAIN="$(sed -n 's/^# domain=//p' "$conf" | head -n 1)"; cert="/etc/letsencrypt/live/$DOMAIN"; fi
   W=""; if [ -n "$WWW" ]; then W="www.$DOMAIN"; fi
-  DEF=""; if [ -z "$DOMAIN" ]; then DEF=" default_server"; sed -i -E 's/^([[:space:]]*listen[^#;]*) default_server/\1/' "$ngx"; fi
+  DEF=""; if [ -z "$DOMAIN" ]; then DEF=" default_server"; [ "$BOX" = 1 ] || sed -i -E 's/^([[:space:]]*listen[^#;]*) default_server/\1/' "$ngx"; fi
   # 80 和 443 都要能答证书验证：图片域名套了 CDN 时，验证请求可能走 443 回源
   ACME="location ^~ /.well-known/acme-challenge/ { root /var/www/html; }"
   in_cert() { openssl x509 -in "$cert/fullchain.pem" -noout -text 2>/dev/null | grep -Eq "DNS:$1(,|\$|[[:space:]])"; }
@@ -445,29 +529,48 @@ limit_conn_zone $binary_remote_addr zone=shop_conn:10m;'
     echo "    $ACME"; if [ -n "$W" ]; then echo "    if (\$host = $W) { return 301 https://$DOMAIN\$request_uri; }"; fi
     echo "    add_header Strict-Transport-Security \"max-age=15552000\" always;"; body; echo "}"; } > "$conf"; }
   prev="$(mktemp)"; if [ -f "$conf" ]; then cp "$conf" "$prev"; fi
-  apply() { nginx -t 2>/tmp/$APP-nginx.log || { cat /tmp/$APP-nginx.log; if [ -s "$prev" ]; then cp "$prev" "$conf"; else rm -f "$conf"; fi; die "Nginx 配置没通过，已还原"; }; systemctl enable -q nginx; systemctl reload-or-restart nginx; }
+  web_test()  { if [ "$BOX" = 1 ]; then dc run --rm --no-deps -T web nginx -t -c /etc/nginx/nginx.conf; else nginx -t; fi; }
+  web_apply() { if [ "$BOX" = 1 ]; then dc up -d web && sleep 1 && dc exec -T web nginx -s reload; else systemctl enable -q nginx; systemctl reload-or-restart nginx; fi; }
+  apply() { web_test >/tmp/$APP-nginx.log 2>&1 || { cat /tmp/$APP-nginx.log; if [ -s "$prev" ]; then cp "$prev" "$conf"; else rm -f "$conf"; fi; die "Nginx 配置没通过，已还原"; }; web_apply; }
   # 没绑域名时要当默认站点，Debian 自带的欢迎页会抢，先停用（只删链接，原文件还在）
-  if [ -z "$DOMAIN" ] && [ -L /etc/nginx/sites-enabled/default ]; then rm -f /etc/nginx/sites-enabled/default; fi
+  if [ "$BOX" = 0 ] && [ -z "$DOMAIN" ] && [ -L /etc/nginx/sites-enabled/default ]; then rm -f /etc/nginx/sites-enabled/default; fi
   # RHEL 系默认禁止 Nginx 连本机端口
-  if have getenforce && [ "$(getenforce)" = Enforcing ]; then setsebool -P httpd_can_network_connect 1 || warn "SELinux 设置失败，出现 502 时检查它"; fi
+  if [ "$BOX" = 0 ] && have getenforce && [ "$(getenforce)" = Enforcing ]; then setsebool -P httpd_can_network_connect 1 || warn "SELinux 设置失败，出现 502 时检查它"; fi
+  # Nginx 在容器里时，证书由这个定时任务续
+  renew_timer() {
+    printf '[Unit]\nDescription=Renew certificate\n[Service]\nType=oneshot\nWorkingDirectory=%s\nExecStart=%s renew --quiet --webroot -w /var/www/html\nExecStartPost=/bin/sh -c "docker compose --profile web exec -T web nginx -s reload"\n' "$DIR" "$(command -v docker) run --rm -v /etc/letsencrypt:/etc/letsencrypt -v /var/lib/letsencrypt:/var/lib/letsencrypt -v /var/www/html:/var/www/html certbot/certbot" > "/etc/systemd/system/$APP-cert.service"
+    printf '[Unit]\nDescription=Renew certificate twice a day\n[Timer]\nOnCalendar=*-*-* 03,15:00:00\nRandomizedDelaySec=3600\nPersistent=true\n[Install]\nWantedBy=timers.target\n' > "/etc/systemd/system/$APP-cert.timer"
+    systemctl daemon-reload; systemctl enable -q --now "$APP-cert.timer"
+  }
   # 新加了图片域名，旧证书里没有它，要重新申请
   if [ -n "$DOMAIN" ] && [ -f "$cert/fullchain.pem" ] && { [ -z "$IMG" ] || in_cert "$IMG"; } && { [ -z "$W" ] || in_cert "$W"; }; then write_https; apply
   else
     write_http; apply
     if [ -n "$DOMAIN" ]; then
       say "申请 HTTPS 证书"
-      have certbot || { case "$PM" in dnf|yum) pkg epel-release || true ;; esac; pkg certbot || warn "certbot 安装失败"; }
-      if certbot certonly --webroot -w /var/www/html --cert-name "$DOMAIN" --expand -d "$DOMAIN" $([ -n "$IMG" ] && printf '%s %s' -d "$IMG") $([ -n "$W" ] && printf '%s %s' -d "$W") --allow-subset-of-names --non-interactive --agree-tos --deploy-hook 'systemctl reload nginx' $([ -n "$EMAIL" ] && printf '%s %s' -m "$EMAIL" || printf '%s' --register-unsafely-without-email); then
+      args=(certonly --webroot -w /var/www/html --cert-name "$DOMAIN" --expand -d "$DOMAIN" --allow-subset-of-names --non-interactive --agree-tos)
+      if [ -n "$IMG" ]; then args+=(-d "$IMG"); fi; if [ -n "$W" ]; then args+=(-d "$W"); fi
+      if [ -n "$EMAIL" ]; then args+=(-m "$EMAIL"); else args+=(--register-unsafely-without-email); fi
+      if [ "$BOX" = 1 ]; then
+        bot=(docker run --rm -v /etc/letsencrypt:/etc/letsencrypt -v /var/lib/letsencrypt:/var/lib/letsencrypt -v /var/www/html:/var/www/html certbot/certbot)
+      else
+        have certbot || { case "$PM" in dnf|yum) pkg epel-release || true ;; esac; pkg certbot || warn "certbot 安装失败"; }
+        bot=(certbot); args+=(--deploy-hook 'systemctl reload nginx')
+      fi
+      if "${bot[@]}" "${args[@]}"; then
         write_https; apply
+        if [ "$BOX" = 0 ]; then
         # RHEL 系装完 certbot 默认不自动续期，要手动打开
         for t in certbot.timer certbot-renew.timer; do systemctl enable --now "$t" >/dev/null 2>&1 && break; done || true
+        fi
       else warn "证书没申请下来：先确认域名已解析到这台服务器、安全组放行 80 和 443，再运行一次同样的命令"; fi
     fi
   fi
 fi
 
+if [ "$BOX" = 1 ] && [ -n "$DOMAIN" ] && [ -f "$cert/fullchain.pem" ]; then renew_timer; fi
 if [ "$WEB" = nginx ] && [ -n "$IMG" ] && [ -f "$cert/fullchain.pem" ] && ! in_cert "$IMG"; then warn "图片域名 $IMG 没拿到证书，图片先走主域名。确认它已解析到这台服务器，再运行一次同样的命令"
-elif [ -n "$IMG" ] && [ -f "/etc/letsencrypt/live/$DOMAIN/fullchain.pem" ] && [ "$(env_get IMG_HOST)" != "https://$IMG" ]; then env_set IMG_HOST "https://$IMG"; systemctl restart "$APP"; say "图片改走 https://$IMG"; fi
+elif [ -n "$IMG" ] && [ -f "/etc/letsencrypt/live/$DOMAIN/fullchain.pem" ] && [ "$(env_get IMG_HOST)" != "https://$IMG" ]; then env_set IMG_HOST "https://$IMG"; app_restart; say "图片改走 https://$IMG"; fi
 IP="$(curl -4fsS -m 5 https://api.ipify.org 2>/dev/null || hostname -I | awk '{print $1}')"
 if [ "$WEB" = none ]; then BASE="http://$IP:$PORT"; elif [ -n "$DOMAIN" ] && [ -f "$cert/fullchain.pem" ]; then BASE="https://$DOMAIN"; else BASE="http://${DOMAIN:-$IP}"; fi
 # ---------- 装完再验一遍 ----------
@@ -475,10 +578,10 @@ say "最后检查"
 try() { if eval "$2" >/dev/null 2>&1; then good "$1"; else note "$1：没通过，$3"; fi; }
 try "网站有响应" health "看 sudo bash deploy.sh logs"
 try "数据库能写" "curl -fsS -m 5 http://127.0.0.1:$PORT/healthz | grep -q '\"ok\":true'" "多半是磁盘满了"
-try "开机自启" "systemctl is-enabled $APP" "运行 systemctl enable $APP"
-try "每分钟自检、定期备份" "systemctl is-active $APP-health.timer && systemctl is-active $APP-backup.timer" "重新运行一次部署"
+if [ "$MODE" = docker ]; then try "开机自启" "systemctl is-enabled docker" "运行 systemctl enable docker"; try "每分钟自检" "systemctl is-active $APP-health.timer" "重新运行一次部署"
+else try "开机自启" "systemctl is-enabled $APP" "运行 systemctl enable $APP"; try "每分钟自检、定期备份" "systemctl is-active $APP-health.timer && systemctl is-active $APP-backup.timer" "重新运行一次部署"; fi
 if [ "$WEB" = nginx ]; then
-  try "Nginx 转发正常" "curl -fsSk -m 8 -o /dev/null -H 'Host: ${DOMAIN:-localhost}' http://127.0.0.1/healthz -L --resolve ${DOMAIN:-localhost}:443:127.0.0.1 --resolve ${DOMAIN:-localhost}:80:127.0.0.1" "看 /var/log/nginx/error.log"
+  try "Nginx 转发正常" "curl -fsSk -m 8 -o /dev/null -H 'Host: ${DOMAIN:-localhost}' http://127.0.0.1/healthz -L --resolve ${DOMAIN:-localhost}:443:127.0.0.1 --resolve ${DOMAIN:-localhost}:80:127.0.0.1" "看 Nginx 的日志"
   if [ -n "$DOMAIN" ] && [ -f "$cert/fullchain.pem" ]; then try "HTTPS 证书有效，到 $(date -d "$(openssl x509 -enddate -noout -in "$cert/fullchain.pem" | cut -d= -f2)" +%F 2>/dev/null)" "openssl x509 -checkend 604800 -noout -in $cert/fullchain.pem" "运行 certbot renew"; fi
 fi
 [ ! -f /var/run/reboot-required ] || note "系统更新了内核，找个没人的时候运行 reboot 重启一次，网站会自己起来"
@@ -487,5 +590,6 @@ echo; say "部署完成"
 echo "  主页  $BASE/"
 echo "  后台  $BASE/admin   账号 $(env_get ADMIN_USER)   第一次登录会要求改密码"
 if [ -n "${PW:-}" ]; then echo "  密码  $PW   （只显示这一次，也在 $DIR/.env 里）"; else echo "  密码  没有改动，忘了就运行 sudo bash deploy.sh password"; fi
-if [ "$WEB" = none ] && [ "$(env_get HOST)" != 127.0.0.1 ]; then warn "这台机器的 80 端口归${owner:-面板}管。请在它的面板里把域名反向代理到 127.0.0.1:$PORT，再把 $DIR/.env 里的 HOST 改成 127.0.0.1、TRUST_PROXY 改成 1，然后 sudo bash deploy.sh restart"; fi
+K=HOST; if [ "$MODE" = docker ]; then K=BIND; fi
+if [ "$WEB" = none ] && [ "$(env_get $K)" != 127.0.0.1 ]; then warn "这台机器的 80 端口归${owner:-面板}管。请在它那里把域名反向代理到 127.0.0.1:$PORT，再把 $DIR/.env 里的 $K 改成 127.0.0.1、TRUST_PROXY 改成 1，然后 sudo bash deploy.sh restart"; fi
 if [ -n "$OPEN" ]; then echo "  打不开时，先去云服务商控制台的安全组放行端口：$OPEN"; fi

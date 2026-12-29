@@ -1,15 +1,10 @@
-# 午睡委员会网站。用法见 docs/DEPLOY.md 的「用 Docker」
-# 第一步：打包前端，需要开发依赖；第二步：只带运行要用的文件，没有任何 npm 依赖
+# 午睡委员会网站。平时用 deploy.sh 装就行，它会问要不要用 Docker；手动用法见 docs/DEPLOY.md
+# 安装包里已经带着打包好的前端，直接用；从 GitHub 拉的源码没有，就在这里现打
 ARG NODE=26.15.1
 FROM node:${NODE}-alpine AS build
 WORKDIR /app
-COPY package.json package-lock.json ./
-RUN npm ci --no-audit --no-fund
-COPY src ./src
-COPY public ./public
-COPY private ./private
-COPY tools ./tools
-RUN node tools/build.js
+COPY . .
+RUN if [ -f build/manifest.json ]; then echo "用现成的前端"; else npm ci --no-audit --no-fund && node tools/build.js; fi
 
 FROM node:${NODE}-alpine
 RUN apk upgrade --no-cache && rm -rf /usr/local/lib/node_modules /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack

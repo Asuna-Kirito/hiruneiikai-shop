@@ -74,7 +74,7 @@ export function adminBackupRoutes({ r, root, dataDir, backupDir, users, settings
     return { have: now.have };
   }, 'super');
   function prepare(req, job, arg) {
-    const mine = got; work(job, arg).then(async (info) => { await rm(file, { force: true }); if (got === mine) got = { step: 'ready', info }; }, async (e) => { if (!e.told) console.error('核对数据包', e); if (got === mine) got = { step: 'error', error: e.told ? e.message : '核对时出错：' + e.message }; await rm(box, { recursive: true, force: true }).catch(() => {}); });
+    const mine = got; work(job, arg).then(async (info) => { await rm(file, { force: true }); if (got === mine) got = { step: 'ready', info }; }, async (e) => { if (!e.told) console.error('核对数据包', e); await rm(box, { recursive: true, force: true }).catch(() => {}); if (got === mine) got = { step: 'error', error: e.told ? e.message : '核对时出错：' + e.message }; }); // 先收拾干净再说结果，免得把紧接着重传的文件删掉
   }
   r.add('POST', '/api/admin/restore/from', async ({ req }) => {
     swapping(); if (got.step === 'check') throw new HttpError(409, 'BUSY', '正在核对，等一下');

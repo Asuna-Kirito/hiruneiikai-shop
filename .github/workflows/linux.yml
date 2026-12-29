@@ -29,6 +29,15 @@ jobs:
       - run: bash test/linux/docker.sh
       - if: always()
         run: docker compose ps; docker compose logs --tail 50
+  docker-deploy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 26.15.1 }
+      - run: npm ci && npm run pack
+      - run: bash test/linux/docker-deploy.sh
   deploy:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
