@@ -38,7 +38,7 @@ export function createMailer(db, settings, { send = sendMail, onFault = () => {}
     if (!queue(to, mail)) return false;
     count(1); return true;
   }
-  const kick = (ms = 0) => { if (closed) return; clearTimeout(timer); timer = setTimeout(run, ms); timer.unref(); };
+  const kick = (ms = 0) => { if (closed) return; clearTimeout(timer); timer = setTimeout(run, Math.min(ms, HOUR)); timer.unref(); }; // 最多睡一小时：服务器时间被往回调过也不会卡住或空转
   function run() { running ||= flush().catch((e) => { lastError = e.message; kick(60000); }).finally(() => { running = null; }); return running; }
   const done = (m, state) => { db.run('DELETE FROM outbox WHERE id=?', m.id); if (m.ref) db.run('UPDATE replies SET state=? WHERE id=?', state, m.ref); };
   const wire = (m) => ({ name: settings.getSite().name, to: m.mail_to, subject: m.subject, text: m.body, ...(m.sender && { from: m.sender }), ...(m.reply_to && { replyTo: m.reply_to }) });

@@ -55,7 +55,7 @@ function glyphs(file) {
 test('繁体、日文艺术字体里，界面用到的字一个不缺', () => {
   for (const [l, f] of [['zh-TW', 'art-tw'], ['ja', 'art-ja']]) {
     const have = glyphs(`public/fonts/${f}.woff2`), d = JSON.parse(read(`src/locales/${l}.json`)); assert.ok(have.size > 300);
-    const plain = new Set(['运行状态']); // 只出现在页脚的小字里，那里用系统字体
+    const plain = new Set(['运行状态', '邮箱，回复会发到这里', '没留邮箱，收不到我们的回复。不用回复就再点一次发送']); // 只出现在页脚小字、输入框里，那里用系统字体
     const miss = new Set(); for (const [k, v] of Object.entries(d)) if (!k.startsWith('#') && !plain.has(k)) for (const c of v) if (/[\u3040-\u30ff\u4e00-\u9fff]/.test(c) && !have.has(c.codePointAt(0))) miss.add(c);
     assert.equal([...miss].join(''), '', l);
   }

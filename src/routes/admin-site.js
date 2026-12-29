@@ -60,15 +60,15 @@ export function adminSiteRoutes({ r, settings, media, feedback, mailer, live, au
   r.add('DELETE', '/api/admin/folders/:id', ({ params }) => { folders.remove(Number(params.id)); return folders.list(); });
   r.add('DELETE', '/api/admin/media/:name', async ({ params }) => { await media.remove(params.name); return { ok: true }; });
 
-  r.add('GET', '/api/admin/feedback', ({ query }) => ({ feedback: feedback.list(query.get('done') === '1'), open: feedback.open() }));
+  r.add('GET', '/api/admin/feedback', ({ query }) => { const m = settings.getMail(); return { feedback: feedback.list(query.get('done') === '1'), open: feedback.open(), mail: { on: m.on, from: m.replyFrom || m.from, back: m.notify || m.replyFrom, error: m.on ? mailer.status().lastError : '' } }; });
   r.add('PATCH', '/api/admin/feedback/:id', async ({ req, params }) => { feedback.setDone(Number(params.id), (await readJson(req)).done === true); return { open: feedback.open() }; });
   r.add('DELETE', '/api/admin/feedback/:id', ({ params }) => { feedback.remove(Number(params.id)); return { open: feedback.open() }; });
 
   /** 在后台写回信，从网站发出去。对方再回，会回到设置里填的那个接收邮箱 */
   r.add('POST', '/api/admin/feedback/:id/reply', async ({ req, params }) => {
-    const { body } = await readJson(req), { notify, replyFrom } = settings.getMail(), back = notify || replyFrom;
+    const said = await readJson(req), { notify, replyFrom } = settings.getMail(), back = notify || replyFrom;
     limiter.take('reply:' + req.user.id, 60, 3600e3);
-    const f = feedback.reply(Number(params.id), body, req.user.username, (x, to, said, lang, ref) => mailer.queue(to, replyMail(x, said, mailer.who(live.translator(lang)), lang, !!back), { pri: PRI.notice, sender: replyFrom, replyTo: back, ref }));
+    const f = feedback.reply(Number(params.id), said, req.user.username, (x, to, said, lang, ref) => mailer.queue(to, replyMail(x, said, mailer.who(live.translator(lang)), lang, !!back), { pri: PRI.notice, sender: replyFrom, replyTo: back, ref }));
     audit(req, '回复反馈', [...f.body].slice(0, 40).join('')); adm.emit('feedback');
     return { open: feedback.open() };
   });

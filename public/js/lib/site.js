@@ -75,10 +75,13 @@ addEventListener('error', (e) => note(e.message && `${e.message} @${(e.filename 
 addEventListener('unhandledrejection', (e) => note(e.reason?.message || e.reason));
 function openFeedback() {
   const d = popup('fb', html`<h2>${t('反馈问题')}</h2><form><div class="pick" role="radiogroup" aria-label="${t('类型')}">${[['bug', t('出错了')], ['idea', t('建议')], ['other', t('其他')]].map(([k, n], i) => html`<label><input type="radio" name="kind" value="${k}" ${raw(i ? '' : 'checked')}><span>${n}</span></label>`)}</div>
-    <textarea name="body" maxlength="1000" required placeholder="${t('在哪一页、点了什么、看到什么')}" aria-label="${t('内容')}">${store.get('fb', '')}</textarea><input name="contact" maxlength="100" placeholder="${t('邮箱或 QQ，想收到回复再填')}" aria-label="${t('联系方式')}" autocomplete="off"><p class="err" role="alert"></p><button class="btn">${t('发送')}</button></form>`), f = $('form', d);
+    <textarea name="body" maxlength="1000" required placeholder="${t('在哪一页、点了什么、看到什么')}" aria-label="${t('内容')}">${store.get('fb', '')}</textarea><input name="contact" maxlength="100" placeholder="${t('邮箱，回复会发到这里')}" aria-label="${t('联系方式')}" autocomplete="email" autocapitalize="off"><p class="err" role="alert"></p><button class="btn">${t('发送')}</button></form>`), f = $('form', d);
   f.body.addEventListener('input', () => store.set('fb', f.body.value)); // 写到一半关掉也不丢
+  let sure = false; // 没留邮箱的提醒一次，再点就照发
+  f.contact.addEventListener('input', () => { if (sure) { sure = false; $('.err', f).textContent = ''; } });
   f.addEventListener('submit', (e) => {
     e.preventDefault();
+    if (!sure && !/[^\s@]+@[^\s@]+\.[^\s@]+/.test(f.contact.value)) { sure = true; $('.err', f).textContent = t('没留邮箱，收不到我们的回复。不用回复就再点一次发送'); return f.contact.focus(); }
     busy($('.btn', f), async () => {
       try {
         await api('POST', '/api/feedback', { kind: f.kind.value, body: f.body.value, contact: f.contact.value, page: location.pathname + location.hash + ` ${innerWidth}×${innerHeight} ${lang}`, errors });
