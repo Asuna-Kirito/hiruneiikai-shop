@@ -3,7 +3,7 @@
 set -Eeuo pipefail
 trap 'echo "✗ 第 $LINENO 行：$BASH_COMMAND"' ERR
 say() { printf '\n\033[1;35m### %s\033[0m\n' "$*"; }
-W=$(mktemp -d) OLD=551d7c6   # 2026-12-29 上线的那一版
+W=$(mktemp -d) OLD=8572590   # 2026-12-29 上线的那一版
 sudo systemctl stop nginx apache2 2>/dev/null || true
 B=http://127.0.0.1; J=$(mktemp)
 req() { curl -sS -b "$J" -c "$J" -X "$1" -H 'Content-Type: application/json' ${3:+-d "$3"} "$B$2"; }
