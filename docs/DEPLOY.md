@@ -121,20 +121,33 @@ sudo bash /opt/shop/tools/clean.sh
 
 ### 用 Docker
 
+**最省事**：解压，进目录，一条命令。
+
+```bash
+mkdir shop && tar -xzf shop.tar.gz -C shop && cd shop
+docker compose up -d
+```
+
+第一次要几分钟。然后打开 `http://服务器IP`，后台在 `/admin`，账号 `admin`，初始密码看 `sudo cat data/.env`。数据库密码自动生成，图片、数据库、备份都在当前目录的 `data`、`mariadb`、`backups`、`secrets` 里。
+
+- **更新**：换上新代码，这几个文件夹别动，运行 `docker compose up -d --build`。
+- **80 端口已经有 OpenResty、Nginx**：运行 `docker compose up -d shop`，再把域名反向代理到 `127.0.0.1:3000`，写法照抄 `nginx/conf.d/shop.conf` 里的 `location`。
+- **关掉**：`docker compose down`，数据还在。
+
+**要域名和 HTTPS**，用脚本，证书自动申请、续期，还会检查环境、开自检：
+
 ```bash
 sudo bash deploy.sh --docker --domain a.com --www --img img.a.com --email 你的邮箱
 ```
 
-没装 Docker 会自动装。更新、`status`、`logs`、`restart`、`backup`、`password`、清空脚本，用法都和直接装一样。
+没装 Docker 会自动装。更新、`status`、`logs`、`restart`、`backup`、`password`、清空脚本，用法都和直接装一样，文件在 `/opt/shop`。两种 Docker 用法选一种，不要同时开。
 
 - **数据在哪**：`/opt/shop/mariadb` 是数据库，`/opt/shop/data` 是图片，`/opt/shop/backups` 是备份。备份出来是一个文件，两种装法都能恢复。
-- **MariaDB 不对外开端口**，密码随机生成，写在 `/opt/shop/.env` 的 `DB_PASSWORD`。每笔订单都落盘才算成功。
+- **MariaDB 不对外开端口**，密码第一次启动时随机生成，在 `secrets/db_password`。每笔订单都落盘才算成功。
 - **想用 OpenResty**：在 `/opt/shop/.env` 加一行 `WEB_IMAGE=openresty/openresty:alpine`，再运行一次部署。
 - **80 端口已经有 Nginx 在用**（同一台机器上还有别的网站）：不会再起一个 Nginx 容器，直接用现成的。
 - **直接装也想用 MariaDB**：在 `/opt/shop/.env` 写 `DB_URL=mariadb://用户:密码@地址/shop`，这个用户要能管理 `shop_` 开头的库，再重启。
-- **不要直接拷 `mariadb` 文件夹搬家**，用后台的「导出、导入」，跨版本、跨装法都能用。
-
-不用脚本、自己手动起的写法在 `docker-compose.yml` 开头。
+- **换服务器不要直接拷 `mariadb` 文件夹**，用后台的「导出、导入」，跨版本、跨装法都能用。
 
 ## 第四步：给图片域名套 CDN
 
