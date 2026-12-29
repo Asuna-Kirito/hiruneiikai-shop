@@ -454,9 +454,9 @@ if ! wait_up; then
     app_stop || true
     # 新版可能已经把数据库升级过了，旧程序打不开。换回升级前自动留的那份，期间网站没起来，不会丢订单
     bak="$(find "$DIR/data" -maxdepth 1 -name 'shop.db.v*.bak' -newer "$STAMP" | sort | head -n 1)"
-    if [ -n "$bak" ]; then warn "数据库也退回升级前"; rm -f "$DIR/data/shop.db-wal" "$DIR/data/shop.db-shm"; cp "$bak" "$DIR/data/shop.db"; chown "$UIDS" "$DIR/data/shop.db"; fi
+    if [ -n "$bak" ] && [ "$WAS" = host ]; then warn "数据库也退回升级前"; rm -f "$DIR/data/shop.db-wal" "$DIR/data/shop.db-shm"; cp "$bak" "$DIR/data/shop.db"; chown "$UIDS" "$DIR/data/shop.db"; fi
     rm -f "$DIR/VERSION"; put_code "$DIR/.old"   # 旧版没有版本号时不能留着新的，不然下次会以为已经是最新
-    if [ -f "$DIR/.old/db.json" ] && [ "$MODE" = docker ] && [ "$WAS" = docker ]; then cp -a "$DIR/.old/db.json" "$DIR/data/db.json"; fi
+    if [ -f "$DIR/.old/db.json" ] && [ "$MODE" = docker ] && [ "$WAS" = docker ]; then rm -f "$DIR/data/shop.db" "$DIR/data/shop.db-wal" "$DIR/data/shop.db-shm"; cp -a "$DIR/.old/db.json" "$DIR/data/db.json"; fi
     if [ "$WAS" != "$MODE" ]; then # 换装法没成功：回到原来那种，数据也回到原来的地方
       if [ "$WAS" = host ]; then if [ -f "$DIR/data/shop.db.moved" ] && [ ! -f "$DIR/data/shop.db" ]; then mv "$DIR/data/shop.db.moved" "$DIR/data/shop.db"; fi; rm -f "$DIR/data/db.json"; dc down >/dev/null 2>&1 || true
       elif [ -f "$DIR/data/db.json.moved" ]; then rm -f "$DIR/data/shop.db" "$DIR/data/shop.db-wal" "$DIR/data/shop.db-shm"; mv "$DIR/data/db.json.moved" "$DIR/data/db.json"; fi

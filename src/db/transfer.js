@@ -78,7 +78,8 @@ export async function prepare(url, dir) {
       await c.query('USE ' + db); await fill(c); const v = Number((await c.query("SELECT v FROM meta WHERE k='schema'"))[0]?.v);
       if (v > VERSION) throw new Error('数据库比程序新，请先更新程序');
       if (v === VERSION) return { c, db };
-      await dump(c, file); const s = new DatabaseSync(file); s.exec(`PRAGMA user_version=${v}`); s.close(); // 表结构旧了：借 SQLite 那边的升级步骤走一遍，旧库原样留着
+      await dump(c, file + '.up'); const s = new DatabaseSync(file + '.up'); s.exec(`PRAGMA user_version=${v}`); s.close(); renameSync(file + '.up', file); // 导完整了才改名：导到一半断电，下次重新来，不会把半份当成全部
+        // 表结构旧了：借 SQLite 那边的升级步骤走一遍，旧库原样留着
     }
     if (existsSync(file)) {
       openSqlite(file).close(); db = await create(c, url); await load(c, file); point(dir, db);

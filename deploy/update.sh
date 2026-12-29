@@ -77,7 +77,7 @@ compose_update() {
   say "重新构建"
   if docker compose build shop && docker compose up -d shop && up; then docker image prune -f >/dev/null 2>&1 || true; else
     warn "新版没起来，退回旧版"; docker compose logs --tail 30 shop || true; docker compose stop shop >/dev/null 2>&1 || true
-    put "$at/.old"; if [ -f .old/db.json ]; then cp -a .old/db.json data/db.json; fi; [ -e .old/VERSION ] || rm -f VERSION
+    put "$at/.old"; if [ -f .old/db.json ]; then rm -f data/shop.db data/shop.db-wal data/shop.db-shm; cp -a .old/db.json data/db.json; fi; [ -e .old/VERSION ] || rm -f VERSION
     if docker image inspect hiruneiikai-shop:old >/dev/null 2>&1; then docker tag hiruneiikai-shop:old hiruneiikai-shop; else docker compose build shop; fi
     docker compose up -d --no-build --force-recreate shop; if up; then die "已退回旧版本，数据没动。把上面的日志发给我"; else die "旧版也没起来，把上面的日志发给我"; fi
   fi
