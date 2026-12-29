@@ -27,7 +27,7 @@ main() {
   done
   [ "$(id -u)" = 0 ] || die "要用 root 运行：sudo shop-update"
   for x in curl tar sha256sum flock; do command -v "$x" >/dev/null 2>&1 || die "缺少 $x，先安装它"; done
-  exec 9>/run/lock/shop-update.lock 2>/dev/null || exec 9>/tmp/shop-update.lock; flock -n 9 || die "已经有一个更新在进行，等它做完"
+  mkdir -p /run/lock; exec 9>/run/lock/shop-update.lock; flock -n 9 || die "已经有一个更新在进行，等它做完"
 
   # ---------- 网站装在哪 ----------
   if [ -f /opt/shop/server.js ]; then KIND=deploy AT=/opt/shop
@@ -58,7 +58,7 @@ main() {
 
   # ---------- 换上 ----------
   if [ "$KIND" = compose ]; then compose_update "$AT" "$T/new"
-  elif [ -n "$AT" ]; then bash "$T/new/deploy.sh" --no-upgrade ${pass[@]+"${pass[@]}"} </dev/null || die "没更新成。上面写着原因；网站仍是原来的版本，数据没动"
+  elif [ -n "$AT" ]; then bash "$T/new/deploy.sh" --no-upgrade ${pass[@]+"${pass[@]}"} </dev/null 9>&- || die "没更新成。上面写着原因；网站仍是原来的版本，数据没动"
   elif [ -r /dev/tty ] && [ -t 1 ]; then bash "$T/new/deploy.sh" ${pass[@]+"${pass[@]}"} </dev/tty; else bash "$T/new/deploy.sh" ${pass[@]+"${pass[@]}"} </dev/null; fi
   echo; say "更新完成：${have:-更早的版本} → $new"
   if [ -f "$T/new/docs/CHANGES.md" ]; then awk '/^## /{n++} n==1' "$T/new/docs/CHANGES.md" | sed 's/^## /这一版：/; s/\*\*//g'; fi
