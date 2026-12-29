@@ -37,7 +37,7 @@ main() {
   if [ -n "$AT" ]; then have="$(cat "$AT/VERSION" 2>/dev/null || true)"; say "网站在 $AT，现在是 ${have:-更早的版本}"; else say "这台机器上还没装过，当作第一次安装"; fi
 
   # ---------- 取新版 ----------
-  local T; T="$(mktemp -d /var/tmp/shop-update.XXXXXX)"; trap 'rm -rf "$T"' EXIT; mkdir "$T/new"
+  T="$(mktemp -d /var/tmp/shop-update.XXXXXX)"; trap 'rm -rf "${T:-/nonexistent}"' EXIT; mkdir "$T/new"
   get() { curl -fsSL --retry 3 --retry-delay 2 --connect-timeout 15 --max-time 600 -o "$2" "$1"; }
   if [ -n "$FILE" ]; then
     [ -f "$FILE" ] || die "找不到 $FILE"; cp "$FILE" "$T/shop.tar.gz"; new="$(tar -xzOf "$T/shop.tar.gz" VERSION 2>/dev/null || echo 本地的包)"
