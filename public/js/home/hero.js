@@ -5,14 +5,18 @@ import { conf, lockup } from '/js/lib/site.js';
 import { eventDays } from '/js/lib/goods.js';
 import { t, tx } from '/js/lib/i18n.js';
 import { choose, grab } from '/js/lib/pic.js';
+import { spot } from '/js/lib/place.js';
+
+/** 能在后台挪位置的 */
+const at = (key) => spot(conf.site.place, key);
 
 let timer = 0;
 /** 右下角的下一场：最近的一场，点了直接去那一场下单 */
-const nextShow = (e) => e && html`<a class="soonest" href="/shop?e=${e.id}#/"><small>${t('下一场')}</small><span class="num">${eventDays(e) || t('待定')}</span><b>${tx(e.name)}</b><em>${[e.city, e.booth && `${t('摊位')} ${tx(e.booth)}`].filter(Boolean).map((x) => tx(x)).join('　')}</em>${icon('right')}</a>`;
+const nextShow = (e) => e && html`<a class="soonest" ${at('hero.next')} href="/shop?e=${e.id}#/"><small>${t('下一场')}</small><span class="num">${eventDays(e) || t('待定')}</span><b>${tx(e.name)}</b><em>${[e.city, e.booth && `${t('摊位')} ${tx(e.booth)}`].filter(Boolean).map((x) => tx(x)).join('　')}</em>${icon('right')}</a>`;
 export function heroPage(events = []) {
   const s = conf.site;
   return html`<section class="page hero" id="hero" data-name="${tx(s.name)}"><div class="page-in">
-    <div class="who"><h1>${lockup()}</h1>${s.tagline && html`<p class="rib">${tx(s.tagline)}</p>`}${s.intro && html`<p class="intro pre">${tx(s.intro)}</p>`}</div>${nextShow(events.find((e) => e.startsOn && e.accepting !== false))}</div>
+    <div class="who"><h1>${lockup('', at)}</h1>${s.tagline && html`<p class="rib" ${at('hero.tagline')}>${tx(s.tagline)}</p>`}${s.intro && html`<p class="intro pre" ${at('hero.intro')}>${tx(s.intro)}</p>`}</div>${nextShow(events.find((e) => e.startsOn && e.accepting !== false))}</div>
     <button class="next" data-next aria-label="${t('往下看')}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 9l7 7 7-7"/></svg></button></section>`;
 }
 let pic = '';

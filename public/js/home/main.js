@@ -5,6 +5,7 @@ import { animate, decorate, paper } from '/js/lib/motion.js';
 import { lean } from '/js/lib/net.js';
 import { settled } from '/js/lib/load.js';
 import { chrome, conf, openFromUrl, refreshSite, takeSite } from '/js/lib/site.js';
+import { keepIn } from '/js/lib/place.js';
 import { boot, tx } from '/js/lib/i18n.js';
 import { data, focusPage, renderPages } from '/js/home/blocks.js';
 import { createDeck } from '/js/home/deck.js';
@@ -20,7 +21,11 @@ function render() {
   root.lastElementChild.querySelector('.page-in').append(foot);
   chrome('home');
   if (deck && moved) deck.keep(id); else deck?.refresh();
+  tidy();
 }
+/** 挪过位置的文字，屏幕小了、字多了也不会跑出去 */
+const tidy = () => { for (const p of root.children) keepIn(p); };
+let sized = 0; addEventListener('resize', () => { cancelAnimationFrame(sized); sized = requestAnimationFrame(tidy); }); document.fonts?.ready.then(tidy);
 async function goods() { try { Object.assign(data, await api('GET', '/api/catalog')); render(); } catch { /* 拿不到商品时主页照常显示 */ } }
 
 Object.assign(data, boot.catalog); decorate(); root.classList.add('flow'); if (lean()) root.classList.add('lean'); render(); openFromUrl();
@@ -31,8 +36,8 @@ const paging = (async () => {
   // 内容已经显示了，动画库在后面跟着来。等太久、或者人已经自己往下滚了，这次就保持普通滚动，不半路换方式
   const ok = await Promise.race([animate(), new Promise((r) => setTimeout(r, 5000))]), page = ok && !moved;
   if (page) { scrollTo(0, 0); renderPages(root, true); root.lastElementChild.querySelector('.page-in').append(foot); }
-  deck = createDeck(root, $('#dots'), (i, el) => { focusPage(el); document.body.dataset.page = el?.id || ''; }, !page);
-  deck.settle();
+  deck = createDeck(root, $('#dots'), (i, el) => { focusPage(el); document.body.dataset.page = el?.id || ''; if (el) keepIn(el); }, !page);
+  deck.settle(); tidy();
   settled.then(() => paper?.ahead([...root.children].map((p) => p.dataset.bg))); // 网不忙了，把后面几页的图先取好
   if (location.hash.length > 1) deck.to(location.hash.slice(1), true); // /#follow 这类链接
 })();

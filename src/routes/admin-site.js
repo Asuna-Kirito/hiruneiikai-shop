@@ -7,9 +7,10 @@ import { sameVersion } from './admin-goods.js';
 import { email as checkEmail } from '../lib/validate.js';
 import { known } from '../domain/glossary.js';
 import { PRIVACY } from '../domain/privacy.js';
+import { replyMail } from '../mail/templates.js';
 
 const BIG = 512 * 1024;
-export function adminSiteRoutes({ r, settings, media, feedback, mailer, live, audit, adm, pub, db, limiter, dataDir, backupDir, health, vitals, faults, guard }) {
+export function adminSiteRoutes({ r, settings, media, feedback, mailer, live, audit, adm, pub, db, limiter, dataDir, backupDir, health, vitals, faults, guard, folders }) {
   r.add('GET', '/api/admin/stream', ({ req, res }) => adm.connect(req, res), 'staff');
   const seen = () => Object.fromEntries(['site', 'follow', 'rules', 'tr'].map((k) => [k, settings.rev(k)])), same = (b, k, action) => sameVersion(db, b.seen, settings.rev(k), [action]);
   r.add('GET', '/api/admin/settings', () => ({ site: settings.getSite(), follow: settings.getFollow(), rules: settings.getRules(), mail: settings.getMail().on, maint: settings.getMaint(), img: settings.getImg(), privacy: PRIVACY, feedback: feedback.open(), seen: seen() }));
@@ -39,21 +40,36 @@ export function adminSiteRoutes({ r, settings, media, feedback, mailer, live, au
   r.add('PUT', '/api/admin/mail', async ({ req }) => { settings.saveMail(await readJson(req)); live.siteChanged(); mailer.kick(); audit(req, '修改邮箱设置'); return mailView(); }, 'super');
   r.add('POST', '/api/admin/mail/test', async ({ req }) => {
     limiter.take('mail-test:' + req.user.id, 10, 600000);
-    const to = checkEmail((await readJson(req)).to);
+    const b = await readJson(req), to = checkEmail(b.to), from = b.reply === true ? settings.getMail().replyFrom : '';
     if (!settings.getMail().host) throw new HttpError(400, 'BAD_REQUEST', '先填好服务器地址并保存');
-    try { await mailer.test(to); } catch (e) { throw new HttpError(502, 'MAIL_FAILED', e.message); }
+    try { await mailer.test(to, from); } catch (e) { throw new HttpError(502, 'MAIL_FAILED', e.message); }
     return { ok: true };
   }, 'super');
 
   r.add('PUT', '/api/admin/image-options', async ({ req }) => { const img = settings.saveImg(await readJson(req)); audit(req, img.keep ? '改为保留原图' : '改为自动压缩'); return { img }; });
-  r.add('POST', '/api/admin/upload', async ({ req, query }) => ({ url: await media.add(await readBody(req, 25 * 1024 * 1024), query.get('name') || '') }));
+  r.add('POST', '/api/admin/upload', async ({ req, query }) => ({ url: await media.add(await readBody(req, 25 * 1024 * 1024), query.get('name') || '', Number(query.get('folder')) || 0) }));
   r.add('POST', '/api/admin/upload/:name/thumb', async ({ req, params, query }) => { await media.addThumb(params.name, await readBody(req, 1024 * 1024), query.get('size')); return { ok: true }; });
-  r.add('GET', '/api/admin/media', ({ query }) => media.list(Number(query.get('before'))));
+  r.add('GET', '/api/admin/media', ({ query }) => media.list({ before: query.get('before') || '', folder: query.get('folder') === null ? null : Number(query.get('folder')) || 0, q: query.get('q') || '' }));
+  r.add('POST', '/api/admin/media/move', async ({ req }) => { const { names, folder } = await readJson(req, BIG); media.move(names, folder); return folders.list(); });
+  r.add('PATCH', '/api/admin/media/:name', async ({ req, params }) => { media.rename(params.name, (await readJson(req)).original); return { ok: true }; });
+  r.add('GET', '/api/admin/folders', () => folders.list());
+  r.add('POST', '/api/admin/folders', async ({ req }) => { const folder = folders.save(null, await readJson(req)); return { folder, ...folders.list() }; });
+  r.add('PATCH', '/api/admin/folders/:id', async ({ req, params }) => { const folder = folders.save(Number(params.id), await readJson(req)); return { folder, ...folders.list() }; });
+  r.add('DELETE', '/api/admin/folders/:id', ({ params }) => { folders.remove(Number(params.id)); return folders.list(); });
   r.add('DELETE', '/api/admin/media/:name', async ({ params }) => { await media.remove(params.name); return { ok: true }; });
 
   r.add('GET', '/api/admin/feedback', ({ query }) => ({ feedback: feedback.list(query.get('done') === '1'), open: feedback.open() }));
   r.add('PATCH', '/api/admin/feedback/:id', async ({ req, params }) => { feedback.setDone(Number(params.id), (await readJson(req)).done === true); return { open: feedback.open() }; });
   r.add('DELETE', '/api/admin/feedback/:id', ({ params }) => { feedback.remove(Number(params.id)); return { open: feedback.open() }; });
+
+  /** 在后台写回信，从网站发出去。对方再回，会回到设置里填的那个接收邮箱 */
+  r.add('POST', '/api/admin/feedback/:id/reply', async ({ req, params }) => {
+    const { body } = await readJson(req), { notify, replyFrom } = settings.getMail(), back = notify || replyFrom;
+    limiter.take('reply:' + req.user.id, 60, 3600e3);
+    const f = feedback.reply(Number(params.id), body, req.user.username, (x, to, said, lang, ref) => mailer.queue(to, replyMail(x, said, mailer.who(live.translator(lang)), lang, !!back), { sender: replyFrom, replyTo: back, ref }));
+    audit(req, '回复反馈', [...f.body].slice(0, 40).join('')); adm.emit('feedback');
+    return { open: feedback.open() };
+  });
 
   /* ---------- 封禁 ---------- */
   r.add('GET', '/api/admin/bans', ({ query, ip }) => ({ ...guard.list({ ip: String(query.get('ip') || '').slice(0, 60), before: Number(query.get('before')) || undefined }), busy: guard.busy(), allow: guard.allow(), mine: ipText(ip) }));

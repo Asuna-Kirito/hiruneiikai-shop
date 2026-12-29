@@ -101,11 +101,12 @@ dialog { padding: 0; border: 0; background: none; color: var(--ink); max-width: 
 .ask h2 { font: 400 25px/1.2 var(--art); margin-bottom: 8px; }
 .ask form { display: flex; gap: 10px; margin-top: 20px; }
 .ask .btn { flex: 1; padding: 0 10px; }
-.lb { position: fixed; inset: 0; width: 100vw; height: 100vh; height: 100dvh; display: grid; place-items: center; background: rgb(12 15 42 / .95); touch-action: none; user-select: none; -webkit-user-select: none; overflow: hidden; }
+.lb { position: fixed; inset: 0; width: 100vw; height: 100vh; height: 100dvh; touch-action: none; user-select: none; -webkit-user-select: none; overflow: hidden; }
 .lb::backdrop { background: none; }
-.lb > img { max-width: 94vw; max-height: 82vh; max-height: 82dvh; will-change: transform; -webkit-user-drag: none; -webkit-touch-callout: default; }
-.lb > img.low { width: min(94vw, 82vh); width: min(94vw, 82dvh); height: min(94vw, 82vh); height: min(94vw, 82dvh); object-fit: contain; }
-.lb.wait::before { content: ''; position: absolute; width: 34px; height: 34px; border: 3px solid #fff; border-right-color: transparent; border-radius: 50%; animation: spin .7s linear infinite; }
+.lb-bg { position: absolute; inset: 0; background: rgb(12 15 42 / .94); }
+.lb-img { position: absolute; max-width: none; cursor: zoom-in; will-change: transform; -webkit-user-drag: none; -webkit-touch-callout: none; } .zoomed .lb-img { cursor: grab; } .can-save .lb-img { cursor: default; -webkit-touch-callout: default; } .lb-img.gone { pointer-events: none; }
+.lb > button, .lb > p { transition: opacity .2s; } .lb.closing > button, .lb.closing > p, .lb.zoomed > p, .lb.zoomed > .lb-prev, .lb.zoomed > .lb-next { opacity: 0; } .lb.closing, .lb.zoomed > .lb-prev, .lb.zoomed > .lb-next { pointer-events: none; }
+.lb.wait::before { content: ''; position: absolute; z-index: 1; left: calc(50% - 17px); top: calc(50% - 17px); width: 34px; height: 34px; border: 3px solid #fff; border-right-color: transparent; border-radius: 50%; animation: spin .7s linear infinite; }
 .lb-qr > img, .none-x { width: min(80vw, 60vh, 420px); width: min(80vw, 60dvh, 420px); padding: 16px; background: #fff; }
 .lb button { position: absolute; z-index: 1; display: grid; place-items: center; width: 48px; height: 48px; border-radius: 50%; background: rgb(255 255 255 / .14); color: #fff; }
 .lb-x { top: calc(14px + env(safe-area-inset-top)); right: 14px; }

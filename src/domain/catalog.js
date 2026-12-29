@@ -1,9 +1,9 @@
 import { bad, HttpError } from '../lib/http.js';
-import { isId, isImage, link, text, today } from '../lib/validate.js';
+import { image, isId, isImage, link, text, today } from '../lib/validate.js';
 
 export function createCatalog(db, events) {
   let hot = new Set(), hotAt = 0; // 十分钟算一次，不必每单都算
-  const skusOf = (pid) => db.all('SELECT id, spec_name AS specName, price FROM skus WHERE product_id=? AND deleted=0 ORDER BY position, id', pid);
+  const skusOf = (pid) => db.all('SELECT id, spec_name AS specName, price, image FROM skus WHERE product_id=? AND deleted=0 ORDER BY position, id', pid);
   /** { 展会ID: { 规格ID: 库存 } }，库存 null 为不限 */
   function placesOf(rows) {
     const at = {};
@@ -13,15 +13,15 @@ export function createCatalog(db, events) {
   const OPEN = "e.status='on' AND (e.ends_on='' OR e.ends_on>=?)";
   const view = (p, skus, at) => ({
     id: p.id, name: p.name, description: p.description, category: p.category, images: JSON.parse(p.images), links: JSON.parse(p.links), online: !!p.online,
-    status: p.status, sort: p.sort, limit: p.buy_limit, createdAt: p.created_at, updatedAt: p.updated_at, skus, at,
+    status: p.status, sort: p.sort, limit: p.buy_limit, onAt: p.on_at, createdAt: p.created_at, updatedAt: p.updated_at, skus, at,
   });
 
   /** 一次取回再在内存里归组，不逐个商品查 */
   function list({ admin = false } = {}) {
     const products = db.all(`SELECT * FROM products WHERE ${admin ? "status<>'deleted'" : "status='on'"} ORDER BY sort DESC, id DESC`);
-    const skus = Map.groupBy(db.all('SELECT id, product_id, spec_name AS specName, price FROM skus WHERE deleted=0 ORDER BY position, id'), (s) => s.product_id);
+    const skus = Map.groupBy(db.all('SELECT id, product_id, spec_name AS specName, price, image FROM skus WHERE deleted=0 ORDER BY position, id'), (s) => s.product_id);
     const places = Map.groupBy(db.all(`SELECT x.event_id, x.sku_id, x.stock, s.product_id FROM event_skus x JOIN skus s ON s.id=x.sku_id AND s.deleted=0 JOIN events e ON e.id=x.event_id WHERE ${admin ? "e.status<>'deleted' AND ?<>''" : OPEN}`, today()), (r) => r.product_id);
-    const out = products.map((p) => view(p, (skus.get(p.id) || []).map(({ product_id, ...s }) => s), placesOf(places.get(p.id) || [])));
+    const out = products.map((p) => view(p, (skus.get(p.id) || []).map(({ product_id, image, ...s }) => (image || admin ? { ...s, image } : s)), placesOf(places.get(p.id) || [])));
     if (!admin) {
       // 近 30 天卖得最好的前三名标 HOT
       if (Date.now() - hotAt > 6e5) {
@@ -29,7 +29,7 @@ export function createCatalog(db, events) {
         hot = new Set(db.all(`SELECT i.product_id AS id, SUM(i.qty) n FROM orders o JOIN order_items i ON i.order_id=o.id
           WHERE o.created_at>=? AND o.status<>'cancelled' GROUP BY i.product_id HAVING n>=5 ORDER BY n DESC LIMIT 3`, Date.now() - 30 * 864e5).map((r) => r.id));
       }
-      for (const p of out) { if (hot.has(p.id)) p.hot = true; if (!p.online) p.links = {}; delete p.status; delete p.sort; delete p.updatedAt; }
+      for (const p of out) { if (hot.has(p.id)) p.hot = true; if (!p.online) p.links = {}; delete p.status; delete p.sort; delete p.updatedAt; delete p.onAt; }
     }
     return out;
   }
@@ -43,10 +43,14 @@ export function createCatalog(db, events) {
   }
 
   function parse(b) {
-    if (!Array.isArray(b.images) || b.images.length > 9 || !b.images.every(isImage)) throw bad('图片最多 9 张，且需通过后台上传');
+    if (!Array.isArray(b.images) || b.images.length > 1000 || !b.images.every(isImage)) throw bad('图片需通过后台上传'); // 不限张数；一千只是防止程序出错时塞进来一大堆
     if (!['on', 'off'].includes(b.status)) throw bad('上下架状态不正确');
     const sort = b.sort ?? 0;
     if (!Number.isSafeInteger(sort) || Math.abs(sort) > 1e6) throw bad('排序值应为整数');
+    const onAt = b.status === 'on' ? 0 : b.onAt ?? 0;
+    if (!Number.isSafeInteger(onAt) || onAt < 0) throw bad('上架时间不正确');
+    if (onAt && onAt <= Date.now()) throw bad('上架时间已经过了，选晚一点的');
+    if (onAt > Date.now() + 730 * 864e5) throw bad('上架时间最远定到两年后');
     const limit = b.limit ?? 0;
     if (!Number.isSafeInteger(limit) || limit < 0 || limit > 99) throw bad('限购数量应为 0 到 99');
     if (!Array.isArray(b.skus) || !b.skus.length || b.skus.length > 30) throw bad('规格需要 1 到 30 个');
@@ -61,7 +65,7 @@ export function createCatalog(db, events) {
       const stock = s.stock ?? {};
       if (typeof stock !== 'object' || Array.isArray(stock)) throw bad(`“${specName}”的库存不正确`);
       for (const n of Object.values(stock)) if (n !== null && !(Number.isSafeInteger(n) && n >= 0 && n <= 1e6)) throw bad(`“${specName}”的库存不正确`);
-      return { id: s.id, specName, price: s.price, stock };
+      return { id: s.id, specName, price: s.price, image: s.image === undefined ? null : image(s.image, `“${specName}”的图`), stock }; // 没传图就是不动它
     });
     const evs = b.events ?? null; // null = 不改动在哪几场卖
     if (evs !== null && (!Array.isArray(evs) || evs.length > 500 || !evs.every(isId))) throw bad('展会不正确');
@@ -71,7 +75,7 @@ export function createCatalog(db, events) {
     if (!links.other) links.otherName = '';
     return {
       name: text(b.name, '商品名称', 80, { required: true }), description: text(b.description, '商品描述', 3000), category: text(b.category, '分类', 12),
-      images: JSON.stringify(b.images), links: JSON.stringify(Object.fromEntries(Object.entries(links).filter(([, v]) => v))), online: b.online === undefined ? (Object.values(links).some(Boolean) ? 1 : 0) : b.online === true ? 1 : 0, status: b.status, sort, limit, skus, events: evs && [...new Set(evs)],
+      images: JSON.stringify(b.images), links: JSON.stringify(Object.fromEntries(Object.entries(links).filter(([, v]) => v))), online: b.online === undefined ? (Object.values(links).some(Boolean) ? 1 : 0) : b.online === true ? 1 : 0, status: b.status, sort, limit, onAt, skus, events: evs && [...new Set(evs)],
     };
   }
 
@@ -79,11 +83,11 @@ export function createCatalog(db, events) {
     const p = parse(body);
     const now = Date.now();
     return db.tx(() => {
-      const v = [p.name, p.description, p.category, p.images, p.links, p.status, p.sort, p.limit, p.online, now];
+      const v = [p.name, p.description, p.category, p.images, p.links, p.status, p.sort, p.limit, p.online, p.onAt, now];
       if (id) {
         get(id);
-        db.run('UPDATE products SET name=?,description=?,category=?,images=?,links=?,status=?,sort=?,buy_limit=?,online=?,updated_at=? WHERE id=?', ...v, id);
-      } else id = Number(db.run('INSERT INTO products(name,description,category,images,links,status,sort,buy_limit,online,updated_at,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)', ...v, now).lastInsertRowid);
+        db.run('UPDATE products SET name=?,description=?,category=?,images=?,links=?,status=?,sort=?,buy_limit=?,online=?,on_at=?,updated_at=? WHERE id=?', ...v, id);
+      } else id = Number(db.run('INSERT INTO products(name,description,category,images,links,status,sort,buy_limit,online,on_at,updated_at,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)', ...v, now).lastInsertRowid);
       if (p.status === 'on') db.run('UPDATE products SET listed=1 WHERE id=?', id);
       const existing = new Set(skusOf(id).map((s) => s.id)), keep = new Set();
       const before = db.all('SELECT DISTINCT x.event_id AS id FROM event_skus x JOIN skus s ON s.id=x.sku_id WHERE s.product_id=? AND s.deleted=0', id).map((r) => r.id);
@@ -92,8 +96,8 @@ export function createCatalog(db, events) {
       p.skus.forEach((s, i) => {
         if (s.id) {
           if (!existing.has(s.id) || keep.has(s.id)) throw bad('规格已被修改，请刷新后重试');
-          db.run('UPDATE skus SET spec_name=?,price=?,position=? WHERE id=?', s.specName, s.price, i, s.id);
-        } else s.id = Number(db.run('INSERT INTO skus(product_id,spec_name,price,position) VALUES(?,?,?,?)', id, s.specName, s.price, i).lastInsertRowid);
+          db.run('UPDATE skus SET spec_name=?,price=?,position=?,image=COALESCE(?,image) WHERE id=?', s.specName, s.price, i, s.image, s.id);
+        } else s.id = Number(db.run('INSERT INTO skus(product_id,spec_name,price,position,image) VALUES(?,?,?,?,?)', id, s.specName, s.price, i, s.image || '').lastInsertRowid);
         keep.add(s.id);
         for (const e of at) events.putStock(e, s.id, Object.hasOwn(s.stock, e) ? s.stock[e] : undefined);
         for (const e of before) if (!at.includes(e)) db.run('DELETE FROM event_skus WHERE event_id=? AND sku_id=?', e, s.id);
@@ -106,8 +110,12 @@ export function createCatalog(db, events) {
   function setStatus(id, status) {
     if (!['on', 'off', 'deleted'].includes(status)) throw bad('状态不正确');
     get(id);
-    db.run("UPDATE products SET status=?, listed=MAX(listed, ?='on'), updated_at=? WHERE id=?", status, status, Date.now(), id);
+    db.run("UPDATE products SET status=?, on_at=0, listed=MAX(listed, ?='on'), updated_at=? WHERE id=?", status, status, Date.now(), id);
   }
+  /** 最近一个要定时上架的是什么时候，没有返回 0 */
+  const nextDue = () => db.get("SELECT MIN(on_at) t FROM products WHERE on_at>0 AND status='off'").t || 0;
+  /** 到点的都上架，返回名字。关机期间错过的，开机后补上 */
+  const publishDue = (now = Date.now()) => db.tx(() => { const l = db.all("SELECT id, name FROM products WHERE on_at>0 AND on_at<=? AND status='off'", now); for (const p of l) setStatus(p.id, 'on'); return l.map((p) => p.name); });
   /** 拖动排序：ids 从前到后 */
   function reorder(ids) {
     if (!Array.isArray(ids) || ids.length > 5000 || !ids.every(isId)) throw bad('排序数据不正确');
@@ -125,5 +133,5 @@ export function createCatalog(db, events) {
     WHERE x.stock IS NOT NULL AND k.deleted=0 AND p.status='on' AND ${OPEN}`, today()).map((r) => [`${r.e}:${r.s}`, r.n]));
   const lowStock = (n, scope = null) => db.all(`SELECT p.id, p.name, k.spec_name AS spec, x.stock, e.name AS event FROM event_skus x JOIN events e ON e.id=x.event_id JOIN skus k ON k.id=x.sku_id JOIN products p ON p.id=k.product_id
     WHERE x.stock IS NOT NULL AND x.stock<=? AND k.deleted=0 AND p.status='on' AND ${OPEN}${scope ? ` AND e.id IN (${scope.map(Number).join(',') || '-1'})` : ''} ORDER BY x.stock, p.id LIMIT 20`, n, today());
-  return { list, get, save, setStatus, reorder, drafts, stocks, lowStock };
+  return { list, get, save, setStatus, nextDue, publishDue, reorder, drafts, stocks, lowStock };
 }

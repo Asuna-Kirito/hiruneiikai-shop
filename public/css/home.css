@@ -16,14 +16,20 @@ html:has(#deck.flow), html:has(#deck.flow) body { height: auto; overflow: visibl
 
 /* ---------- 首屏：社团名挂在月亮旁边，右下是下一场，把她让出来 ---------- */
 .hero .page-in { display: flex; flex-direction: column; justify-content: space-between; align-items: flex-start; padding-bottom: 34px; }
-.soonest { position: relative; align-self: flex-end; display: grid; grid-template-columns: auto auto; align-items: baseline; gap: 0 14px; margin-right: 34px; padding: 14px 58px 14px 26px; color: var(--ink); background: rgb(255 255 255 / .94); clip-path: polygon(16px 0, 100% 0, calc(100% - 16px) 100%, 0 100%); animation: rise .6s 1.1s var(--out) both; transition: translate .3s var(--pop); } @media (hover: hover) { .soonest:hover { translate: -8px 0; } }
+.soonest { position: relative; align-self: flex-end; display: grid; grid-template-columns: auto auto; align-items: baseline; gap: 0 14px; margin-right: 34px; padding: 14px 58px 14px 26px; color: var(--ink); background: rgb(255 255 255 / .94); clip-path: polygon(16px 0, 100% 0, calc(100% - 16px) 100%, 0 100%); animation: rise .6s 1.1s var(--out) both; left: 0; transition: left .3s var(--pop); } @media (hover: hover) { .soonest:hover { left: -8px; } }
 .soonest small { font: 400 16px/1.3 var(--art); color: var(--rose); } .soonest .num { font-size: 21px; font-style: italic; } .soonest b { grid-column: 1 / -1; font: 400 27px/1.25 var(--art); } .soonest em { grid-column: 1 / -1; font-style: normal; font-size: 14px; color: var(--mute); } .soonest .i { position: absolute; right: 24px; top: calc(50% - 12px); }
 .who h1 { margin: 0; rotate: -3deg; font: 400 clamp(56px, min(7.8vw, 16vh), 150px)/1 var(--art); }
 .who .lockup i { animation: hop .7s calc(.15s + var(--i) * .06s) var(--pop) both; } .who .l2 i { animation-delay: calc(.5s + var(--i) * .035s); }
+/* 后台「调整文字位置」挪过的：--c* 电脑，--m* 手机和竖着的平板。--ax --ay 是超出屏幕时往回拉的 */
+[data-p][style] { --x: var(--cx, 0); --y: var(--cy, 0); --s: var(--cs, 1); --w: var(--cw); --X: calc(var(--x) * 1vw + var(--ax, 0px)); --Y: calc(var(--y) * 1vh + var(--ay, 0px)); translate: var(--X) var(--Y); }
+@media (max-width: 899px), (max-aspect-ratio: 86/100) { [data-p][style] { --x: var(--mx, 0); --y: var(--my, 0); --s: var(--ms, 1); --w: var(--mw); } }
+.who [data-p][style]:is(.l1, .l2) { translate: calc(var(--X) * .9986 - var(--Y) * .0523) calc(var(--X) * .0523 + var(--Y) * .9986); } /* 标题整个斜了 3 度，抵掉它，往右拖就是往右 */
+.who .lockup > b { width: fit-content; } @media (max-width: 899px), (min-width: 700px) and (max-aspect-ratio: 86/100) { .who .lockup > b { margin-inline: auto; } } @media (max-height: 430px) { .who .lockup > b { margin-inline: 0; } }
+.who .l1[style] { font-size: calc(1em * var(--s)); } .who .l1.latin[style] { font-size: calc(.72em * var(--s)); } .who .l2[style] { font-size: calc(.46em * var(--s)); } .soonest[style] { scale: var(--s); transform-origin: 100% 100%; }
 /* 进场只动位置，不从透明开始：手机卡住、动画没跑起来时，字也一直看得见 */
 @keyframes hop { from { transform: translateY(.22em) scale(.86) rotate(-8deg); } }
-.rib { display: inline-block; margin: 20px 0 0; padding: 9px 32px; rotate: -3deg; color: var(--ink); background: #fff; clip-path: polygon(16px 0, 100% 0, calc(100% - 16px) 100%, 0 100%); font: 400 clamp(17px, 1.7vw, 26px)/1.25 var(--art); letter-spacing: .06em; }
-.intro { max-width: 26em; margin-top: 18px; color: #fff; font-size: clamp(15px, 1.15vw, 18px); line-height: 1.85; font-weight: 600; text-shadow: 0 0 3px rgb(16 14 44 / .9), 0 1px 12px rgb(16 14 44 / .9), 0 0 26px rgb(16 14 44 / .7); animation: rise .6s .9s var(--out) both; }
+.rib { display: inline-block; margin: 20px 0 0; padding: 9px 32px; rotate: -3deg; color: var(--ink); background: #fff; clip-path: polygon(16px 0, 100% 0, calc(100% - 16px) 100%, 0 100%); font: 400 calc(clamp(17px, 1.7vw, 26px) * var(--s, 1))/1.25 var(--art); letter-spacing: .06em; }
+.intro { max-width: var(--w, 26em); margin-top: 18px; color: #fff; font-size: calc(clamp(15px, 1.15vw, 18px) * var(--s, 1)); line-height: 1.85; font-weight: 600; text-shadow: 0 0 3px rgb(16 14 44 / .9), 0 1px 12px rgb(16 14 44 / .9), 0 0 26px rgb(16 14 44 / .7); animation: rise .6s .9s var(--out) both; }
 @keyframes rise { from { transform: translateY(14px); } }
 .next { position: absolute; z-index: 3; left: 50%; bottom: 12px; display: grid; place-items: center; width: 54px; height: 54px; margin-left: -27px; border-radius: 50%; background: radial-gradient(#fff 62%, transparent 64%), conic-gradient(var(--rose) calc(var(--pull, 0) * 360deg), #ffffff80 0); animation: nod 1.8s ease-in-out infinite; } .next .i { width: 28px; height: 28px; stroke-width: 2.6; } @keyframes nod { 50% { transform: translateY(7px); } }
 /* 减弱动态、没有 WebGL：每页各用一张静态图 */
@@ -71,7 +77,7 @@ html:has(#deck.flow), html:has(#deck.flow) body { height: auto; overflow: visibl
 @media (min-width: 720px) { .wall { columns: 3; column-gap: 20px; } .wall button { margin-bottom: 20px; } }
 @media (min-width: 1500px) { .wall { columns: 4; } }
 .text .page-in, .banner .page-in { display: flex; flex-direction: column; justify-content: center; justify-content: safe center; } .text .page-in > *, .banner .page-in > * { flex: none; }
-.say p { max-width: 38em; font-size: 17px; line-height: 1.95; font-weight: 500; } .say img { width: 100%; max-height: 62vh; object-fit: contain; }
+.say p { max-width: var(--w, 38em); font-size: calc(17px * var(--s, 1)); line-height: 1.95; font-weight: 500; } .say img { width: 100%; max-height: 62vh; object-fit: contain; }
 @media (min-width: 760px) { .say.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 56px; align-items: center; } }
 .banner .page-in { padding-inline: 0; } .banner button { width: 100%; } .banner img { width: 100%; max-height: 78vh; object-fit: cover; clip-path: polygon(0 34px, 100% 0, 100% calc(100% - 34px), 0 100%); }
 
@@ -118,3 +124,4 @@ html:has(#deck.flow), html:has(#deck.flow) body { height: auto; overflow: visibl
 @media (min-width: 700px) and (max-aspect-ratio: 86/100) { .who { text-align: center; align-self: center; } .hero .page-in { align-items: stretch; padding-bottom: 82px; } .soonest { align-self: center; margin: 0; } .hero .intro { display: none; } }
 /* 关注、图集、图文都压在画上：字用白的 */
 .ways-h h2, .follow .more-links a, .say p, .gallery .hd h2, .text .hd h2 { color: #fff; text-shadow: 0 1px 14px rgb(16 14 44 / .65); } .ways-h span { color: #ffb3d2; } .follow .crest > i { filter: drop-shadow(0 2px 14px rgb(16 14 44 / .5)); background: linear-gradient(115deg, #ffc0da, #e2d6ff 50%, #b8e0ff); }
+.text .hd h2[style] { font-size: calc(clamp(38px, 5.4vw, 60px) * var(--s, 1)); }

@@ -61,7 +61,7 @@ const BLOCKS = {
 const mods = () => html`${Object.entries(BLOCKS).map(([k, [i, n]]) => html`<button type="button" draggable="true" data-act="n-mod" data-k="${k}">${icon(i)}<span>${n}</span></button>`)}`;
 async function addBlock(k, at) {
   const e = ed; if (!e) return;
-  if (k === 'image') { const l = await pickImages(9); if (l.length && ed === e) e.kit.insert(l.map((src) => ({ type: 'image', attrs: { src } })), at); return; }
+  if (k === 'image') { const l = await pickImages(); if (l.length && ed === e) e.kit.insert(l.map((src) => ({ type: 'image', attrs: { src } })), at); return; }
   if (k === 'place') return askPlace(null, at);
   if (k === 'button') return askButton(null, at);
   e.kit.insert(BLOCKS[k][2](), at);

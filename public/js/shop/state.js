@@ -79,7 +79,7 @@ export function setQty(skuId, n) {
   if (next < 1) return had;
   changeCart((c) => {
     const x = c.items.find((i) => i.skuId === skuId);
-    if (x) x.qty = next; else c.items.push({ skuId, productId: p.id, name: p.name, spec: s.specName, image: p.images[0] || '', price: s.price, qty: next });
+    if (x) x.qty = next; else c.items.push({ skuId, productId: p.id, name: p.name, spec: s.specName, image: s.image || p.images[0] || '', price: s.price, qty: next });
   });
   if (next > had) navigator.vibrate?.(12);
   return next;

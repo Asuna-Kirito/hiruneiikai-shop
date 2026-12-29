@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# 线上现在的版本（第 5 版的库）更新到这一版：两种装法都试。填过的设置、图片、订单都在；新版起不来能退回
+set -Eeuo pipefail
+bad() { set +e; trap - ERR; echo "✗ 第 $1 行：$2"; sudo journalctl -u shop -n 30 --no-pager 2>/dev/null; sudo docker logs shop-shop-1 --tail 30 2>&1; sudo ls -la /opt/shop/data; exit 1; }
+trap 'bad $LINENO "$BASH_COMMAND"' ERR
+W=$(mktemp -d); B=http://127.0.0.1; J=$(mktemp); OLD=ed4ad06; sudo systemctl stop nginx apache2 2>/dev/null || true
+req() { curl -sS -b "$J" -c "$J" -X "$1" -H 'Content-Type: application/json' ${3:+-d "$3"} "$B$2"; }
+login() { req POST /api/admin/login "{\"user\":\"admin\",\"password\":\"$1\"}"; }
+up() { for _ in $(seq 25); do curl -fsS $B/api/catalog 2>/dev/null | grep >/dev/null 老商品 && return 0; sleep 1; done; return 1; }
+git worktree add "$W/src" "$OLD" >/dev/null; (cd "$W/src" && mkdir -p art && cp public/img/icon-180.png art/home.webp && npm ci --silent && npm run -s pack >/dev/null); mkdir "$W/old" "$W/new"; tar -xzf "$W/src/dist/shop.tar.gz" -C "$W/old"; tar -xzf dist/shop.tar.gz -C "$W/new"; cp -r "$W/new" "$W/bad"; cat > "$W/bad/server.js" <<'J'
+// 最坏的情况：数据库已经升级完了，网站却起不来
+import path from 'node:path'; import { existsSync } from 'node:fs'; import { openDb } from './src/db/index.js'; import { dbUrl } from './src/db/url.js';
+const e = process.env.ENV_FILE || '.env'; if (existsSync(e)) process.loadEnvFile(e);
+openDb(path.join(process.env.DATA_DIR || './data', 'shop.db'), dbUrl()).close(); console.log('升级完就退出'); process.exit(1);
+J
+for MODE in host docker; do
+  echo "### $MODE：先装旧版，把能填的都填上"
+  (cd "$W/old" && sudo bash deploy.sh --$MODE --no-upgrade) >"$W/1.txt" 2>&1 || { tail -40 "$W/1.txt"; exit 1; }
+  P0="$(sudo sed -n 's/^ADMIN_PASSWORD=//p' /opt/shop/.env)"; login "$P0" >/dev/null; req PUT /api/admin/me/password "{\"old\":\"$P0\",\"password\":\"live-pass-77\"}" >/dev/null; login live-pass-77 | grep >/dev/null super
+  IMG=$(curl -sS -b "$J" -X POST --data-binary @public/img/icon-180.png "$B/api/admin/upload?name=mine.png" | grep -o '/uploads/[a-z0-9.]*'); E1=$(req POST /api/admin/events '{"name":"老场","status":"on","accepting":true}' | grep -o '"id":[0-9]*' | head -1 | cut -d: -f2)
+  K=$(req POST /api/admin/products "{\"name\":\"老商品\",\"description\":\"\",\"images\":[\"$IMG\"],\"status\":\"on\",\"sort\":0,\"events\":[$E1],\"links\":{},\"skus\":[{\"specName\":\"A\",\"price\":1000,\"stock\":{\"$E1\":5}}]}" | grep -o '"skus":\[{"id":[0-9]*' | grep -o '[0-9]*$')
+  curl -sS -X POST -H 'Content-Type: application/json' -d "{\"eventId\":$E1,\"idempotencyKey\":\"live-order-000001\",\"items\":[{\"skuId\":$K,\"qty\":2,\"price\":1000}]}" $B/api/orders | grep >/dev/null pickupCode
+  req PUT /api/admin/follow '{"taobao":{"url":"","qr":""},"pdd":{"url":"","qr":""},"qq":{"no":"123456","url":"","qr":"","kind":"","question":"口令是什么","answers":["午睡"]}}' | grep >/dev/null 口令; req PUT /api/admin/mail '{"on":true,"host":"127.0.0.1","port":465,"user":"u","pass":"秘密","from":"noreply@example.com","siteUrl":"https://shop.example.com"}' | grep >/dev/null hasPass
+  echo "--- 新版起不来：退回旧版，数据照旧"
+  if (cd "$W/bad" && sudo bash deploy.sh --no-upgrade) >"$W/2.txt" 2>&1; then echo 居然成功了; exit 1; fi; grep 已退回 "$W/2.txt" || { tail -40 "$W/2.txt"; exit 1; }; up; login live-pass-77 | grep >/dev/null super
+  echo "--- 更新"
+  (cd "$W/new" && sudo bash deploy.sh --no-upgrade) >"$W/3.txt" 2>&1 || { tail -40 "$W/3.txt"; exit 1; }; [ "$(cat /opt/shop/.mode)" = $MODE ]; up; login live-pass-77 | grep >/dev/null super
+  S=$(req GET /api/admin/settings); echo "$S" | grep >/dev/null '口令是什么'; echo "$S" | grep >/dev/null '"answers":\["午睡"\]'; req GET /api/admin/mail | grep >/dev/null '"hasPass":true'; req GET /api/admin/orders | grep >/dev/null '"total":1'; curl -fsS $B/api/catalog | grep >/dev/null "\"$K\":3"; curl -fsS "$B$IMG" | cmp - public/img/icon-180.png
+  echo "--- 新功能能用：建文件夹、把老图放进去、给老商品的规格配图"
+  F=$(req POST /api/admin/folders '{"name":"夏日"}' | grep -o '"id":[0-9]*' | head -1 | cut -d: -f2); req POST /api/admin/media/move "{\"names\":[\"${IMG##*/}\"],\"folder\":$F}" | grep >/dev/null '"n":1'; req GET "/api/admin/media?folder=$F" | grep >/dev/null mine.png; req GET /api/admin/system | grep -o '"db":"[a-z]*"'
+  (cd "$W/new" && sudo bash deploy.sh --no-upgrade) >"$W/4.txt" 2>&1; up; req GET /api/admin/folders | grep >/dev/null 夏日; echo "✓ $MODE 更新好了"
+  printf 'yes\n' | sudo bash "$W/new/deploy.sh" uninstall >/dev/null 2>&1; sudo rm -rf /opt/shop
+done

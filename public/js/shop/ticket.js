@@ -85,9 +85,9 @@ async function slipImage(o) {
 async function saveImage(blob, name) {
   const ua = navigator.userAgent, apple = /iPhone|iPad|iPod/.test(ua) || (/Mac/.test(ua) && navigator.maxTouchPoints > 1), file = new File([blob], name, { type: 'image/png' }), url = URL.createObjectURL(blob);
   setTimeout(() => URL.revokeObjectURL(url), 300000);
-  if (/MicroMessenger|\sQQ\//i.test(ua)) return lightbox([url], 0, t('长按图片保存'), true);
+  if (/MicroMessenger|\sQQ\//i.test(ua)) return lightbox([url], 0, { caption: t('长按图片保存'), save: true });
   if (apple && navigator.canShare?.({ files: [file] })) {
-    try { return await navigator.share({ files: [file] }); } catch (e) { if (e.name === 'AbortError') return; return lightbox([url], 0, t('长按图片保存'), true); }
+    try { return await navigator.share({ files: [file] }); } catch (e) { if (e.name === 'AbortError') return; return lightbox([url], 0, { caption: t('长按图片保存'), save: true }); }
   }
   const a = Object.assign(document.createElement('a'), { href: url, download: name });
   document.body.append(a); a.click(); a.remove();

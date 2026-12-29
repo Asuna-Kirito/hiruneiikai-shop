@@ -9,7 +9,7 @@ import { findMail, orderMail } from '../mail/templates.js';
 const MIN = 60000, HOUR = 60 * MIN;
 const sha = (s) => createHash('sha256').update(String(s ?? '')).digest();
 
-export function publicRoutes({ r, faults, orders, settings, users, feedback, limiter, mailer, pub, live, ipTag, adm, guard }) {
+export function publicRoutes({ r, faults, orders, settings, users, feedback, limiter, mailer, pub, live, ipTag, adm, guard, notify }) {
   r.add('GET', '/api/site', ({ req, res }) => sendJson(req, res, 200, settings.getPublic(), { 'Cache-Control': 'no-cache' }));
   r.add('GET', '/api/catalog', ({ req, res }) => send(req, res, 200, 'application/json; charset=utf-8', live.catalogJson(), { 'Cache-Control': 'no-cache' }));
   r.add('GET', '/api/sync', async ({ req, res, query }) => send(req, res, 200, 'application/json; charset=utf-8', await live.sync(query.get('lang') || 'zh-CN', query.get('c'), query.get('s')), { 'Cache-Control': 'no-cache' }));
@@ -36,11 +36,13 @@ export function publicRoutes({ r, faults, orders, settings, users, feedback, lim
     return b.orderNo ? guarded(ip, b.orderNo, () => orders.quote(b, maxQty)) : orders.quote(b, maxQty);
   });
   /** 每个收件人每小时最多 10 封：防止有人拿别人的邮箱反复下单来轰炸 */
-  const mailOrder = live.mailOrder = (o, changed) => {
+  const mailOrder = live.mailOrder = (o, changed, byStall = false) => {
     const { email: to, lang } = orders.contactOf(o.id);
     if (!to) return; // 没留邮箱
-    const m = orderMail(o, settings.getMail().siteUrl, changed, lang, live.translator(lang));
-    if (mailer.ready() && limiter.quiet('mail-to:' + to, 10, HOUR)) mailer.queue(to, m.subject, m.text);
+    if (!mailer.ready() || !limiter.quiet('mail-to:' + to, 10, HOUR)) return;
+    const m = orderMail(o, mailer.who(), changed, lang, live.translator(lang));
+    // 摊主取消、拿掉商品的通知不受“下单改单发确认信”开关影响：不说一声，顾客会白跑一趟
+    if (byStall) mailer.queue(to, m); else mailer.queueOrder(to, m);
   };
   r.add('POST', '/api/orders', async ({ req, res, ip }) => {
     const body = await readJson(req);
@@ -97,7 +99,7 @@ export function publicRoutes({ r, faults, orders, settings, users, feedback, lim
       return { kind: 'hints', email: mail, orders: orders.hintsByEmail(mail) };
     }
     limiter.take('code:' + ip, guard.room(ip, 30, 2), HOUR); limiter.take('code-1:' + mail, 1, MIN, '刚发过，一分钟后再试'); limiter.take('code:' + mail, 6, HOUR);
-    if (orders.byEmail(mail).length) { const m = findMail(users.issueCode('find', mail), b.lang); mailer.queue(mail, m.subject, m.text, 30 * MIN); }
+    if (orders.byEmail(mail).length) { mailer.queue(mail, findMail(users.issueCode('find', mail), mailer.who(live.translator(b.lang)), b.lang), { ttl: 30 * MIN }); }
     return { kind: 'code', email: mail }; // 有没有订单都这么回，不透露谁买过
   });
   r.add('POST', '/api/orders/find/code', async ({ req, ip }) => {
@@ -129,9 +131,10 @@ export function publicRoutes({ r, faults, orders, settings, users, feedback, lim
   r.add('POST', '/api/feedback', async ({ req, ip }) => {
     const b = await readJson(req);
     limiter.check('fb:' + ip, guard.room(ip, 10, 0.2), 10 * MIN); limiter.check('fb-all', 500, HOUR);
-    feedback.add(b, req.headers['user-agent']);
+    const f = feedback.add(b, req.headers['user-agent']);
     limiter.hit('fb:' + ip, 10 * MIN); limiter.hit('fb-all', HOUR);
     adm.emit('feedback');
+    notify.feedback(f);
     return { ok: true };
   });
 }

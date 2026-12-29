@@ -5,6 +5,7 @@ import { lightbox } from '/js/lib/lightbox.js';
 import { conf, hd, lockup } from '/js/lib/site.js';
 import { t, tx } from '/js/lib/i18n.js';
 import { FOLLOW } from '/js/lib/follow.js';
+import { spot } from '/js/lib/place.js';
 import { belt } from '/js/home/belt.js';
 import { heroPage, startHero } from '/js/home/hero.js';
 import { newsPage } from '/js/home/news.js';
@@ -16,7 +17,7 @@ const BLOCK = {
   news: (b) => newsPage(b, data.events),
   goods: (b) => data.products.length > 0 && page(b, 'goods', html`${hd(tx(b.title), 'SHOP', html`<a class="btn to up" href="/shop#/">${t('全部商品')}${icon('right')}</a>`)}<div class="up" data-belt></div>`),
   gallery: (b) => b.images.length > 0 && page(b, 'gallery', html`${hd(tx(b.title), 'GALLERY')}<div class="wall">${b.images.map((g, i) => html`<button class="up" data-i="${i}" aria-label="${t('放大图片')} ${tx(g.title)}">${pic(g.image, tx(g.title))}</button>`)}</div>`),
-  text: (b) => (b.body || b.image) && page(b, 'text', html`${b.title && hd(tx(b.title), 'ABOUT')}<div class="say ${b.image && b.body ? 'pair' : ''} up">${b.body && html`<p class="pre">${tx(b.body)}</p>`}${b.image && pic(b.image, tx(b.title))}</div>`),
+  text: (b) => (b.body || b.image) && page(b, 'text', html`${b.title && hd(tx(b.title), 'ABOUT', '', spot(conf.site.place, b.id + '.title'))}<div class="say ${b.image && b.body ? 'pair' : ''} up">${b.body && html`<p class="pre" ${spot(conf.site.place, b.id + '.say')}>${tx(b.body)}</p>`}${b.image && pic(b.image, tx(b.title))}</div>`),
   banner: (b) => b.image && page(b, 'banner', html`<button data-i="0" aria-label="${t('放大图片')}"><img src="${b.image}" alt="${tx(b.title)}" decoding="async" draggable="false"></button>`),
   follow(b) {
     const f = conf.follow, has = { taobao: f.taobao.url || f.taobao.qr, pdd: f.pdd.url || f.pdd.qr, qq: f.qq.on };
@@ -52,5 +53,5 @@ document.addEventListener('click', (e) => {
   const b = e.target.closest('.page [data-i]');
   if (!b) return;
   const block = conf.site.blocks.find((x) => x.id === b.closest('.page').id);
-  lightbox((block.images || [{ image: block.image }]).map((g) => g.image), Number(b.dataset.i));
+  lightbox((block.images || [{ image: block.image }]).map((g) => g.image), Number(b.dataset.i), { from: (n) => $(`#${CSS.escape(block.id)} [data-i="${n}"] img`) });
 });

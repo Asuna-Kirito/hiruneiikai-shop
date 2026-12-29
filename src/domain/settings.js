@@ -4,7 +4,7 @@ import { createHash, randomBytes, randomInt } from 'node:crypto';
 import { DEFAULT_TR } from './translate.js';
 import { parseDoc } from './doc.js';
 import { bad } from '../lib/http.js';
-import { date, image, int, link, list, text } from '../lib/validate.js';
+import { date, email, image, int, link, list, text } from '../lib/validate.js';
 
 export const DEFAULT_SITE = {
   name: '午睡委员会',
@@ -12,6 +12,7 @@ export const DEFAULT_SITE = {
   tagline: '小鸟游星野 同人社团',
   intro: '画喜欢的星野，做能带回家的东西。\n色纸、插画本、立牌、徽章、镭射票。',
   slides: [],
+  place: {}, // 文字挪了多少，见 parsePlace
   watermark: false,
   notice: '',
   acceptingOrders: true,
@@ -31,6 +32,19 @@ export const DEFAULT_SITE = {
   ],
 };
 
+/* 主页文字的位置。{ pc: { 'hero.name': { x, y, s, w } }, phone: {…} }：x、y 是往右、往下挪了屏幕宽高的百分之几，s 是放大到百分之几，w 是一行最多几个字。
+   没挪过的不存，跟着默认排版走 */
+export function parsePlace(v, ids) {
+  const out = {};
+  for (const k of ['pc', 'phone']) for (const [id, p] of Object.entries(v?.[k] && typeof v[k] === 'object' ? v[k] : {}).slice(0, 100)) {
+    const at = /^([\w-]{1,40})\.(name|en|tagline|intro|next|title|say)$/.exec(id);
+    if (!at || !(at[1] === 'hero' || ids.has(at[1])) || !p || typeof p !== 'object') continue; // 板块删掉了，它的位置也不留
+    const num = (x, lo, hi, d) => { if (x === undefined || x === null) return d; if (typeof x !== 'number' || !Number.isFinite(x) || x < lo || x > hi) throw bad('文字位置不正确'); return Math.round(x * 10) / 10; };
+    const o = { x: num(p.x, -100, 100, 0), y: num(p.y, -100, 100, 0), s: num(p.s, 40, 250, 100), w: num(p.w, 0, 60, 0) };
+    if (o.x || o.y || o.s !== 100 || o.w) (out[k] ??= {})[id] = o;
+  }
+  return out;
+}
 /** 主页板块。加新类型：这里加校验，public/js/home/blocks.js 加渲染，private/js/home.js 加表单 */
 const BLOCKS = {
   goods: () => ({}),
@@ -48,7 +62,8 @@ export const DEFAULT_RULES = { boothOn: false, boothKey: '', expireHours: 168, m
 const DEFAULT_FOLLOW = { taobao: { url: '', qr: '' }, pdd: { url: '', qr: '' }, qq: { no: '', url: '', qr: '', kind: 'date', question: '星野的生日是几月几号？', answers: ['1-2'] } };
 const DEFAULT_MAINT = { on: false, text: '', since: 0 };
 export const DEFAULT_AUTO = { kind: '', url: '', model: '', key: '', auto: true };
-export const DEFAULT_MAIL = { on: false, host: '', port: 465, user: '', pass: '', from: '', siteUrl: '' };
+/** orders 下单改单时发确认信，orderMax 24 小时内最多发几封（0 不限）；notify 反馈和报错发到哪，replyFrom 给顾客回信用的地址 */
+export const DEFAULT_MAIL = { on: false, host: '', port: 465, user: '', pass: '', from: '', siteUrl: '', orders: true, orderMax: 250, notify: '', onFeedback: true, onFault: true, replyFrom: '' };
 const newKey = () => Array.from({ length: 8 }, () => 'abcdefghjkmnpqrstuvwxyz23456789'[randomInt(31)]).join('');
 /** 答案不计较大小写、全半角、空格 */
 const plain = (s) => String(s ?? '').normalize('NFKC').toLowerCase().replace(/\s+/g, '');
@@ -106,7 +121,7 @@ export function createSettings(db, posts) {
       site: { ...site, pages: site.pages.map(({ id, title }) => ({ id, title })), blocks: site.blocks.filter((b) => b.on).map((b) => (b.type === 'news' ? { ...b, items: posts.index() } : b)) },
       rules: { booth: boothOn, expireHours, maxPending, maxQty, mailDays, keepDays },
       follow: { taobao: f.taobao, pdd: f.pdd, qq: { on: !!(f.qq.no || f.qq.url || f.qq.qr), question: f.qq.question, kind: f.qq.kind || '' } },
-      mail: getMail().on,
+      mail: getMail().on && getMail().orders,
     };
   }
   function saveSite(b) {
@@ -124,6 +139,7 @@ export function createSettings(db, posts) {
         return { id: uniq(x.id, '板块'), type: x.type, on: x.on === true, title: text(x.title, '板块标题', 30), bg: image(x.bg, '背景图'), bgx: Number.isInteger(x.bgx) && x.bgx >= 0 && x.bgx <= 100 ? x.bgx : 50, ...BLOCKS[x.type](x) };
       }),
     };
+    s.place = parsePlace(b.place, ids);
     write('site', s);
     return s;
   }
@@ -163,7 +179,9 @@ export function createSettings(db, posts) {
     const m = {
       on: b.on, host: text(b.host, '服务器地址', 100), port: int(b.port, '端口', 1, 65535), user: text(b.user, '账号', 100), pass: b.pass ? text(b.pass, '密码', 200) : old.pass,
       from: text(b.from, '发件地址', 100), siteUrl: link(b.siteUrl, '网站地址').replace(/\/+$/, ''),
+      orders: b.orders ?? old.orders, orderMax: int(b.orderMax ?? old.orderMax, '确认信上限', 0, 100000), notify: email(b.notify ?? old.notify, { required: false }), replyFrom: email(b.replyFrom ?? old.replyFrom, { required: false }), onFeedback: b.onFeedback ?? old.onFeedback, onFault: b.onFault ?? old.onFault,
     };
+    if ([m.orders, m.onFeedback, m.onFault].some((x) => typeof x !== 'boolean')) throw bad('开关不正确');
     if (m.host && !/^[\w.-]+$/.test(m.host)) throw bad('服务器地址不正确');
     if (m.from && !/^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/.test(m.from)) throw bad('发件地址不正确');
     if (m.on && !(m.host && m.from)) throw bad('开启前要填好服务器地址和发件地址');

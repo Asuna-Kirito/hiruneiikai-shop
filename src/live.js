@@ -50,8 +50,10 @@ export function createLive({ catalog, events, settings, posts, pub, adm, fetcher
     async page(id, lang) { const p = settings.getSite().pages.find((x) => x.id === id); if (!p) throw new HttpError(404, 'NOT_FOUND', '没有这一页'); return { body: (await tr.table(lang, [p.body]))[p.body.trim()] || p.body }; },
     /** 一篇公告，连同这一篇要用的译文 */
     async post(id, lang) { const post = posts.open(id); return { post, tr: await tr.table(lang, posts.strings(id)) }; },
-    publicProduct(id) { const { status, sort, updatedAt, ...p } = catalog.get(id, true); return { ...p, off: status !== 'on' }; },
-    catalogChanged() { cache = null; site = null; tr.reset(); known = catalog.stocks(); pub.emitSoon('catalog'); adm.emitSoon('catalog'); auto.soon(); },
+    publicProduct(id) { const { status, sort, updatedAt, onAt, ...p } = catalog.get(id, true); return { ...p, off: status !== 'on' }; },
+    /** 商品变了以后，由 app.js 接上：重新算下一次定时上架 */
+    onCatalog() {},
+    catalogChanged() { cache = null; site = null; tr.reset(); known = catalog.stocks(); pub.emitSoon('catalog'); adm.emitSoon('catalog'); auto.soon(); this.onCatalog(); },
     siteChanged() { site = null; tr.reset(); pub.emit('site'); auto.soon(); },
     orderChanged(o, isNew = false) {
       keys.add(o.watchKey);

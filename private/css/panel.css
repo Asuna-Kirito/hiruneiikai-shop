@@ -9,8 +9,11 @@
 .panel > footer { display: flex; align-items: center; gap: 12px; padding: 10px 22px calc(10px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); }
 .panel > footer [data-k=save], .panel > footer [data-k=ok] { flex: 1; }
 .two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 12px; }
-.sku { display: grid; grid-template-columns: 1.6fr 1fr 40px; gap: 6px; margin-top: 6px !important; }
+.sku { display: grid; grid-template-columns: 46px 1.6fr 1fr 40px; gap: 6px; margin-top: 6px !important; }
 .sku input { padding: 9px 10px !important; min-width: 0; }
+.sku-img { display: grid; place-items: center; width: 46px; height: 46px; overflow: hidden; border: 1.5px dashed #a4aed8; color: #8a93bd; } .sku-img.has { border: 0; } .sku-img img { width: 100%; height: 100%; object-fit: cover; } @media (hover: hover) { .sku-img:hover { border-color: var(--rose); color: var(--rose); } }
+.panel > footer:has(.sched) { flex-wrap: wrap; } .sched { order: -1; flex: 1 0 100%; display: flex; flex-wrap: wrap; align-items: end; gap: 8px 12px; } .sched label { flex: 1 1 210px; font-size: 13px; font-weight: 600; } .sched input { margin-top: 4px; font-weight: 400; } .sched span { display: flex; gap: 6px; } .sched button { min-height: 44px; padding: 0 12px; background: #eaf3fe; font-size: 14px; white-space: nowrap; } .panel > footer select { min-height: 46px; padding: 0 10px; border: 2px solid var(--line); border-radius: 0; background: #fff; font-size: 16px; }
+.sku-pop .lib { display: grid; max-height: 50vh; margin: 14px 0; overflow-y: auto; }
 .sku-h { font-size: 12px; color: var(--mute); }
 .pics { display: flex; flex-wrap: wrap; gap: 8px; }
 .pics > div, .addpic { position: relative; width: 92px; height: 92px; }
@@ -18,7 +21,7 @@
 .pics.fit img { object-fit: contain; background: #fff; border: 1px solid var(--line); }
 .pics > div button { position: absolute; right: 0; top: 0; display: grid; place-items: center; width: 34px; height: 34px; background: rgb(22 28 69 / .72); color: #fff; }
 .pics > div button .i { width: 16px; }
-.pics > div [data-drag] { cursor: grab; touch-action: none; }
+.pics > div > span { cursor: zoom-in; } .pics > div [data-drag] { cursor: grab; } .pics > div [data-drag=hold] { touch-action: pan-y; -webkit-touch-callout: none; } .pics > div.lift { z-index: 5; }
 .addpic { display: grid; place-items: center; border: 1.5px dashed #a4aed8; color: var(--mute); }
 .addpic.over, .drop.over { border-color: var(--rose); background: #fff0f6; }
 .part { padding: 6px 0 20px; border-bottom: 2px solid var(--line); } .part + .part { padding-top: 20px; } .part:last-child { border: 0; } .part > h3 { font: 400 21px/1.2 var(--art); } .part > .f:first-of-type { margin-top: 8px; } .part > .btn { margin-top: 10px; }

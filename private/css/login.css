@@ -5,3 +5,5 @@ input { display: block; width: 100%; min-height: 52px; margin-top: 12px; padding
 input:focus { outline: 0; border-color: var(--blue); } input::placeholder { color: #6c77a6; }
 .btn { width: 100%; margin-top: 8px; } .err { margin-top: 12px; text-align: center; } .err.ok { color: #1c6b4a; }
 .lost { display: block; min-height: 44px; margin: 8px auto 0; font-size: 14px; color: var(--mute); }
+
+#mail { margin-top: 18px; padding-top: 14px; border-top: 2px solid var(--line); } #mail label { display: block; font-size: 14px; font-weight: 600; } #mail label input { margin-top: 6px; font-weight: 400; }

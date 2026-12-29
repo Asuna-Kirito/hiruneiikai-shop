@@ -36,7 +36,7 @@ async function load(given) {
     else if (auto && auto === S.event && S.events.length > 1 && !count()) { setEvent(0); auto = 0; } // 按旧列表替顾客选的，新列表里不止一场，还给顾客自己选
     drawList();
     if (first) startCart(); else { changed(); }
-    if (!same && ['p', 'events', 'checkout'].includes(route().a) && !lock.busy) show(); // 正在看的这件没变，不重画弹层，免得打断滑图
+    if (!same && ['p', 'buy', 'events', 'checkout'].includes(route().a) && !lock.busy) show(); // 正在看的这件没变，不重画弹层，免得打断滑图
   } catch (e) {
     if (S.products) return; // 已有内容就继续用旧的
     S.failed = e.message;

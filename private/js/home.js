@@ -4,6 +4,7 @@ import { store, uid } from '/js/lib/store.js';
 import { ask, busy, toast } from '/js/lib/ui.js';
 import { api, save, ctx, fail, field, input, loadEvents, route, sw, view } from '/admin/js/core.js';
 import { pickImages, pics } from '/admin/js/pics.js';
+import { openLayout } from '/admin/js/layout.js';
 import { sortable } from '/admin/js/sortable.js';
 
 const TYPES = { news: '公告', goods: '商店', follow: '关注', gallery: '图集', text: '图文', banner: '横幅' };
@@ -25,7 +26,7 @@ export async function pageHome() {
     <div class="stage on"><div><section class="box"><h2>每一页的图</h2><p class="hint">往下滑一页换一张，翻页时旧图碎成粒子，再拼出下一张。第一张最要紧，后面没传的会用它的不同位置；一张都不传就是默认夜空。横图、宽 2560 左右最清楚。</p><div id="bgs"></div><button class="btn soft sm" data-act="bg-all">${icon('up')}一次选几张，按顺序放到每一页</button>
         <details class="more-slides" ${raw(doc.slides.length > 1 ? 'open' : '')}><summary>让首屏自己轮流换几张（选填）</summary><div id="slides" class="fit"></div><div id="slx"></div><small>这里的图只在第一页上每 9 秒换一张，和往下滑没有关系。只想每页一张的，这里留一张就行</small></details></section>
       <section class="box"><h2>首屏文字</h2><div class="two">${field('中文名', input('name', doc.name, 'maxlength="16"'))}${field('英文名', input('circleName', doc.circleName, 'maxlength="24"'))}</div>${field('白色条里的字', input('tagline', doc.tagline, 'maxlength="40"'))}
-        ${field('社团介绍', html`<textarea name="intro" maxlength="300">${doc.intro}</textarea>`)}${sw('watermark', doc.watermark, '以后上传的图自动加水印')}<p class="hint">默认只上传压缩过的版本，要不要留原图在「图片」里选；别的网站引用、直接打开图片地址都会被拒绝。截图拦不住，介意就打开水印。</p>${field('顶部横条', input('notice', doc.notice, 'maxlength="60" placeholder="显示在每页最上面，留空就不显示"'))}</section>
+        ${field('社团介绍', html`<textarea name="intro" maxlength="300">${doc.intro}</textarea>`)}<button class="btn soft" data-act="lay">${icon('move')}调整文字位置</button><p class="hint">字太多、太少，或者压到脸了，点这里直接拖。</p>${sw('watermark', doc.watermark, '以后上传的图自动加水印')}<p class="hint">默认只上传压缩过的版本，要不要留原图在「图片」里选；别的网站引用、直接打开图片地址都会被拒绝。截图拦不住，介意就打开水印。</p>${field('顶部横条', input('notice', doc.notice, 'maxlength="60" placeholder="显示在每页最上面，留空就不显示"'))}</section>
       <h2 class="sec">往下的每一页<small>按住左边拖动换顺序，没有内容的不显示</small></h2><div id="blks"></div><div class="add">${Object.entries(TYPES).map(([k, v]) => html`<button class="btn soft sm" data-act="b-add" data-t="${k}">${icon('plus')}${v}</button>`)}</div>
       <h2 class="sec">说明页<small>页脚里的小字链接</small></h2><div id="pgs"></div><div class="add"><button class="btn soft sm" data-act="pg-add">${icon('plus')}说明页</button></div>
       <section class="box foot-set"><h2>页脚</h2>${field('版权声明', html`<textarea name="copyright" maxlength="600">${doc.copyright}</textarea>`)}<div class="two">${field('ICP 备案号', input('icp', doc.icp, 'maxlength="50"'))}${field('公安备案号', input('police', doc.police, 'maxlength="50"'))}</div><div class="f">其他链接<div id="lnk"></div><button class="btn soft sm" data-act="ln-add">${icon('plus')}链接</button><small>例如 B 站、微博、BOOTH 店铺，会显示在页脚「关注」下面</small></div></section>
@@ -83,6 +84,7 @@ function drawLinks() {
 const blk = (b) => doc.blocks.find((x) => x.id === b.dataset.id);
 const drop = (list, i, draw) => { const [x] = list.splice(i, 1); draw(); touch(); toast('已删除', false, { label: '撤销', run: () => { list.splice(i, 0, x); draw(); touch(); } }); };
 export const homeActs = {
+  lay() { openLayout({ site: () => ({ ...doc, blocks: doc.blocks.filter((b) => b.on).map((b) => (b.type === 'news' ? { ...b, items: posts } : b)) }), place: doc.place, pages: [['hero', '首屏'], ...doc.blocks.filter((b) => b.on && b.type === 'text' && (b.body || b.image)).map((b) => [b.id, b.title || '图文'])], done(place) { doc.place = place; touch(); toast('位置放好了，点「发布」生效'); } }); },
   async 'bg-one'(b) { const i = Number(b.dataset.i), [u] = await pickImages(1, 'wide'); if (u) { sheets()[i].set(u); bgsDone(); preview(sheets()[i].id || 'hero'); } },
   'bg-del'(b) { const s = sheets()[Number(b.dataset.i)], old = s.get(); s.set(''); bgsDone(); toast('已移除', false, { label: '撤销', run() { s.set(old); bgsDone(); } }); },
   async 'bg-all'() { const on = sheets().filter((s) => !s.off), l = await pickImages(on.length, 'wide'); if (!l.length) return; l.forEach((u, k) => on[k].set(u)); bgsDone(); toast(`${l.length} 张已按顺序放好，点「发布」生效`); },

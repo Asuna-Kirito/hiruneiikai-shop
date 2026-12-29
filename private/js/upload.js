@@ -37,7 +37,7 @@ async function send(url, body) {
   if (!r.ok || !j) throw new Error(j?.error?.message || (r.status === 413 ? '图片太大' : '上传失败'));
   return j;
 }
-async function upload(file, plain) {
+async function upload(file, plain, folder) {
   let bmp;
   try { bmp = await createImageBitmap(file, { imageOrientation: 'from-image' }); } catch { throw new Error(`${file.name} 打不开，换成 JPG 或 PNG`); }
   // 平时原图不离开这台电脑：缩到网页够用的尺寸、高质量重压，拍摄信息也一并去掉。打开“保留原图”才原样传。动图没法重压，一直原样
@@ -46,7 +46,7 @@ async function upload(file, plain) {
   const mark = plain !== true && ctx.site.watermark, small = kept ? file : await fine(bmp, plain === 'wide' ? 2560 : 1600, mark, plain === 'wide' ? 900e3 : 420e3);
   // 平面图、纯色图这类 PNG 本来就很小，压完反而更大更糊：直接用原来的
   const best = !kept && !mark && /^image\/(png|webp)$/.test(file.type) && file.size <= small.size && Math.max(bmp.width, bmp.height) <= 2560 ? file : small;
-  const { url } = await send('/api/admin/upload?name=' + encodeURIComponent(file.name), best);
+  const { url } = await send(`/api/admin/upload?name=${encodeURIComponent(file.name)}${folder ? '&folder=' + folder : ''}`, best);
   for (const [size, max, q] of [['s', 480, .74], ['xs', 240, .55], ...(plain === 'wide' ? [['m', 1600, .82]] : raw ? [['m', 1600, .84]] : [])]) { // 列表图、弱网小图
     const b = await resize(bmp, max, q, plain !== true && ctx.site.watermark);
     if (b.size < 1024 * 1024) await send(`/api/admin/upload/${url.split('/').pop()}/thumb?size=${size}`, b).catch(() => {});
@@ -55,7 +55,7 @@ async function upload(file, plain) {
   return url;
 }
 /** 三个并发，失败的自动重试一次。返回 [{ url, name }] */
-export async function uploadAll(files, plain = false) {
+export async function uploadAll(files, plain = false, folder = 0) {
   const list = [...files].filter((f) => f.type.startsWith('image/') || /\.(jpe?g|png|webp|gif)$/i.test(f.name));
   if (!list.length) { toast('没有可用的图片', true); return []; }
   const out = [], errs = [];
@@ -66,7 +66,7 @@ export async function uploadAll(files, plain = false) {
     while (next < list.length) {
       const i = next++;
       for (let n = 0; ; n++) {
-        try { out[i] = { url: await upload(list[i], plain), name: list[i].name.replace(/\.\w+$/, '') }; break; } catch (e) { if (n) { errs.push(e.message); break; } }
+        try { out[i] = { url: await upload(list[i], plain, folder), name: list[i].name.replace(/\.\w+$/, '') }; break; } catch (e) { if (n) { errs.push(e.message); break; } }
       }
       done++; say();
     }

@@ -40,7 +40,7 @@ const skuOf = (el) => Number(el.closest('.step').dataset.sku);
 export const stepActs = {
   inc(b) {
     // 先记下图在哪儿：数量一变，按钮会被换掉，那时再找就找到别的商品上去了
-    const id = skuOf(b), had = qtyOf(id), img = b.closest('.cart') ? null : $('.shot img, .shots img', b.closest('.tile, .sheet')), from = img && { src: img.currentSrc || img.src, rect: img.getBoundingClientRect() };
+    const id = skuOf(b), had = qtyOf(id), img = b.closest('.cart') ? null : $('.sku-pic img', b.closest('li') || b) || $('.shot img, .shots img', b.closest('.tile, .sheet')), from = img && { src: img.currentSrc || img.src, rect: img.getBoundingClientRect() };
     if (setQty(id, had + 1) > had) flyTo(from, $('#cart:not([hidden]) .bagbox') || $('#carttab:not([hidden])'));
   },
   dec(b) { const id = skuOf(b), n = qtyOf(id); if (n <= 1) removeSku(id); else setQty(id, n - 1); },

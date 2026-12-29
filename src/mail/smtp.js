@@ -9,8 +9,8 @@ const fold = (s) => s.replace(/.{1,76}/g, '$&\r\n').trimEnd();
 const word = (s) => (/^[\x20-\x7e]*$/.test(s) ? s : `=?UTF-8?B?${b64(s)}?=`);
 const clean = (s) => String(s).replace(/[\r\n]+/g, ' '); // 防止往邮件头里插行
 
-export function message({ from, name, to, subject, text }) {
-  return [`From: ${word(clean(name))} <${clean(from)}>`, `To: <${clean(to)}>`, `Subject: ${word(clean(subject))}`, `Date: ${new Date().toUTCString().replace('GMT', '+0000')}`,
+export function message({ from, name, to, subject, text, replyTo }) {
+  return [`From: ${word(clean(name))} <${clean(from)}>`, `To: <${clean(to)}>`, ...(replyTo ? [`Reply-To: <${clean(replyTo)}>`] : []), `Subject: ${word(clean(subject))}`, `Date: ${new Date().toUTCString().replace('GMT', '+0000')}`,
     `Message-ID: <${randomBytes(16).toString('hex')}@${clean(from).split('@')[1]}>`, 'MIME-Version: 1.0', 'Content-Type: text/plain; charset=utf-8', 'Content-Transfer-Encoding: base64', '', fold(b64(text)), ''].join('\r\n');
 }
 
@@ -59,7 +59,7 @@ export async function sendMail(conf, mail, { timeout = 15000, allowPlain = false
       if (/AUTH[^\r\n]*PLAIN/i.test(hi.text)) await cmd('AUTH PLAIN ' + b64(`\0${conf.user}\0${conf.pass}`), 2, '登录');
       else { await cmd('AUTH LOGIN', 3, '登录'); await cmd(b64(conf.user), 3, '登录'); await cmd(b64(conf.pass), 2, '登录'); }
     }
-    await cmd(`MAIL FROM:<${clean(conf.from)}>`, 2, '发件人');
+    await cmd(`MAIL FROM:<${clean(mail.from || conf.from)}>`, 2, '发件人');
     await cmd(`RCPT TO:<${clean(mail.to)}>`, 2, '收件人');
     await cmd('DATA', 3);
     await cmd(message({ from: conf.from, ...mail }).replace(/^\./gm, '..') + '\r\n.', 2, '正文');

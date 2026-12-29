@@ -23,7 +23,9 @@ import { createFeedback } from './domain/feedback.js';
 import { placeArt } from './domain/art.js';
 import { createFaults } from './domain/faults.js';
 import { createVitals } from './domain/vitals.js';
+import { createFolders } from './domain/folders.js';
 import { createMedia } from './domain/media.js';
+import { createNotify } from './domain/notify.js';
 import { seed } from './domain/seed.js';
 import { createMailer } from './mail/mailer.js';
 import { createLive } from './live.js';
@@ -41,11 +43,11 @@ import { CDN_PATH, createPages } from './routes/pages.js';
 const root = fileURLToPath(new URL('..', import.meta.url));
 const MIN = 60000;
 /** 还没改掉初始密码时，只放行这几个 */
-const CHANGE_OK = new Set(['/api/admin/me', '/api/admin/me/password', '/api/admin/logout']);
+const CHANGE_OK = new Set(['/api/admin/me', '/api/admin/me/password', '/api/admin/me/email', '/api/admin/me/email/code', '/api/admin/logout']);
 /** 操作记录、异常保存多久 */
 const LOG_DAYS = 90;
 /** 接口自己没写记录的，按这里的名字补一条。看都不用看的（缩略图、验证码、自己的会话）不记 */
-const NAMES = { 'POST /logout': '退出登录', 'PUT /me': '改自己的资料', 'POST /me/kick': '让其他设备退出', 'PUT /templates': '修改商品模板', 'PUT /products/order': '调整商品顺序', 'POST /orders/archive': '归档或放回订单', 'POST /orders/:id/pickup': '收款取货', 'POST /orders/:id/undo-pickup': '撤回取货', 'POST /tr/auto': '自动翻译', 'POST /mail/test': '发测试邮件', 'POST /upload': '上传图片', 'DELETE /media/:name': '删除图片', 'PATCH /feedback/:id': '处理反馈', 'DELETE /feedback/:id': '删除反馈', 'PATCH /posts/:id': '置顶或排序公告' };
+const NAMES = { 'POST /logout': '退出登录', 'PUT /me': '改自己的资料', 'POST /me/kick': '让其他设备退出', 'PUT /templates': '修改商品模板', 'PUT /products/order': '调整商品顺序', 'POST /orders/archive': '归档或放回订单', 'POST /orders/:id/pickup': '收款取货', 'POST /orders/:id/undo-pickup': '撤回取货', 'POST /tr/auto': '自动翻译', 'POST /mail/test': '发测试邮件', 'POST /upload': '上传图片', 'DELETE /media/:name': '删除图片', 'PATCH /feedback/:id': '处理反馈', 'DELETE /feedback/:id': '删除反馈', 'PATCH /posts/:id': '置顶或排序公告', 'POST /folders': '新建图片文件夹', 'PATCH /folders/:id': '改图片文件夹', 'DELETE /folders/:id': '删除图片文件夹', 'POST /media/move': '移动图片' };
 
 export function createApp(opts) {
   const { dataDir, imgHost = '', adminPassword } = opts;
@@ -63,7 +65,8 @@ function assemble({ dataDir, adminUser = 'admin', adminPassword, trustProxy = fa
   const posts = createPosts(db), settings = createSettings(db, posts), events = createEvents(db), catalog = createCatalog(db, events);
   const orders = createOrders(db, events, { rules: settings.getRules, ...orderOptions });
   const users = createUsers(db, { envUser: adminUser, envPassword: adminPassword, limiter, salt, forceChange });
-  const media = createMedia(db, path.join(dataDir, 'uploads'), settings, posts), feedback = createFeedback(db), faults = createFaults(db), mailer = createMailer(db, settings, { ...mailOptions, onFault: (m) => faults.add('邮件发不出去', m) });
+  const folders = createFolders(db), media = createMedia(db, path.join(dataDir, 'uploads'), settings, posts, folders), feedback = createFeedback(db), faults = createFaults(db), mailer = createMailer(db, settings, { ...mailOptions, onFault: (m) => faults.add('邮件发不出去', m) });
+  const notify = createNotify({ settings, mailer, limiter }); faults.alert = notify.fault;
   if (withSeed) seed(db, catalog, events);
   const guard = createGuard(db, { dataDir, faults, trustProxy, on: guardOn, streams: (ip) => pub.ips.get(ip) || 0 });
   placeArt(db, settings, dataDir, artFile);
@@ -81,12 +84,13 @@ function assemble({ dataDir, adminUser = 'admin', adminPassword, trustProxy = fa
   };
   const lag = monitorEventLoopDelay({ resolution: 20 });
   lag.enable();
+  let closed = false;
   const health = { ok: true }, vitals = createVitals(db, { lag, online: () => pub.clients.size, faults });
   if (db.get("SELECT v FROM meta WHERE k='alive'")?.v === '1') faults.add('上次没有正常关闭', '断电、被强行结束，或程序崩溃后自动重启');
   db.run("INSERT INTO meta(k,v) VALUES('alive','1') ON CONFLICT(k) DO UPDATE SET v='1'");
 
   const r = new Router();
-  const ctx = { r, db, dataDir, root, limiter, pub, adm, settings, events, catalog, posts, orders, users, media, feedback, mailer, reader, live, secure, ipTag, audit, faults, vitals, health, imgHost, peeking, backupDir, onSwap, dbUrl, guard };
+  const ctx = { r, db, dataDir, root, limiter, pub, adm, settings, events, catalog, posts, orders, users, media, folders, feedback, notify, mailer, reader, live, secure, ipTag, audit, faults, vitals, health, imgHost, peeking, backupDir, onSwap, dbUrl, guard };
   for (const routes of [publicRoutes, accountRoutes, adminOrderRoutes, adminGoodsRoutes, adminPostRoutes, adminSiteRoutes]) routes(ctx);
   const backups = adminBackupRoutes(ctx);
   const servePage = createPages(ctx);
@@ -134,16 +138,30 @@ function assemble({ dataDir, adminUser = 'admin', adminPassword, trustProxy = fa
     if (out !== undefined && !res.headersSent) sendJson(req, res, 200, out);
   }
 
+  /* ---------- 定时上架 ---------- */
+  let dueTimer = null;
+  function plan() {
+    clearTimeout(dueTimer);
+    let t = 0; try { t = catalog.nextDue(); } catch { t = Date.now() + 30000; } // 数据库正好在重启：过会儿再看
+    if (t) { dueTimer = setTimeout(publish, Math.max(0, Math.min(t - Date.now(), 2 ** 31 - 1))); dueTimer.unref(); }
+  }
+  function publish() {
+    if (closed) return;
+    try { for (const n of catalog.publishDue()) { audit({}, '定时上架', n); late = true; } } catch (e) { console.error('定时上架', e); clearTimeout(dueTimer); dueTimer = setTimeout(publish, 5000); dueTimer.unref(); return; }
+    if (late) { late = false; live.catalogChanged(); } else plan();
+  }
+  let late = false;
+  live.onCatalog = plan;
+
   /* ---------- 自检与维护 ---------- */
   /** 真的写一次库：磁盘满、文件只读、数据库损坏都会在这里暴露，/healthz 随之变 503 */
   const beat = () => {
-    try { db.run("INSERT INTO meta(k,v) VALUES('beat',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", String(Date.now())); health.ok = true; faults.flush(); guard.flush(); } catch (e) {
+    try { db.run("INSERT INTO meta(k,v) VALUES('beat',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", String(Date.now())); health.ok = true; faults.flush(); guard.flush(); plan(); /* 服务器校过时间，定时上架也跟着重新算 */ } catch (e) {
       if (health.ok) { console.error('自检失败', e); faults.add('数据库写不进去', e.message); }
       health.ok = false;
     }
   };
   beat();
-  let closed = false;
   async function maintain() {
     try {
       for (let done; (done = orders.expire()).length;) { done.forEach((o) => live.orderChanged(o)); await new Promise(setImmediate); }
@@ -175,6 +193,7 @@ function assemble({ dataDir, adminUser = 'admin', adminPassword, trustProxy = fa
       db.optimize();
     } catch (e) { if (!closed) { console.error('维护任务失败', e); faults.add('定时整理失败', e.message); } }
   }
+  publish(); // 关机期间到点的，现在补上
   const timers = [setInterval(beat, 30000), setInterval(() => { if (!closed) maintain(); }, 10 * MIN)];
   timers.forEach((t) => t.unref());
 
@@ -204,7 +223,7 @@ function assemble({ dataDir, adminUser = 'admin', adminPassword, trustProxy = fa
   return {
     server, db, maintain, mailer, faults, note: (action, detail) => audit({}, action, detail),
     close: () => ending ||= new Promise((ok) => {
-      closed = true; timers.forEach(clearInterval); live.close(); lag.disable(); pub.close(); adm.close(); limiter.close();
+      closed = true; timers.forEach(clearInterval); clearTimeout(dueTimer); live.close(); lag.disable(); pub.close(); adm.close(); limiter.close();
       server.close(async () => { await mailer.close(); await reader.close(); guard.close(); db.run("UPDATE meta SET v='0' WHERE k='alive'"); db.close(); ok(); });
       server.closeAllConnections();
     }),

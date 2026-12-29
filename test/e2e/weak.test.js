@@ -62,9 +62,9 @@ test('一整天的展会：三台设备下单、两个店员抢着核销、管�
 });
 
 test('三个平台的网购：淘宝、拼多多、BOOTH 都能跳；微信里改成复制链接', async (t) => {
-  const s = await boot(t, { context: DESK }), L = { taobao: 'https://item.taobao.com/item.htm?id=1', pdd: 'https://mobile.yangkeduo.com/goods.html?goods_id=1', booth: 'https://a.booth.pm/items/1' }; await s.product({ links: L }); const p = s.page; await s.ctx.route(/taobao|yangkeduo|booth\.pm/, (r) => r.fulfill({ body: 'ok' })); await p.goto(s.base + '/shop/online'); await p.waitForSelector('.buy');
-  for (const [k, u] of Object.entries(L)) { const [w] = await Promise.all([s.ctx.waitForEvent('page'), p.click('.buy.' + k)]); await w.waitForLoadState(); assert.equal(w.url(), u); assert.equal(await w.evaluate(() => window.opener), null); await w.close(); await p.waitForSelector('.leave', { state: 'detached' }); }
-  const c = await s.context({ ...PHONE, userAgent: 'Mozilla/5.0 (Linux; Android 15) MicroMessenger/8.0', permissions: SAFARI ? [] : ['clipboard-read', 'clipboard-write'] }), w = await c.newPage(); await w.goto(s.base + '/shop/online'); await w.click('.buy.taobao'); await w.waitForSelector('.toast:has-text("链接已复制")'); if (!SAFARI) assert.equal(await w.evaluate(() => navigator.clipboard.readText()), L.taobao);
+  const s = await boot(t, { context: DESK }), L = { taobao: 'https://item.taobao.com/item.htm?id=1', pdd: 'https://mobile.yangkeduo.com/goods.html?goods_id=1', booth: 'https://a.booth.pm/items/1' }; await s.product({ links: L }); const p = s.page; await s.ctx.route(/taobao|yangkeduo|booth\.pm/, (r) => r.fulfill({ body: 'ok' })); await p.goto(s.base + '/shop/online'); await p.click('.buy'); await p.waitForSelector('.link');
+  for (const [k, u] of Object.entries(L)) { const [w] = await Promise.all([s.ctx.waitForEvent('page'), p.click('.link.' + k)]); await w.waitForLoadState(); assert.equal(w.url(), u); assert.equal(await w.evaluate(() => window.opener), null); await w.close(); await p.waitForSelector('.leave', { state: 'detached' }); }
+  const c = await s.context({ ...PHONE, userAgent: 'Mozilla/5.0 (Linux; Android 15) MicroMessenger/8.0', permissions: SAFARI ? [] : ['clipboard-read', 'clipboard-write'] }), w = await c.newPage(); await w.goto(s.base + '/shop/online'); await w.click('.buy'); await w.click('.link.taobao'); await w.waitForSelector('.toast:has-text("链接已复制")'); if (!SAFARI) assert.equal(await w.evaluate(() => navigator.clipboard.readText()), L.taobao);
 });
 
 test('网站发了新版：存着的旧页面缺文件时改从网上取，不会打开空白', async (t) => {

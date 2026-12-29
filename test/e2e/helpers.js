@@ -36,7 +36,7 @@ export async function boot(t, { context = PHONE, app = {}, noEvent = false } = {
   /** 发一条公告，body 是纯文字 */
   s.post = async ({ body = '', ...o }) => (await s.admin('POST', '/posts', { title: '公告', tag: '', date: day(), status: 'on', body: body ? { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: body }] }] } : null, ...o })).post;
   const ctxs = [], errors = [];
-  s.context = async (o = context) => { const c = await browser.newContext({ locale: 'zh-CN', ...o }); ctxs.push(c); c.on('weberror', (e) => errors.push(e.error().message)); return c; };
+  s.context = async ({ askMail = false, ...o } = context) => { const c = await browser.newContext({ locale: 'zh-CN', ...o }); if (!askMail) await c.addInitScript(() => { try { localStorage.noMail ??= String(Date.now()); } catch { /* 空白页 */ } }); /* 平时不弹“留一个找回密码的邮箱” */ ctxs.push(c); c.on('weberror', (e) => errors.push(e.error().message)); return c; };
   s.ctx = await s.context();
   s.page = await s.ctx.newPage();
   s.shop = async (hash = '', page = s.page) => { await page.goto(s.base + '/shop' + hash); await page.waitForSelector('.tile, .empty, .shows'); };

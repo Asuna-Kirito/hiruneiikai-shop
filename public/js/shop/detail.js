@@ -1,24 +1,27 @@
 /* 商品详情：每个规格一行，直接加减；有网购链接的给出店铺按钮 */
-import { $, $$, cost, html, icon, patch } from '/js/lib/dom.js';
+import { $, $$, cost, html, icon, patch, raw } from '/js/lib/dom.js';
 import { api } from '/js/lib/api.js';
-import { sharp } from '/js/lib/ui.js';
+import { pic, sharp } from '/js/lib/ui.js';
 import { lightbox } from '/js/lib/lightbox.js';
 import { eventDays, eventPlace, linksOf, soldAt, stockAt, tile } from '/js/lib/goods.js';
 import { t, tx } from '/js/lib/i18n.js';
 import { count, event, getEditing, inMode, onCart, product, S, setEvent } from '/js/shop/state.js';
 import { empty, fill, isAt, page, route, show, title } from '/js/shop/sheet.js';
 import { drawSteps, step } from '/js/shop/steps.js';
-import { drawList, setMode } from '/js/shop/list.js';
+import { drawList, setMode, shops } from '/js/shop/list.js';
 
 let gone = null; // 列表里没有的（已下架），单独取回来的那份
 export const forget = () => { gone = null; };
-const buys = (p) => html`<div class="links">${linksOf(p).map((l) => html`<button class="link ${l.kind}" data-leave="${l.url}" data-name="${l.name}" data-kind="${l.kind}"><b aria-hidden="true">${l.mark}</b><span>${l.name}</span>${icon('out')}</button>`)}</div>`;
 
+/** 能看到的全部图：商品图在前，规格自己的图不在里面的接在后面 */
+const gallery = (p) => [...new Set([...p.images, ...p.skus.map((s) => s.image).filter(Boolean)])];
+/** 规格一行：有配图的先放小图，点它（或这一行的名字）上面的大图就换成它 */
+const specRow = (p, s, note = '', end = '') => { const some = p.skus.some((x) => x.image), u = s.image || (some ? p.images[0] : ''), i = u ? gallery(p).indexOf(u) : -1; return html`<li class="${some ? 'has-pic' : ''}">${some && html`<button class="sku-pic" data-act="sku" data-i="${i}" aria-label="${t('看图')} ${tx(s.specName)}">${pic(u, '')}</button>`}<span ${raw(s.image ? `data-act="sku" data-i="${i}"` : '')}>${tx(s.specName)}${note}</span><b class="num">${cost(s.price)}</b>${end}</li>`; };
 function pickup(p, off) {
   const here = event();
   if (off) return html`<p class="off-t">${t('已下架')}</p>`;
   if (here && soldAt(p, S.event)) {
-    return html`<section class="way"><h2>${icon('pin')}${t('现场取货')}<small>${tx(here.name)}</small></h2><ul class="rows">${p.skus.filter((s) => stockAt(p, S.event, s.id) !== undefined).map((s) => { const n = stockAt(p, S.event, s.id); return html`<li><span>${tx(s.specName)}${n > 0 && n <= 10 && html`<small>${t('剩 {n}', { n })}</small>`}</span><b class="num">${cost(s.price)}</b>${step(s.id, `${tx(p.name)} ${tx(s.specName)}`)}</li>`; })}</ul>${p.limit > 0 && html`<p class="mute">${t('每单最多 {n} 件', { n: p.limit })}</p>`}</section>`;
+    return html`<section class="way"><h2>${icon('pin')}${t('现场取货')}<small>${tx(here.name)}</small></h2><ul class="rows">${p.skus.filter((s) => stockAt(p, S.event, s.id) !== undefined).map((s) => { const n = stockAt(p, S.event, s.id); return specRow(p, s, n > 0 && n <= 10 && html`<small>${t('剩 {n}', { n })}</small>`, step(s.id, `${tx(p.name)} ${tx(s.specName)}`)); })}</ul>${p.limit > 0 && html`<p class="mute">${t('每单最多 {n} 件', { n: p.limit })}</p>`}</section>`;
   }
   const at = S.events.filter((e) => soldAt(p, e.id));
   if (!at.length || getEditing()) return '';
@@ -48,20 +51,38 @@ page('p', 'mid', async (idText) => {
     if (isAt('p', idText)) show();
     return;
   }
-  const imgs = p.images.length ? p.images : [''], prices = p.skus.map((s) => s.price), lo = Math.min(...prices), hi = Math.max(...prices);
-  const old = $('.shots'), left = old?.dataset.id === idText ? old.scrollLeft : 0, links = linksOf(p), way = pickup(p, p.off);
+  const all = gallery(p), imgs = all.length ? all : [''], prices = p.skus.map((s) => s.price), lo = Math.min(...prices), hi = Math.max(...prices);
+  const old = $('.shots'), left = old?.dataset.id === idText ? old.scrollLeft : 0, links = linksOf(p), way = pickup(p, p.off), listed = String(way).includes('class="step"') || p.off || (p.skus.length < 2 && !p.skus.some((s) => s.image));
   title('');
   fill(html`<div class="duo"><div><div class="shots" data-id="${id}">${imgs.map((s, i) => html`<button data-act="zoom" data-i="${i}" aria-label="${t('放大图片')}">${sharp(s, tx(p.name), i > 0)}</button>`)}</div>
-      ${imgs.length > 1 && html`<div class="pips">${imgs.map((_, i) => html`<i class="${i ? '' : 'on'}"></i>`)}</div>`}</div>
-    <div class="info"><h1>${tx(p.name)}</h1><span class="num">${cost(lo)}${hi > lo && ` – ${cost(hi)}`}</span>${p.description && html`<p class="pre">${tx(p.description)}</p>`}
-      ${S.mode === 'online' ? '' : way}${links.length > 0 && !p.off && html`<section class="way"><h2>${icon('bag')}${t('网购')}<small>${t('在店铺里付款发货')}</small></h2>${buys(p)}</section>`}${p.online && !links.length && !p.off && html`<section class="way"><h2>${icon('bag')}${t('网购')}</h2><p class="mute">${t('链接准备中，过几天再来看')}</p></section>`}${S.mode === 'online' && way}
+      ${imgs.length > 1 && html`<div class="thumbs">${imgs.map((s, i) => html`<button data-act="shot" data-i="${i}" aria-label="${t('第 {n} 张图', { n: i + 1 })}">${pic(s, '')}</button>`)}</div>`}</div>
+    <div class="info"><h1>${tx(p.name)}</h1><span class="num">${cost(lo)}${hi > lo && ` – ${cost(hi)}`}</span>${p.description && html`<p class="pre">${tx(p.description)}</p>`}${!listed && html`<section class="way"><h2>${icon('grid')}${t('规格')}</h2><ul class="rows">${p.skus.map((s) => specRow(p, s))}</ul></section>`}
+      ${S.mode === 'online' ? '' : way}${links.length > 0 && !p.off && html`<section class="way"><h2>${icon('bag')}${t('网购')}<small>${t('在店铺里付款发货')}</small></h2>${shops(p)}</section>`}${p.online && !links.length && !p.off && html`<section class="way"><h2>${icon('bag')}${t('网购')}</h2><p class="mute">${t('链接准备中，过几天再来看')}</p></section>`}${S.mode === 'online' && way}
       ${!way && !p.online && html`<p class="off-t">${t('还没开卖')}</p>`}</div></div>${also(p)}`);
   drawSteps($('#sbody')); footer();
   const shots = $('.shots');
-  shots.scrollLeft = left;
-  shots.onscroll = () => { const at = Math.round(shots.scrollLeft / shots.clientWidth); $$('.pips i').forEach((x, i) => x.classList.toggle('on', i === at)); };
+  shots.scrollLeft = left; spot();
+  shots.onscroll = spot;
 });
+const shotAt = () => { const s = $('.shots'); return s ? Math.round(s.scrollLeft / Math.max(1, s.clientWidth)) : 0; };
+/** 小图条、规格行跟着大图走 */
+function spot() {
+  const at = shotAt(), bar = $('.thumbs'); if (bar?.dataset.at === String(at)) return;
+  $$('.thumbs button').forEach((x, i) => { if (i === at) x.setAttribute('aria-current', 'true'); else x.removeAttribute('aria-current'); });
+  $$('.sku-pic').forEach((x) => x.classList.toggle('on', Number(x.dataset.i) === at));
+  if (bar) { bar.dataset.at = at; const b = bar.children[at]; if (b) bar.scrollTo({ left: b.offsetLeft - (bar.clientWidth - b.offsetWidth) / 2, behavior: 'smooth' }); }
+}
+function goShot(i, smooth = true) { const s = $('.shots'); if (!s || i < 0) return; s.scrollTo({ left: i * s.clientWidth, behavior: smooth && Math.abs(i - shotAt()) < 3 ? 'smooth' : 'instant' }); }
+const big = (i, from) => { const p = product(Number(route().b)) || gone, l = p && gallery(p); if (p) lightbox(l.length ? l : ['/img/placeholder.svg'], i, { from: (n) => (from && n === i ? from : $$('.shots img')[n]), onSwitch: (n) => goShot(n, false) }); };
 export const detailActs = {
-  zoom: (b) => { const p = product(Number(route().b)) || gone; lightbox(p.images.length ? p.images : ['/img/placeholder.svg'], Number(b.dataset.i)); },
+  zoom: (b) => big(Number(b.dataset.i)),
+  shot: (b) => goShot(Number(b.dataset.i)),
+  /** 点规格：上面的大图换成它。已经是它了、或者手机上大图滚出了屏幕，就直接放大看 */
+  sku(b) {
+    const i = Number(b.dataset.i), r = $('.shots').getBoundingClientRect(), top = $('#sbody').getBoundingClientRect().top;
+    if (i < 0) return;
+    if (r.bottom < top + r.height * .45 || (i === shotAt() && b.matches('.sku-pic'))) return big(i, $('.sku-pic img', b.closest('li')));
+    goShot(i);
+  },
   at(b) { setEvent(Number(b.dataset.id)); if (S.mode !== 'pickup') setMode('pickup', location.hash); else drawList(); show(); },
 };

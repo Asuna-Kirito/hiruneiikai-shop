@@ -35,7 +35,7 @@ curl -fsS $B/healthz; [ "$(dbv)" = 4 ]; curl -fsS $B/api/catalog | grep >/dev/nu
 
 say "正常升级：数据一样不少，Node 换成 26"
 unpack dist/shop.tar.gz new; (cd "$W/new" && sudo bash deploy.sh)
-[ "$(dbv)" = 5 ]; /opt/node/bin/node -v | tee /dev/stderr | grep >/dev/null '^v26\.'; curl -fsS $B/api/catalog | grep >/dev/null '"online":true'
+[ "$(dbv)" = 6 ]; /opt/node/bin/node -v | tee /dev/stderr | grep >/dev/null '^v26\.'; curl -fsS $B/api/catalog | grep >/dev/null '"online":true'
 login "$PW" | grep >/dev/null '"mustChange":true'; req PUT /api/admin/me/password "{\"old\":\"$PW\",\"password\":\"linux-pass-1\"}" | grep >/dev/null again; login linux-pass-1 | grep >/dev/null super; req GET '/api/admin/orders?shelf=0' | grep >/dev/null '"total":1'
 curl -s -o /dev/null -w '%{http_code}\n' -H 'Accept: text/html' $B/nope | grep >/dev/null 404
 head -c 12000000 /dev/zero > "$W/big"; curl -sS -b "$J" -X POST --data-binary @"$W/big" -H 'Content-Type: application/octet-stream' "$B/api/admin/upload?name=x" | grep >/dev/null '只支持' # 过得了 Nginx 的大小限制，由程序自己拒绝

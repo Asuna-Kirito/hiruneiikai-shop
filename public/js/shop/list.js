@@ -4,7 +4,7 @@ import { store } from '/js/lib/store.js';
 import { swap } from '/js/lib/motion.js';
 import { conf, hd } from '/js/lib/site.js';
 import { far } from '/js/lib/far.js';
-import { small } from '/js/lib/ui.js';
+import { pic, small } from '/js/lib/ui.js';
 import { eventDays, eventPlace, linksOf, soldOut, tile } from '/js/lib/goods.js';
 import { t, tx } from '/js/lib/i18n.js';
 import { changed, countOf, event, FAV, getEditing, getFav, inMode, keepFilter, modeOf, onCart, PATHS, product, S, setEvent } from '/js/shop/state.js';
@@ -18,7 +18,7 @@ let openSpec = 0, city = '', shown = ''; // shown：上次画的是哪一批，�
 /* ---------- 头部：标题带放动画；工具条左边切换和分类，右边搜索、排序、我的订单 ---------- */
 export function drawHead() {
   const e = event(), edit = getEditing(), multi = S.events.length > 1 && !edit, choosing = S.mode === 'pickup' && S.products && !e; // 还没选展会时，分类和搜索没有意义
-  if (!$('.hd', $('#band'))) { put($('#band'), hd(t('商店'), 'SHOP')); const top = conf.site.slides?.[0]?.image; if (top) $('#band').style.setProperty('--art', `url("${far(small(top))}")`); $('.hd', $('#band')).classList.add('in'); }
+  if (!$('.hd', $('#band'))) { put($('#band'), hd(t('商店'), 'SHOP')); const top = conf.site.slides?.[0]?.image; if (top) $('#band').style.setProperty('--band', `url("${far(small(top))}")`); $('.hd', $('#band')).classList.add('in'); }
   document.title = tx(conf.site.name);
   // 场次条：只有一场、又没填时间地点时不显示，免得和左边的“现场取货”重复
   const info = e ? [eventDays(e), eventPlace(e), tx(e.hours)].filter(Boolean) : [];
@@ -45,18 +45,31 @@ function pickEvent() {
   return html`${cs.length > 1 && html`<div class="chips">${['', ...cs].map((c) => html`<button class="chip" data-act="city" data-c="${c}" aria-pressed="${String(c === city)}">${c ? tx(c) : t('全部城市')}</button>`)}</div>`}
     <ul class="shows">${S.events.filter((e) => !city || e.city === city).map((e) => html`<li><button data-act="pick-event" data-id="${e.id}" class="${e.id === S.event ? 'on' : ''}"><span class="num">${eventDays(e) || t('待定')}</span><b>${tx(e.name)}</b><span>${eventPlace(e)}</span>${e.hours && html`<span>${tx(e.hours)}</span>`}${e.note && html`<small>${tx(e.note)}</small>`}${!e.accepting && html`<em>${t('暂停接单')}</em>`}</button></li>`)}</ul>`;
 }
+/* ---------- 选店 ---------- */
+/** 店铺按钮，详情页和选店窗口共用 */
+export const shops = (p) => html`<div class="links">${linksOf(p).map((l) => html`<button class="link ${l.kind}" data-leave="${l.url}" data-name="${l.name}" data-kind="${l.kind}"><b aria-hidden="true">${l.mark}</b><span>${l.name}</span>${icon('out')}</button>`)}</div>`;
+/** 有自己的网址，所以按返回键、点空白处、Esc 都只是关掉它，回到列表原来的位置 */
+page('buy', 'mid', (id) => {
+  title(t('去哪家下单'));
+  if (!S.products) return fill(html`<div class="ghost"></div>`);
+  const p = product(Number(id)); if (!p || !linksOf(p).length) return location.replace('#/p/' + id); // 刚下架、链接刚撤掉：去详情页看怎么回事
+  fill(html`<a class="buy-what" href="#/p/${p.id}">${pic(p.images[0], '')}<span>${tx(p.name)}</span></a>${shops(p)}<p class="mute">${t('在店铺里付款发货')}</p>`);
+});
 page('events', 'mid', () => { title(t('在哪儿取货')); fill(pickEvent()); });
 
 /* ---------- 商品格 ---------- */
 function extra(p, fav) {
   const like = html`<button class="fav" data-act="fav" data-id="${p.id}" aria-pressed="${String(fav.has(p.id))}" aria-label="${t('喜欢')} ${tx(p.name)}">${icon('heart')}</button>`;
   if (S.mode === 'online' && !linksOf(p).length) return html`${like}<p class="soon-buy">${t('链接准备中')}</p>`;
-  if (S.mode === 'online') return html`${like}<div class="buys n${linksOf(p).length}">${linksOf(p).map((l) => html`<button class="buy ${l.kind}" data-leave="${l.url}" data-name="${l.name}" data-kind="${l.kind}" aria-label="${l.name}"><span>${l.name}</span><b aria-hidden="true">${l.mark}</b></button>`)}</div>`;
+  if (S.mode === 'online') { // 只放一个按钮：一家店直接去，几家店点开再选
+    const l = linksOf(p), one = l.length === 1 && l[0];
+    return html`${like}${one ? html`<button class="buy" data-leave="${one.url}" data-name="${one.name}" data-kind="${one.kind}" aria-label="${t('去下单')} ${tx(p.name)} ${one.name}">${t('去下单')}</button>` : html`<button class="buy" data-act="buy" data-id="${p.id}" aria-haspopup="dialog" aria-label="${t('去下单')} ${tx(p.name)}">${t('去下单')}</button>`}`;
+  }
   if (soldOut(p, S.event)) return like;
   if (p.skus.length === 1) return html`${like}<div class="quick">${step(p.skus[0].id, tx(p.name))}</div>`;
   return html`${like}<div class="quick"><button class="spec" data-act="spec" data-id="${p.id}" data-keep="${p.id}" aria-expanded="${String(openSpec === p.id)}"></button></div>${openSpec === p.id && html`<div class="specs">${specs(p)}</div>`}`;
 }
-const specs = (p) => html`<ul>${p.skus.map((s) => html`<li><span>${tx(s.specName)}<b class="num">${cost(s.price)}</b></span>${step(s.id, `${tx(p.name)} ${tx(s.specName)}`)}</li>`)}</ul>`;
+const specs = (p) => html`<ul>${p.skus.map((s) => html`<li><span>${s.image && pic(s.image)}${tx(s.specName)}<b class="num">${cost(s.price)}</b></span>${step(s.id, `${tx(p.name)} ${tx(s.specName)}`)}</li>`)}</ul>`;
 const card = (p, fav = new Set(getFav()), i = 9) => tile(p, { first: i < 4, out: S.mode === 'pickup' && soldOut(p, S.event), extra: extra(p, fav), href: '#/p/' + p.id });
 function drawSpecs() { // 多规格的按钮上显示这件商品一共加了几件
   for (const b of $$('.spec', view)) { const n = countOf(Number(b.dataset.id)); if (b.dataset.n === String(n)) continue; b.dataset.n = n; put(b, html`${t('选规格')}${n > 0 && html`<span class="dot">${n}</span>`}`); }
@@ -118,6 +131,7 @@ addEventListener('popstate', () => { if (modeOf() !== S.mode) setMode(modeOf(), 
 
 export const listActs = {
   events: () => go('#/events'),
+  buy: (b) => go('#/buy/' + b.dataset.id),
   city(b) { city = b.dataset.c; if ($('#sheet').open) fill(pickEvent()); else { shown = ''; drawList(); } },
   'pick-event'(b) { setEvent(Number(b.dataset.id)); S.cat = ''; if ($('#sheet').open) close(); drawList(); changed(); scrollTo({ top: 0, behavior: 'instant' }); },
   cat(b) { S.cat = b.dataset.c; S.page = 1; drawList(); toTop(); },

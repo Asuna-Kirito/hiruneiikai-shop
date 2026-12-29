@@ -7,10 +7,17 @@ import { email as checkEmail } from '../lib/validate.js';
 
 const MIN = 60000, HOUR = 60 * MIN;
 /** 不用登录就能访问的后台接口，只有这几个 */
-export const OPEN_ADMIN = new Set(['/api/admin/login', '/api/admin/forgot', '/api/admin/reset', '/api/admin/reset/check']);
+export const OPEN_ADMIN = new Set(['/api/admin/login', '/api/admin/forgot', '/api/admin/reset', '/api/admin/reset/check', '/api/admin/reset/email']);
 
 export function accountRoutes({ r, users, limiter, mailer, settings, secure, audit, faults }) {
   const me = ({ session, ...u }) => u;
+  /** 发绑定邮箱用的验证码。没开邮箱服务返回 false */
+  function sendCode(u, mail) {
+    users.freeEmail(u.id, mail);
+    if (!mailer.ready()) return false;
+    limiter.take('bind-1:' + u.id, 1, MIN, '刚发过，一分钟后再试'); limiter.take('bind:' + u.id, 5, HOUR);
+    return mailer.queue(mail, emailMail(users.issueCode('email', String(u.id), mail), u, mailer.who()), { ttl: RESET_TTL });
+  }
   r.add('POST', '/api/admin/login', async ({ req, res, ip }) => {
     const b = await readJson(req);
     const { user, token, device } = await users.login(req, ip, b.user, b.password).catch((e) => {
@@ -27,13 +34,21 @@ export function accountRoutes({ r, users, limiter, mailer, settings, secure, aud
     if (!mailer.ready()) return { mail: false }; // 没开通邮件：让超级管理员在「账号」里生成链接
     limiter.take('forgot:' + ip, 10, HOUR); limiter.take('forgot:' + mail, 3, HOUR);
     const u = users.byEmail(mail);
-    if (u) { const m = resetMail(u, `${settings.getMail().siteUrl}/admin/reset#${users.passwordLink(u.id, RESET_TTL)}`); mailer.queue(mail, m.subject, m.text, RESET_TTL); audit({ user: u }, '申请重设密码'); }
+    if (u) { mailer.queue(mail, resetMail(u, `${settings.getMail().siteUrl}/admin/reset#${users.passwordLink(u.id, RESET_TTL)}`, mailer.who()), { ttl: RESET_TTL }); audit({ user: u }, '申请重设密码'); }
     return { mail: true }; // 有没有这个账号都这么回
   });
-  r.add('POST', '/api/admin/reset/check', async ({ req, ip }) => { limiter.take('reset:' + ip, 60, 10 * MIN); return { username: users.readLink((await readJson(req)).token).username }; });
+  r.add('POST', '/api/admin/reset/check', async ({ req, ip }) => { limiter.take('reset:' + ip, 60, 10 * MIN); const u = users.readLink((await readJson(req)).token); return { username: u.username, hasEmail: !!u.email, mail: mailer.ready() }; });
+  /** 设密码时顺手绑找回邮箱：先把验证码发过去 */
+  r.add('POST', '/api/admin/reset/email', async ({ req, ip }) => {
+    limiter.take('reset:' + ip, 60, 10 * MIN);
+    const b = await readJson(req), u = users.readLink(b.token), mail = checkEmail(b.email);
+    return { sent: sendCode(u, mail) };
+  });
   r.add('POST', '/api/admin/reset', async ({ req, ip }) => {
     limiter.take('reset:' + ip, 60, 10 * MIN);
-    const b = await readJson(req), u = await users.useLink(b.token, b.password);
+    const b = await readJson(req), mail = checkEmail(b.email, { required: false });
+    // 开了邮箱服务就要验证码；没开的话没法验证，直接记下
+    const u = await users.useLink(b.token, b.password, (u) => { if (!mail || u.email) return; if (mailer.ready()) { if (users.useCode('email', String(u.id), b.code) !== mail) throw bad('邮箱改过了，重新获取验证码'); } users.setEmail(u.id, mail); });
     audit({ user: u }, '重设密码');
     return { username: u.username };
   });
@@ -47,9 +62,7 @@ export function accountRoutes({ r, users, limiter, mailer, settings, secure, aud
     const mail = checkEmail((await readJson(req)).email, { required: false });
     if (mail === req.user.email) return { done: true };
     if (!mail || !mailer.ready()) { users.setEmail(req.user.id, mail); audit(req, '改邮箱'); return { done: true }; }
-    limiter.take('bind:' + req.user.id, 5, HOUR);
-    const m = emailMail(users.issueCode('email', String(req.user.id), mail));
-    mailer.queue(mail, m.subject, m.text, RESET_TTL);
+    sendCode(req.user, mail);
     return { done: false };
   }, 'staff');
   r.add('POST', '/api/admin/me/email/code', async ({ req }) => { users.setEmail(req.user.id, users.useCode('email', String(req.user.id), (await readJson(req)).code)); audit(req, '改邮箱'); return { ok: true }; }, 'staff');

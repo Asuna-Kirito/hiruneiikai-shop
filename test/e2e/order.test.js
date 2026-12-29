@@ -111,8 +111,8 @@ test('开通邮件后：只记得邮箱，收验证码，一次找回名下全�
   const box = [], s = await boot(t, { app: { mailOptions: { send: async (c, m) => { box.push(m); } } } }), p = s.page; await s.product();
   await s.admin('PUT', '/mail', { on: true, host: 'h.example.com', port: 465, user: '', pass: '', from: 'a@example.com', siteUrl: s.base });
   await s.shop(); await s.buy(); await p.keyboard.press('Escape'); await s.closed(); await s.buy(p, '');
-  const q = await (await s.context()).newPage(); await s.shop('#/find', q); await q.fill('#find [name=email]', 'a@example.com'); await q.click('#find .btn'); await q.waitForSelector('#mailcode'); for (let i = 0; i < 50 && !box.some((m) => m.subject.startsWith('验证码')); i++) await nap(50);
-  await q.fill('#mailcode input', box.find((m) => m.subject.startsWith('验证码')).subject.slice(-6)); await q.click('#mailcode .btn'); await q.waitForFunction(() => document.querySelectorAll('.mine li').length === 2);
+  const q = await (await s.context()).newPage(); await s.shop('#/find', q); await q.fill('#find [name=email]', 'a@example.com'); await q.click('#find .btn'); await q.waitForSelector('#mailcode'); for (let i = 0; i < 50 && !box.some((m) => m.subject.includes('验证码 ')); i++) await nap(50);
+  await q.fill('#mailcode input', box.find((m) => m.subject.includes('验证码 ')).subject.slice(-6)); await q.click('#mailcode .btn'); await q.waitForFunction(() => document.querySelectorAll('.mine li').length === 2);
 });
 
 test('存图：电脑直接下载；苹果设备调系统分享；微信里长按', async (t) => {

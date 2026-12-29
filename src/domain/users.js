@@ -117,10 +117,12 @@ export function createUsers(db, { envUser, envPassword, limiter, salt, forceChan
     if (!u || u.disabled) throw new HttpError(410, 'LINK_EXPIRED', '链接已过期或用过了，重新要一个');
     return u;
   };
-  async function useLink(token, pw) {
+  /** bind 在同一个事务里做，用来顺手绑上找回邮箱：验证码不对，密码也不改 */
+  async function useLink(token, pw, bind = () => {}) {
     const u = readLink(token), next = await hash(checkPassword(pw, u));
     db.tx(() => {
       readLink(token); // 算哈希的时候可能已被用掉
+      bind(u);
       db.run('UPDATE users SET password=?, must_change=0, nudge=0 WHERE id=?', next, u.id);
       db.run("DELETE FROM tokens WHERE kind='password' AND subject=?", String(u.id));
       db.run('DELETE FROM sessions WHERE user_id=?', u.id); // 其他设备全部下线
@@ -215,12 +217,13 @@ export function createUsers(db, { envUser, envPassword, limiter, salt, forceChan
     db.run('UPDATE users SET username=? WHERE id=?', username, id);
   }
   function setName(id, name) { db.run('UPDATE users SET name=? WHERE id=?', text(name, '名字', 20), id); }
+  const freeEmail = (id, mail) => { if (mail && db.get('SELECT 1 FROM users WHERE email=? AND id<>?', mail, id)) throw bad('这个邮箱有人用了'); };
   function setEmail(id, v) {
     const mail = checkEmail(v, { required: false });
-    if (mail && db.get('SELECT 1 FROM users WHERE email=? AND id<>?', mail, id)) throw bad('这个邮箱有人用了');
+    freeEmail(id, mail);
     db.run('UPDATE users SET email=? WHERE id=?', mail, id);
   }
   const byEmail = (e) => db.get("SELECT * FROM users WHERE email<>'' AND email=? AND disabled=0", e);
   const sweep = () => { const n = Date.now(); db.run('DELETE FROM sessions WHERE expires_at<?', n); db.run('DELETE FROM tokens WHERE expires_at<?', n); };
-  return { confirm, login, check, logout, cookie, deviceCookie, sessions, kickOthers, passwordLink, readLink, useLink, issueCode, useCode, list, save, remove, changePassword, givePassword, nudged, setUsername, setName, setEmail, byEmail, sweep };
+  return { confirm, login, check, logout, cookie, deviceCookie, sessions, kickOthers, passwordLink, readLink, useLink, issueCode, useCode, list, save, remove, changePassword, givePassword, nudged, setUsername, setName, setEmail, freeEmail, byEmail, sweep };
 }

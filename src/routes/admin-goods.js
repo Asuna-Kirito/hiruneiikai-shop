@@ -2,6 +2,8 @@
 import { bad, HttpError, readJson } from '../lib/http.js';
 
 const BIG = 512 * 1024;
+/** 记在操作记录里的定时上架时间（北京时间） */
+const timed = (p) => (p.onAt ? `，定时 ${new Date(p.onAt + 288e5).toISOString().slice(5, 16).replace('T', ' ')} 上架` : '');
 /** 两个人同时改一样东西：打开编辑时的版本和现在的对不上，就不让后面的人悄悄盖掉前面的，告诉他是谁改的 */
 export function sameVersion(db, seen, now, actions, about = '') {
   if (seen === undefined || seen === now) return;
@@ -13,7 +15,7 @@ export function adminGoodsRoutes({ r, db, catalog, events, settings, live, audit
   r.add('GET', '/api/admin/products', ({ req }) => ({ products: catalog.list({ admin: true }).map((p) => (req.user.events ? { ...p, at: Object.fromEntries(Object.entries(p.at).filter(([e]) => req.user.events.includes(Number(e)))) } : p)) }), 'lead'); // 负责人看不到别场的库存
   r.add('GET', '/api/admin/templates', () => ({ templates: settings.getTpl() }));
   r.add('PUT', '/api/admin/templates', async ({ req }) => ({ templates: settings.saveTpl((await readJson(req, BIG)).templates) }));
-  r.add('POST', '/api/admin/products', async ({ req }) => { const product = catalog.save(null, await readJson(req, BIG)); live.catalogChanged(); audit(req, '新增商品', product.name); return { product }; });
+  r.add('POST', '/api/admin/products', async ({ req }) => { const product = catalog.save(null, await readJson(req, BIG)); live.catalogChanged(); audit(req, '新增商品', product.name + timed(product)); return { product }; });
   r.add('POST', '/api/admin/products/drafts', async ({ req }) => { const products = catalog.drafts((await readJson(req, BIG)).items); live.catalogChanged(); audit(req, '批量新增', `${products.length} 个`); return { products }; });
   r.add('PUT', '/api/admin/products/order', async ({ req }) => { catalog.reorder((await readJson(req, BIG)).ids); live.catalogChanged(); return { ok: true }; });
   r.add('PUT', '/api/admin/products/:id', async ({ req, params }) => {
@@ -21,7 +23,7 @@ export function adminGoodsRoutes({ r, db, catalog, events, settings, live, audit
     sameVersion(db, b.seen, old.updatedAt, ['编辑商品', '改价', '上架', '下架'], old.name);
     const product = catalog.save(id, b); live.catalogChanged();
     const moved = product.skus.flatMap((k) => { const o = old.skus.find((x) => x.id === k.id); return o && o.price !== k.price ? [`${k.specName} ${o.price / 100}→${k.price / 100}`] : []; });
-    audit(req, moved.length ? '改价' : '编辑商品', [product.name, ...moved].join(' '));
+    audit(req, moved.length ? '改价' : '编辑商品', [product.name, ...moved].join(' ') + (product.onAt !== old.onAt ? timed(product) : ''));
     return { product };
   });
   r.add('PATCH', '/api/admin/products/:id/status', async ({ req, params }) => {

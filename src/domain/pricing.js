@@ -22,7 +22,7 @@ export function parseItems(items) {
 export function price(db, { items, eventId, old = [], maxQty = 99 }) {
   const lines = [], info = [], problems = [], changes = [];
   const skus = items.map((it) => {
-    const sku = db.get(`SELECT s.id, s.product_id, s.spec_name, s.price, s.deleted, p.name, p.images, p.status, p.buy_limit, p.listed, x.stock, x.event_id IS NOT NULL AS here
+    const sku = db.get(`SELECT s.id, s.product_id, s.spec_name, s.price, s.image, s.deleted, p.name, p.images, p.status, p.buy_limit, p.listed, x.stock, x.event_id IS NOT NULL AS here
       FROM skus s JOIN products p ON p.id=s.product_id LEFT JOIN event_skus x ON x.sku_id=s.id AND x.event_id=? WHERE s.id=?`, eventId, it.skuId);
     if (!sku || !sku.listed) throw new HttpError(404, 'SKU_NOT_FOUND', '有商品规格不存在，请移出购物车后重试', { skuId: it.skuId });
     return sku;
@@ -41,7 +41,7 @@ export function price(db, { items, eventId, old = [], maxQty = 99 }) {
       subtotal += l.price * take;
       left -= take;
     }
-    const lockedQty = it.qty - left, image = JSON.parse(sku.images)[0] || '', onSale = sku.status === 'on' && !sku.deleted && !!sku.here;
+    const lockedQty = it.qty - left, image = sku.image || JSON.parse(sku.images)[0] || '', onSale = sku.status === 'on' && !sku.deleted && !!sku.here;
     const room = Math.max(0, (sku.buy_limit || maxQty) - (totals.get(sku.product_id) - it.qty));
     let problem = null;
     if (left > 0) {

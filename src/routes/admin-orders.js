@@ -25,10 +25,10 @@ export function adminOrderRoutes({ r, orders, reader, live, settings, catalog, d
     const out = orders.undoPickup(Number(params.id), req.user.events, whoIs(req.user)); live.orderChanged(out.order); return { ...out, order: trim(req.user, out.order) };
   }, 'staff');
   r.add('POST', '/api/admin/orders/:id/cancel', async ({ req, params }) => {
-    const order = orders.cancelByAdmin(Number(params.id), (await readJson(req)).note, whoIs(req.user), req.user.events); live.orderChanged(order); live.mailOrder(order, true); audit(req, '取消订单', `${order.orderNo} ${order.note}`); return { order };
+    const order = orders.cancelByAdmin(Number(params.id), (await readJson(req)).note, whoIs(req.user), req.user.events); live.orderChanged(order); live.mailOrder(order, true, true); audit(req, '取消订单', `${order.orderNo} ${order.note}`); return { order };
   }, 'lead');
   r.add('POST', '/api/admin/orders/:id/remove-item', async ({ req, params }) => {
-    const order = orders.removeItem(Number(params.id), await readJson(req), whoIs(req.user), req.user.events); live.orderChanged(order); live.mailOrder(order, true); audit(req, '拿掉商品', `${order.orderNo} ${order.note}`); return { order };
+    const order = orders.removeItem(Number(params.id), await readJson(req), whoIs(req.user), req.user.events); live.orderChanged(order); live.mailOrder(order, true, true); audit(req, '拿掉商品', `${order.orderNo} ${order.note}`); return { order };
   }, 'lead');
   r.add('POST', '/api/admin/orders/bulk-cancel', async ({ req }) => {
     const b = await readJson(req), done = orders.bulkCancel(b.ids, b.note, whoIs(req.user));

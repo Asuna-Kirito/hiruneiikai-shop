@@ -11,6 +11,7 @@ CREATE TABLE IF NOT EXISTS products (
   buy_limit   INTEGER NOT NULL DEFAULT 0,                  -- 每单限购，0 = 不限
   listed      INTEGER NOT NULL DEFAULT 0,                  -- 是否上架过；没上架过的草稿对外不可见
   online      INTEGER NOT NULL DEFAULT 0,                  -- 网上也卖。链接可以晚点再补
+  on_at       INTEGER NOT NULL DEFAULT 0,                  -- 定时上架的时间，0 = 没定
   created_at  INTEGER NOT NULL,
   updated_at  INTEGER NOT NULL
 );
@@ -22,6 +23,7 @@ CREATE TABLE IF NOT EXISTS skus (
   spec_name  TEXT    NOT NULL,
   price      INTEGER NOT NULL CHECK (price >= 0),
   position   INTEGER NOT NULL DEFAULT 0,
+  image      TEXT    NOT NULL DEFAULT '',                  -- 选中这个规格时显示的图，空的就用商品封面
   deleted    INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS ix_skus_product ON skus(product_id, deleted, position);
@@ -191,6 +193,9 @@ CREATE TABLE IF NOT EXISTS outbox (
   body     TEXT    NOT NULL,
   tries    INTEGER NOT NULL DEFAULT 0,
   next_at  INTEGER NOT NULL,
+  sender   TEXT    NOT NULL DEFAULT '',                    -- 用哪个地址发，空的用设置里的发件地址
+  reply_to TEXT    NOT NULL DEFAULT '',                    -- 收件人点“回复”时回到哪
+  ref      INTEGER NOT NULL DEFAULT 0,                     -- 对应 replies 的哪一条，发完回去改状态
   expires_at INTEGER NOT NULL                              -- 过了这个时间就不必再发
 );
 
@@ -206,6 +211,17 @@ CREATE TABLE IF NOT EXISTS feedback (
   done    INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS ix_feedback ON feedback(done, id DESC);
+-- 在后台写给顾客的回信
+CREATE TABLE IF NOT EXISTS replies (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  feedback_id INTEGER NOT NULL,
+  at          INTEGER NOT NULL,
+  who         TEXT    NOT NULL DEFAULT '',
+  mail_to     TEXT    NOT NULL,
+  body        TEXT    NOT NULL,
+  state       TEXT    NOT NULL DEFAULT 'wait'               -- wait 在发 / sent 发出去了 / fail 没发出去
+);
+CREATE INDEX IF NOT EXISTS ix_replies ON replies(feedback_id, id);
 
 CREATE TABLE IF NOT EXISTS audit (
   id     INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -251,6 +267,15 @@ CREATE TABLE IF NOT EXISTS media (
   name       TEXT    PRIMARY KEY,                          -- 内容哈希.扩展名，同图只存一份
   original   TEXT    NOT NULL DEFAULT '',                  -- 原文件名，仅后台显示
   size       INTEGER NOT NULL,
+  folder     INTEGER NOT NULL DEFAULT 0,                   -- 在哪个文件夹，0 = 没分类
   created_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS ix_media_time ON media(created_at DESC, name);
+CREATE INDEX IF NOT EXISTS ix_media_folder ON media(folder, created_at DESC, name);
+-- 图片的文件夹，可以一层套一层。parent 0 = 最外层
+CREATE TABLE IF NOT EXISTS folders (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  parent     INTEGER NOT NULL DEFAULT 0,
+  name       TEXT    NOT NULL,
+  created_at INTEGER NOT NULL
+);

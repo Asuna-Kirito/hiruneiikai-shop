@@ -1,4 +1,5 @@
-/* 老库升级。版本号存在 PRAGMA user_version 里：0 = 展会功能之前的库（或空库），2 = 展会、账号，3 = 公告、多语言，4 = 场次负责人、临时账号、订单留痕，5 = 归档、独立的公告、网购开关、手动售罄 */
+/* 老库升级。版本号存在 PRAGMA user_version 里：0 = 展会功能之前的库（或空库），2 = 展会、账号，3 = 公告、多语言，4 = 场次负责人、临时账号、订单留痕，5 = 归档、独立的公告、网购开关、手动售罄，6 = 图片文件夹、规格配图、定时上架、给反馈回信。
+   只加列、加表，从不改掉已经填好的内容：每一步都要先看是从哪个版本升上来的 */
 import { randomBytes } from 'node:crypto';
 import { readdirSync, rmSync } from 'node:fs';
 import path from 'node:path';
@@ -6,7 +7,7 @@ import { fromText } from '../domain/doc.js';
 
 /** 以前自带的隐私说明。没改过的会换成 domain/privacy.js 里的正式版 */
 export const PRIVACY_V1 = '邮箱是选填的，只用来找回订单。不发广告，不给任何人，订单结束 30 天后自动从我们这里删除。\n\n订单只记你买了什么、取件码和时间，不需要名字和电话。\n\n为防止刷单，订单里会存一个网络来源标记，从它还原不出 IP 地址。\n\n想提前删除，用「反馈问题」把订单号告诉我们。';
-export const VERSION = 5;
+export const VERSION = 6;
 
 const has = (raw, t) => !!raw.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(t);
 const addColumn = (raw, t, col, def) => {
@@ -20,7 +21,7 @@ export function migrate(raw, schema, file) {
     raw.prepare('VACUUM INTO ?').run(`${file}.v${from || 1}-${Date.now()}.bak`); // 升级前留一份原样的
     tidyBaks(file);
     raw.exec('PRAGMA foreign_keys=OFF; BEGIN IMMEDIATE');
-    try { if (from === 0) toV2(raw, schema); if (from < 3) toV3(raw); if (from < 4) toV4(raw); columnsV5(raw); raw.exec(schema); newsToPosts(raw); askBirthday(raw); raw.exec(`PRAGMA user_version=${VERSION}; COMMIT`); } catch (e) { raw.exec('ROLLBACK'); throw e; }
+    try { if (from === 0) toV2(raw, schema); if (from < 3) toV3(raw); if (from < 4) toV4(raw); columns(raw); raw.exec(schema); if (from < 5) { newsToPosts(raw); askBirthday(raw); } raw.exec(`PRAGMA user_version=${VERSION}; COMMIT`); } catch (e) { raw.exec('ROLLBACK'); throw e; }
     raw.exec('PRAGMA foreign_keys=ON');
     return;
   }
@@ -38,7 +39,7 @@ function toV2(raw, schema) {
     ['order_items', 'held', 'INTEGER NOT NULL DEFAULT 1'],
   ]) addColumn(raw, t, c, d);
   if (has(raw, 'audit')) addColumn(raw, 'audit', 'who', "TEXT NOT NULL DEFAULT ''");
-  columnsV5(raw); // 下面建索引要用到
+  columns(raw); // 下面建索引要用到
   for (const i of ['ux_orders_active_code', 'ix_orders_status', 'ix_orders_created', 'ix_items_order', 'ix_orders_time', 'ix_orders_picked']) raw.exec(`DROP INDEX IF EXISTS ${i}`);
   raw.exec('DROP TABLE IF EXISTS sessions');
   raw.exec(schema);
@@ -88,7 +89,12 @@ function toV4(raw) {
   if (p) { p.body = PRIVACY_V1; raw.prepare("UPDATE config SET data=? WHERE k='site'").run(JSON.stringify(s)); }
 }
 
-function columnsV5(raw) {
+/** 后来加的列。老库没有就补上，已经有的不动 */
+function columns(raw) {
+  for (const [t, c, d] of [
+    ['products', 'on_at', 'INTEGER NOT NULL DEFAULT 0'], ['skus', 'image', "TEXT NOT NULL DEFAULT ''"], ['media', 'folder', 'INTEGER NOT NULL DEFAULT 0'],
+    ['outbox', 'sender', "TEXT NOT NULL DEFAULT ''"], ['outbox', 'reply_to', "TEXT NOT NULL DEFAULT ''"], ['outbox', 'ref', 'INTEGER NOT NULL DEFAULT 0'],
+  ]) if (has(raw, t)) addColumn(raw, t, c, d);
   addColumn(raw, 'orders', 'archived_at', 'INTEGER NOT NULL DEFAULT 0');
   if (has(raw, 'products')) { // 已经填了网购链接的，就是网上在卖的
     const fresh = !raw.prepare('PRAGMA table_info(products)').all().some((c) => c.name === 'online');

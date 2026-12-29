@@ -48,7 +48,7 @@ test('开通邮件：下单发取件码；找回要先收验证码；错 5 次�
   assert.deepEqual((await guest('POST', '/api/orders/find', { email: 'nobody@example.com' })).json, { kind: 'code', email: 'nobody@example.com' }, '没有订单也这么回，不透露');
   assert.deepEqual((await guest('POST', '/api/orders/find', { email: 'a@example.com' })).json, { kind: 'code', email: 'a@example.com' });
   assert.equal((await guest('POST', '/api/orders/find', { email: 'a@example.com' })).status, 429, '一分钟只发一次');
-  const c = (await until(() => box.find((x) => x.subject.startsWith('验证码')))).subject.slice(-6), use = (x) => guest('POST', '/api/orders/find/code', { email: 'a@example.com', code: x });
+  const c = (await until(() => box.find((x) => x.subject.includes('验证码 ')))).subject.slice(-6), use = (x) => guest('POST', '/api/orders/find/code', { email: 'a@example.com', code: x });
   assert.ok(!box.some((x) => x.to === 'nobody@example.com'));
   assert.equal(code(await use(c === '000000' ? '000001' : '000000')), 'BAD_CODE');
   assert.equal((await use(c)).json.orders.length, 2);
@@ -56,7 +56,7 @@ test('开通邮件：下单发取件码；找回要先收验证码；错 5 次�
 
   const again = async () => { app.db.run('DELETE FROM tokens'); box.length = 0; };
   await again();
-  const { issue } = { issue: async (q) => { await guest('POST', '/api/orders/find', { email: q }); return (await until(() => box.find((x) => x.to === q && x.subject.startsWith('验证码')))).subject.slice(-6); } };
+  const { issue } = { issue: async (q) => { await guest('POST', '/api/orders/find', { email: q }); return (await until(() => box.find((x) => x.to === q && x.subject.includes('验证码 ')))).subject.slice(-6); } };
   await order(items, { email: 'b@example.com' });
   const c2 = await issue('b@example.com'), use2 = (x) => guest('POST', '/api/orders/find/code', { email: 'b@example.com', code: x });
   for (let i = 0; i < 5; i++) await use2(c2 === '111111' ? '222222' : '111111');

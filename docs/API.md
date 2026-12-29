@@ -51,7 +51,7 @@ POST /api/orders        请求头 X-Visitor-Id：浏览器生成的随机 ID（�
 
 | 方法 | 路径 | 权限 |
 |---|---|---|
-| POST | `/api/admin/login` `/forgot` `/reset` `/reset/check` | 不用登录 |
+| POST | `/api/admin/login` `/forgot` `/reset` `/reset/check`，`/reset/email` `{token, email}` 给找回邮箱发验证码；`/reset` 可以带 `email` `code` 顺手绑上 | 不用登录 |
 | POST | `/api/admin/logout` | 取货员 |
 | GET PUT | `/api/admin/me`，PUT `/me/password` `/me/email`，POST `/me/email/code` `/me/kick` | 取货员 |
 | | 取货员和场次负责人（`lead`）只返回、只能操作自己的展会，别场一律 `404`。`orders` 每笔带 `log`：`{at, who, action, detail}` | |
@@ -66,8 +66,9 @@ POST /api/orders        请求头 X-Visitor-Id：浏览器生成的随机 ID（�
 | GET POST | `/api/admin/products`，PUT DELETE `/products/:id`，PATCH `/products/:id/status`，PUT `/products/order`，POST `/products/drafts` | |
 | POST | `/api/admin/events`，PUT DELETE `/events/:id`，GET PUT `/events/:id/goods`，POST `/events/:id/copy`，PUT `/events/:id/accepting` | |
 | GET | `/api/admin/settings`，PUT `/site` `/accepting` `/follow` `/rules` | |
-| POST | `/api/admin/upload`，`/upload/:name/thumb?size=s`（或 `xs`），GET `/media`，DELETE `/media/:name` | |
-| GET | `/api/admin/feedback?done=1`，PATCH DELETE `/feedback/:id` | |
+| POST | `/api/admin/upload`，`/upload/:name/thumb?size=s`（或 `xs`），GET `/media?folder=&q=&before=`（`folder` 0 是没分类的，不写是全部；`before` 是上一页最后一张的 `时间_名字`），PATCH `/media/:name` `{original}`，DELETE `/media/:name`，POST `/media/move` `{names, folder}`。上传时 `?folder=` 直接放进文件夹 | |
+| GET POST | `/api/admin/folders` `{name, parent}`，PATCH DELETE `/folders/:id`。删文件夹时里面的东西挪到上一层 | |
+| GET | `/api/admin/feedback?done=1`，PATCH DELETE `/feedback/:id`，POST `/feedback/:id/reply` `{body}` 发回信。没开邮箱服务返回 `409 MAIL_OFF` | |
 | GET POST | `/api/admin/users`，PUT DELETE `/users/:id`，POST `/users/:id/link` | 超级管理员 |
 | POST | `/api/admin/orders/archive` `{ids, on}` 或 `{all: true, event?}` | 场次负责人 |
 | POST | `/api/admin/orders/delete` `{ids}`，待取的返回 `409 STILL_PENDING` | |
@@ -88,7 +89,7 @@ POST /api/orders        请求头 X-Visitor-Id：浏览器生成的随机 ID（�
 | GET PUT | `/api/admin/translator` | 超级管理员 |
 | GET PUT | `/api/admin/mail`，POST `/mail/test`；GET `/audit` | 超级管理员 |
 
-保存商品：`events` 是在卖的展会 ID 列表，不传表示不改；规格的 `stock` 是 `{展会ID: 数量或 null}`，没写到的展会保持原样，避免把刚卖掉的数量写回去。
+保存商品：规格的 `image` 是这个规格的图，不传表示不改。`status` 为 `off` 时可以带 `onAt`（毫秒），到点自动上架。`events` 是在卖的展会 ID 列表，不传表示不改；规格的 `stock` 是 `{展会ID: 数量或 null}`，没写到的展会保持原样，避免把刚卖掉的数量写回去。
 
 ```json
 PUT /api/admin/products/3

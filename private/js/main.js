@@ -10,12 +10,12 @@ import { pageStats, statActs } from '/admin/js/stats.js';
 import { drawProducts, editProduct, goods, loadProducts, pageProducts, productActs } from '/admin/js/products.js';
 import { eventActs, pageEvents } from '/admin/js/events.js';
 import { dirty, homeActs, pageHome } from '/admin/js/home.js';
-import { mediaActs, pageMedia } from '/admin/js/media.js';
+import { leaveMedia, pageMedia } from '/admin/js/media.js';
 import { pagePosts, postActs, writing } from '/admin/js/posts.js';
 import { feedbackActs, pageFeedback, refreshFeedback } from '/admin/js/feedback.js';
 import { pageUsers, userActs } from '/admin/js/users.js';
 import { backupActs, pageBackup, uploading } from '/admin/js/backup.js';
-import { forceChange, meActs, nudge, pageMe } from '/admin/js/me.js';
+import { askMail, forceChange, meActs, nudge, pageMe } from '/admin/js/me.js';
 import { pageSettings } from '/admin/js/settings.js';
 import { pageTr, trActs, trDirty } from '/admin/js/translate.js';
 
@@ -28,7 +28,7 @@ const PAGES = {
 /** 按用途分组：天天用的卖货在最上，其次是顾客看到的内容，最后是偶尔才动的管理 */
 const GROUPS = { 卖货: ['orders', 'products', 'events', 'stats'], 内容: ['posts', 'home', 'media', 'translate'], 管理: ['feedback', 'users', 'settings', 'backup', 'me'] };
 const acts = {
-  ...statActs, ...orderActs, ...productActs, ...eventActs, ...homeActs, ...postActs, maint, ...mediaActs, ...feedbackActs, ...userActs, ...meActs, ...trActs, ...backupActs,
+  ...statActs, ...orderActs, ...productActs, ...eventActs, ...homeActs, ...postActs, maint, ...feedbackActs, ...userActs, ...meActs, ...trActs, ...backupActs,
   async logout() {
     if ((dirty() || writing() || trDirty()) && !(await ask({ title: '还有没保存的内容', body: '现在退出，这些修改只留在这台设备上。', ok: '仍然退出', danger: true }))) return;
     if (read().queue.length && !(await ask({ title: `还有 ${read().queue.length} 笔取货没同步`, body: '现在退出会丢掉这些记录。等网络恢复、同步完再退。', ok: '仍然退出', danger: true }))) return; try { await api('POST', '/api/admin/logout', {}); } catch {} forget(); leaving = true; location.reload(); },
@@ -66,6 +66,7 @@ function render() {
   ctx.menu();
   if (a === 'products' && last === 'products' && goods.list.length) { if (b) editProduct(b); else $('dialog.panel')?.close(); return; }
   $$('dialog.panel, dialog.pop').forEach((d) => d.remove()); // 换页（包括按返回）时，上一页的弹窗不留着
+  if (last === 'media') leaveMedia();
   last = a; scrollTo(0, 0);
   PAGES[a][3](b);
 }
@@ -108,7 +109,7 @@ const start = () => api('GET', '/api/admin/me').then(async ({ user }) => {
   if (can('admin')) { const s = await api('GET', '/api/admin/settings'); ctx.site = s.site; ctx.feedback = s.feedback; ctx.mail = s.mail; ctx.maint = s.maint; ctx.img = s.img; } else ctx.site = (await rawApi('GET', '/api/site')).site;
   render(); connect();
   if (where() !== 'orders') loadOrders();
-  if (user.nudge) nudge();
+  if (user.nudge) nudge(); else setTimeout(askMail, 600);
 }).catch((e) => {
   const a = read();
   if (!lost(e) || !a.me) return fail(e);

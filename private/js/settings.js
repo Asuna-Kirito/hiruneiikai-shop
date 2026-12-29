@@ -95,17 +95,21 @@ async function mail(el) {
   let r;
   try { r = await api('GET', '/api/admin/mail'); } catch (e) { return fail(e); }
   const m = r.mail, s = r.status;
-  const f = form(el, html`<section class="box"><h2>邮箱服务</h2>${sw('on', m.on, '开启')}<p class="hint">没开也不影响下单。开了以后：下单自动发取件码到顾客邮箱，用邮箱找回订单要先收验证码，后台账号能自己重设密码。</p>${s.lastError && html`<p class="warnbox">最近一封没发出去：${s.lastError}</p>`}
-      <div class="two">${field('发件地址', input('from', m.from, 'type="email" placeholder="shop@你的域名"'))}${field('网站地址', input('siteUrl', m.siteUrl || location.origin, 'inputmode="url"'), '邮件里的链接用它开头')}</div>
+  const f = form(el, html`<section class="box"><h2>发信</h2>${sw('on', m.on, '开启邮箱服务')}<p class="hint">没开也不影响下单。开了以后，用邮箱找回订单要先收验证码，后台账号能自己重设密码。</p>${s.lastError && html`<p class="warnbox">最近一封没发出去：${s.lastError}</p>`}
+      <div class="two">${field('发件地址', input('from', m.from, 'type="email" placeholder="noreply@你的域名"'))}${field('网站地址', input('siteUrl', m.siteUrl || location.origin, 'inputmode="url"'), '邮件里的链接用它开头')}</div>
       <div class="two">${field('SMTP 服务器', input('host', m.host, 'autocomplete="off" placeholder="smtp.example.com"'))}${field('端口', input('port', m.port, 'inputmode="numeric" maxlength="5"'), '一般是 465')}</div>
-      <div class="two">${field('登录账号', input('user', m.user, 'autocomplete="off"'), '通常就是发件地址')}${field('密码或授权码', input('pass', '', `type="password" autocomplete="new-password" placeholder="${m.hasPass ? '已保存，不改就留空' : ''}"`), 'QQ、163 邮箱要填授权码，不是登录密码')}</div></section>`,
-  async (x) => { await api('PUT', '/api/admin/mail', { on: x.on.checked, host: x.host.value.trim(), port: whole(x, 'port', '端口'), user: x.user.value.trim(), pass: x.pass.value, from: x.from.value.trim(), siteUrl: x.siteUrl.value }); await mail(el); });
+      <div class="two">${field('登录账号', input('user', m.user, 'autocomplete="off"'), '通常就是发件地址')}${field('密码或授权码', input('pass', '', `type="password" autocomplete="new-password" placeholder="${m.hasPass ? '已保存，不改就留空' : ''}"`), 'QQ、163 邮箱要填授权码，不是登录密码')}</div></section>
+    <section class="box"><h2>给顾客的确认信</h2><p class="mailnow"><b class="num">${s.sent}</b>封　最近 24 小时发出${s.orders > 0 && `，其中确认信 ${s.orders} 封`}${s.waiting > 0 && `，还有 ${s.waiting} 封在排队`}</p>${sw('orders', m.orders, '下单、改单时发确认信')}<p class="hint">关掉后，验证码、重设密码、摊主取消订单的通知照常发。</p>
+      ${field('24 小时内最多发几封', input('orderMax', m.orderMax, 'inputmode="numeric" maxlength="6"'), '到了就自动停发确认信，把剩下的额度留给验证码和重设密码。Brevo 免费版一天 300 封，建议填 250；0 为不限')}</section>
+    <section class="box"><h2>反馈和报错</h2>${field('发到哪个邮箱', input('notify', m.notify, 'type="email" placeholder="admin@你的域名" autocomplete="off"'), '留空就不发，后台照样看得到')}<div class="sws">${sw('onFeedback', m.onFeedback, '有新反馈时通知我')}${sw('onFault', m.onFault, '网站出错时通知我')}</div><p class="hint">反馈一小时最多 10 封，报错一小时最多 5 封。</p>
+      ${field('回信用哪个地址发', input('replyFrom', m.replyFrom, 'type="email" placeholder="跟发件地址一样" autocomplete="off"'), '在「反馈」里写的回信用它发出，对方再回复会到上面那个邮箱。用 Brevo 的话，先在它的 Senders 里加上这个地址')}</section>`,
+  async (x) => { await api('PUT', '/api/admin/mail', { on: x.on.checked, host: x.host.value.trim(), port: whole(x, 'port', '端口'), user: x.user.value.trim(), pass: x.pass.value, from: x.from.value.trim(), siteUrl: x.siteUrl.value, orders: x.orders.checked, orderMax: whole(x, 'orderMax', '封数'), notify: x.notify.value.trim(), onFeedback: x.onFeedback.checked, onFault: x.onFault.checked, replyFrom: x.replyFrom.value.trim() }); ctx.mail = x.on.checked; await mail(el); });
   f.from.onchange = () => { const d = f.from.value.split('@')[1]; if (HOSTS[d] && !f.host.value) f.host.value = HOSTS[d]; if (!f.user.value) f.user.value = f.from.value; };
   const box = document.createElement('section');
   box.className = 'box';
-  put(box, html`<h2>试发一封</h2><p class="hint">先保存上面的设置，再点发送。</p><form class="codes">${input('to', ctx.me.email, 'type="email" required aria-label="收件地址" placeholder="你自己的邮箱"')}<button class="btn sm">发送</button></form>`);
+  put(box, html`<h2>试发一封</h2><p class="hint">先保存上面的设置，再点发送。</p><form class="codes">${input('to', m.notify || ctx.me.email, 'type="email" required aria-label="收件地址" placeholder="你自己的邮箱"')}${m.replyFrom && html`<select name="reply" aria-label="用哪个地址发">${opts([['', '用发件地址发'], ['1', '用回信地址发']], '')}</select>`}<button class="btn sm">发送</button></form>`);
   el.append(box);
-  $('form', box).onsubmit = (e) => { e.preventDefault(); busy($('.btn', box), () => api('POST', '/api/admin/mail/test', { to: e.target.to.value }).then(() => toast('发出去了，看看收件箱')).catch(fail)); };
+  $('form', box).onsubmit = (e) => { e.preventDefault(); busy($('.btn', box), () => api('POST', '/api/admin/mail/test', { to: e.target.to.value, reply: e.target.reply?.value === '1' }).then(() => toast('发出去了，看看收件箱')).catch(fail)); };
 }
 /** 翻译接口：填了以后，新写的内容会自己翻成英文、日文 */
 const READY = { deepseek: ['DeepSeek', 'https://api.deepseek.com/v1', 'deepseek-chat'], qwen: ['通义千问', 'https://dashscope.aliyuncs.com/compatible-mode/v1', 'qwen-plus'], other: ['其他（兼容 OpenAI 格式）', '', ''] };

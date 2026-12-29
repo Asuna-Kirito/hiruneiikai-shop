@@ -1,15 +1,20 @@
-/* 拖动排序：鼠标、触屏、键盘方向键 */
+/* 拖动排序：鼠标、触屏、键盘方向键。data-drag="hold" 的（一大片图片）在触屏上要先按住一下，不然手指划过就没法滚页面 */
 export function sortable(box, done) {
   const items = () => [...box.children].filter((x) => x.querySelector('[data-drag]') || x.matches('[data-drag]'));
+  const scrollerOf = (el) => { for (let x = el.parentElement; x && x !== document.body; x = x.parentElement) if (x.scrollHeight > x.clientHeight + 4 && /auto|scroll/.test(getComputedStyle(x).overflowY)) return x; return null; };
+  let holding = false; box.addEventListener('touchmove', (e) => { if (holding) e.preventDefault(); }, { passive: false }); // 要一开始就登记，临时加的拦不住滚动
   box.addEventListener('pointerdown', (e) => {
     const h = e.target.closest('[data-drag]');
     if (!h || e.button || e.target.closest('button:not([data-drag])')) return;
     const it = items().find((x) => x.contains(h));
-    let x0 = e.clientX, y0 = e.clientY, on = false;
-    const before = items().indexOf(it);
+    let x0 = e.clientX, y0 = e.clientY, on = false, timer = 0;
+    const before = items().indexOf(it), hold = h.dataset.drag === 'hold' && e.pointerType === 'touch', host = scrollerOf(box);
+    const lift = (id) => { on = true; it.classList.add('lift'); try { it.setPointerCapture(id); } catch { /* 手指已经抬起来了 */ } };
+    if (hold) timer = setTimeout(() => { timer = 0; holding = true; lift(e.pointerId); navigator.vibrate?.(12); }, 280);
     const move = (m) => {
+      if (hold && !on) { if (Math.hypot(m.clientX - x0, m.clientY - y0) > 9) stop(); return; }
       if (!on && Math.hypot(m.clientX - x0, m.clientY - y0) < 5) return;
-      if (!on) { on = true; it.classList.add('lift'); it.setPointerCapture(m.pointerId); }
+      if (!on) lift(m.pointerId);
       const r0 = it.getBoundingClientRect();
       for (const o of items()) {
         if (o === it) continue;
@@ -24,10 +29,12 @@ export function sortable(box, done) {
         }
       }
       it.style.transform = `translate(${m.clientX - x0}px,${m.clientY - y0}px)`;
-      if (m.clientY < 60) scrollBy(0, -12); else if (m.clientY > innerHeight - 90 && r0.bottom < document.documentElement.scrollHeight) scrollBy(0, 12);
+      if (host) { const b = host.getBoundingClientRect(), was = host.scrollTop; if (m.clientY < b.top + 50) host.scrollBy(0, -10); else if (m.clientY > b.bottom - 50) host.scrollBy(0, 10); y0 -= host.scrollTop - was; }
+      else if (m.clientY < 60) scrollBy(0, -12); else if (m.clientY > innerHeight - 90 && r0.bottom < document.documentElement.scrollHeight) scrollBy(0, 12);
     };
+    const stop = () => { clearTimeout(timer); holding = false; removeEventListener('pointermove', move); };
     const end = () => {
-      removeEventListener('pointermove', move);
+      stop();
       it.classList.remove('lift'); it.style.transform = '';
       if (on && items().indexOf(it) !== before) done(items());
     };
