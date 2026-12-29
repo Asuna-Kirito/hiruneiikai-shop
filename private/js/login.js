@@ -4,10 +4,11 @@ import { busy } from '/js/lib/ui.js';
 
 
 const f = $('#f'), g = $('#g'), swap = (on) => { g.hidden = !on; f.hidden = on; $('input', on ? g : f).focus(); };
+// 登录页和后台是同一个网址，登录后要重新加载。用 replace 不行：网址后面带着 #/orders 时，浏览器只当成页内跳转，停在登录页不动
 f.addEventListener('submit', (e) => {
   e.preventDefault();
   $('.err', f).textContent = '';
-  busy($('.btn', f), () => api('POST', '/api/admin/login', { user: f.user.value, password: f.password.value }).then(() => location.replace('/admin' + location.hash)).catch((x) => {
+  busy($('.btn', f), () => api('POST', '/api/admin/login', { user: f.user.value, password: f.password.value }).then(() => location.reload()).catch((x) => {
     $('.err', f).textContent = x.message + (x.retryAfter ? `，${Math.ceil(x.retryAfter / 60)} 分钟后再试` : '');
     f.password.select();
   }));
