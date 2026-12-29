@@ -57,6 +57,16 @@ jobs:
         with: { node-version: 26.15.1 }
       - run: npm ci && npm run pack
       - run: bash test/linux/from-live.sh
+  debian13:
+    if: ${{ inputs.only == '' || inputs.only == 'debian13' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 26.15.1 }
+      - run: npm ci && npm run pack
+      - run: bash test/linux/debian13.sh
   docker-deploy:
     if: ${{ inputs.only == '' || inputs.only == 'docker-deploy' }}
     runs-on: ubuntu-24.04

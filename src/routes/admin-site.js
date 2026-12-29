@@ -1,14 +1,15 @@
 /* 主页、关注、规则、邮箱、图片、反馈、服务器状态 */
 import { readdir, stat, statfs } from 'node:fs/promises';
 import path from 'node:path';
-import { HttpError, readBody, readJson } from '../lib/http.js';
+import { bad, HttpError, readBody, readJson } from '../lib/http.js';
+import { ipText } from '../domain/guard.js';
 import { sameVersion } from './admin-goods.js';
 import { email as checkEmail } from '../lib/validate.js';
 import { known } from '../domain/glossary.js';
 import { PRIVACY } from '../domain/privacy.js';
 
 const BIG = 512 * 1024;
-export function adminSiteRoutes({ r, settings, media, feedback, mailer, live, audit, adm, pub, db, limiter, dataDir, backupDir, health, vitals, faults }) {
+export function adminSiteRoutes({ r, settings, media, feedback, mailer, live, audit, adm, pub, db, limiter, dataDir, backupDir, health, vitals, faults, guard }) {
   r.add('GET', '/api/admin/stream', ({ req, res }) => adm.connect(req, res), 'staff');
   const seen = () => Object.fromEntries(['site', 'follow', 'rules', 'tr'].map((k) => [k, settings.rev(k)])), same = (b, k, action) => sameVersion(db, b.seen, settings.rev(k), [action]);
   r.add('GET', '/api/admin/settings', () => ({ site: settings.getSite(), follow: settings.getFollow(), rules: settings.getRules(), mail: settings.getMail().on, maint: settings.getMaint(), img: settings.getImg(), privacy: PRIVACY, feedback: feedback.open(), seen: seen() }));
@@ -53,6 +54,22 @@ export function adminSiteRoutes({ r, settings, media, feedback, mailer, live, au
   r.add('GET', '/api/admin/feedback', ({ query }) => ({ feedback: feedback.list(query.get('done') === '1'), open: feedback.open() }));
   r.add('PATCH', '/api/admin/feedback/:id', async ({ req, params }) => { feedback.setDone(Number(params.id), (await readJson(req)).done === true); return { open: feedback.open() }; });
   r.add('DELETE', '/api/admin/feedback/:id', ({ params }) => { feedback.remove(Number(params.id)); return { open: feedback.open() }; });
+
+  /* ---------- 封禁 ---------- */
+  r.add('GET', '/api/admin/bans', ({ query, ip }) => ({ ...guard.list({ ip: String(query.get('ip') || '').slice(0, 60), before: Number(query.get('before')) || undefined }), busy: guard.busy(), allow: guard.allow(), mine: ipText(ip) }));
+  r.add('POST', '/api/admin/bans/allow', async ({ req }) => { const b = await readJson(req), x = guard.allowAdd(b.ip, String(b.note || '').replace(/\s+/g, ' ').trim().slice(0, 40), req.user.username); audit(req, '加 IP 白名单', x); return { ok: true }; });
+  r.add('POST', '/api/admin/bans/allow/drop', async ({ req }) => { const { ip } = await readJson(req); if (guard.allowDrop(ip)) audit(req, '移出 IP 白名单', String(ip)); return { ok: true }; });
+  r.add('POST', '/api/admin/bans', async ({ req, ip }) => {
+    const b = await readJson(req), hours = Number(b.hours);
+    if (![0, 1, 24, 168, 720].includes(hours)) throw bad('封多久不正确');
+    const key = guard.ban(b.ip, hours, String(b.reason || '').replace(/\s+/g, ' ').trim().slice(0, 100), req.user.username, ip);
+    audit(req, '封禁 IP', ipText(key)); return { ok: true };
+  });
+  r.add('DELETE', '/api/admin/bans/:id', ({ req, params }) => {
+    const key = guard.find(Number(params.id)); if (!key) throw new HttpError(404, 'NOT_FOUND', '没有这条记录');
+    if (guard.end(key, req.user.username)) audit(req, '解封 IP', ipText(key));
+    return { ok: true };
+  });
 
   r.add('GET', '/api/admin/system', async () => {
     const size = (f) => stat(f).then((x) => x.size, () => 0);

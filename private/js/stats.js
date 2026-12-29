@@ -1,5 +1,6 @@
 /* 数据：走势、排行、各场对比、库存预警、服务器状态 */
 import { $, $$, html, icon, put, raw, when, yuan } from '/js/lib/dom.js';
+import { ask, toast } from '/js/lib/ui.js';
 import { api, can, ctx, DAY, dayText, eventBox, fail, loadEvents, rangeBox, span, view } from '/admin/js/core.js';
 import { chart } from '/admin/js/chart.js';
 
@@ -17,7 +18,7 @@ export async function pageStats(quiet) {
   let d, sys;
   try { [d, sys] = await Promise.all([api('GET', `/api/admin/stats?from=${from || now - 1095 * DAY}&to=${to || now}&event=${f.event}`), can('admin') ? api('GET', '/api/admin/system') : null]); } catch (e) { return fail(e); }
   if (my !== seq || !$('#sb')) return;
-  const logOn = $('#logs')?.open, faultOn = $('#faults')?.open, at = $('.showrow .showgrid')?.scrollLeft || 0;
+  const logOn = $('#logs')?.open, faultOn = $('#faults')?.open, banOn = $('#bans')?.open, at = $('.showrow .showgrid')?.scrollLeft || 0;
   const num = (n, v) => html`<div><span>${n}</span><b>${v}</b></div>`, rank = (l, key) => { const max = l[0]?.[key] || 1; return html`<ul class="rank">${l.map((x) => html`<li><span>${x.name || '–'}</span><span class="num">${x[key]} ${key === 'qty' ? '件' : '笔'}　${yuan(x.amount)}</span><i style="--w:${(x[key] / max * 100).toFixed(1)}%"></i></li>`)}</ul>`; };
   const mb = (n) => (n > 1e9 ? (n / 1e9).toFixed(1) + ' GB' : Math.round(n / 1e6) + ' MB'), hrs = (s) => (s > 86400 ? Math.floor(s / 86400) + ' 天' : Math.floor(s / 3600) + ' 小时');
   const line = (k, v, bad) => html`<li><span>${k}</span><span class="${bad ? 'bad' : ''}">${v}</span></li>`, nil = html`<p class="mute">暂无</p>`;
@@ -28,10 +29,12 @@ export async function pageStats(quiet) {
       <section><h2>快没货了</h2>${d.low.length ? html`<ul class="kvs">${d.low.map((x) => html`<li><a href="#/products/${x.id}">${x.name} ${x.spec}<small>${x.event}</small></a><span class="${x.stock ? '' : 'bad'}">${x.stock ? '剩 ' + x.stock : '售罄'}</span></li>`)}</ul>` : html`<p class="mute">库存充足</p>`}</section>
       ${sys && html`<section><h2>服务器</h2><ul class="kvs">${line('状态', sys.healthy ? '正常' : '数据库写入失败', !sys.healthy)}${line('已运行', hrs(sys.uptime))}${line('在线访客', sys.online)}${line('响应延迟', sys.lagMs + ' ms', sys.lagMs > 200)}${line('内存', mb(sys.memory))}${line('处理器', sys.cpu + '%', sys.cpu > 80)}${line('数据库', `${sys.db === 'mariadb' ? 'MariaDB' : 'SQLite'} ${mb(sys.dbSize)}，${sys.orders} 笔`)}${sys.checked > 0 && line('数据库体检', sys.check === 'ok' ? `${when(sys.checked).slice(5, 10)} 正常` : '有损坏，看下面的异常', sys.check !== 'ok')}${line('磁盘剩余', sys.diskFree == null ? '–' : mb(sys.diskFree), sys.diskFree < 1e9)}${line('最近备份', sys.backup ? sys.backup.slice(0, 10) : '还没有', !sys.backup)}${line('近 7 天异常', sys.faults ? sys.faults + ' 次，见下面' : '没有', sys.faults > 0)}${sys.mail && line('待发邮件', sys.mail.waiting + (sys.mail.lastError ? '，' + sys.mail.lastError : ''), !!sys.mail.lastError)}</ul>${sys.trend.length > 2 && trend(sys.trend)}</section>`}</div>
     ${can('super') && html`<details class="box logs" id="logs"><summary><h2>操作记录</h2><span class="mute">谁在什么时候做了什么，保存 3 个月</span></summary><div></div></details>`}
-    ${sys && html`<details class="box logs" id="faults"><summary><h2>异常</h2><span class="mute">报错、写库失败、有人猜密码，保存 3 个月</span></summary><div></div></details>`}
+    ${sys && html`<details class="box logs" id="faults"><summary><h2>异常</h2><span class="mute">报错、写库失败、有人猜密码，保存 3 个月</span></summary><div></div></details>
+    <details class="box logs" id="bans"><summary><h2>封禁</h2><span class="mute">猜密码、刷单、乱扫的 IP 会自动临时封掉，记录保存 30 天</span></summary><div></div></details>`}
     <details class="tablebox"><summary>查看明细表</summary><table><tr><th>时间</th><th>订单</th><th>金额</th></tr>${d.series.map((x) => html`<tr><td>${d.hourly ? when(x.at) : dayText(x.at)}</td><td>${x.orders}</td><td>${yuan(x.amount)}</td></tr>`)}</table></details>`);
   if (logOn) $('#logs').open = true;
   if (faultOn && $('#faults')) $('#faults').open = true;
+  if (banOn && $('#bans')) $('#bans').open = true;
   const row = $('.showrow .showgrid'); if (row) { row.scrollLeft = at; arrows(row); }
   chart($('#p1'), d, 'orders', (v) => v + ' 笔');
   chart($('#p2'), d, 'amount', yuan);
@@ -75,5 +78,39 @@ async function drawFaults(more) {
   faultRows = more ? [...faultRows, ...r.faults] : r.faults;
   put(box, faultRows.length ? html`<ul class="kvs log">${faultRows.map((x) => html`<li><span>${when(x.at)}</span><span><b>${x.kind}</b>${x.times > 1 && html` ×${x.times}`} ${x.detail}</span></li>`)}</ul>${r.more && html`<button class="btn soft sm" data-act="st-faults">再看 10 条</button>`}` : html`<p class="mute">一切正常</p>`);
 }
-document.addEventListener('toggle', (e) => { if (e.target.id === 'logs' && e.target.open) drawLogs(); if (e.target.id === 'faults' && e.target.open) drawFaults(); if (e.target.matches?.('.oldshows')) oldOpen = e.target.open; }, true);
-export const statActs = { 'st-more': () => drawLogs(true), 'st-faults': () => drawFaults(true), 'st-go'(b) { const r = $('.showgrid', b.parentElement); r.scrollBy({ left: b.dataset.d * r.clientWidth * .8, behavior: 'smooth' }); }, 'st-ev'(b) { f.event = f.event === b.dataset.id ? '' : b.dataset.id; pageStats(); } };
+/* ---------- 封禁 ---------- */
+let banRows = [], banFind = '';
+const HOURS = [[1, '1 小时'], [24, '1 天'], [168, '7 天'], [720, '30 天'], [0, '一直']];
+const state = (b) => (b.on ? (b.until ? `封到 ${when(b.until)}` : '一直封着') : b.liftedAt ? `${b.liftedBy || ''} 已解封` : '已到期');
+async function drawBans(more) {
+  const box = $('#bans > div');
+  let r;
+  try { r = await api('GET', `/api/admin/bans?ip=${encodeURIComponent(banFind)}${more ? '&before=' + banRows.at(-1).id : ''}`); } catch (e) { return fail(e); }
+  banRows = more ? [...banRows, ...r.bans] : r.bans;
+  if (!$('#bf', box)) {
+    put(box, html`<form class="filters banbar" id="bf"><input name="ip" aria-label="IP 地址" placeholder="IP 地址" maxlength="60" autocomplete="off" autocapitalize="off" spellcheck="false" value="${banFind}"><button class="btn soft sm" type="submit">${icon('search')}查询</button><select name="hours" aria-label="封多久">${HOURS.map(([h, n]) => html`<option value="${h}" ${raw(h === 24 ? 'selected' : '')}>${n}</option>`)}</select><button class="btn sm" type="button" data-act="ban-add">封禁</button><button class="btn soft sm" type="button" data-act="allow-add">加白名单</button></form><div id="bl"></div>`);
+    $('#bf').onsubmit = (e) => { e.preventDefault(); banFind = e.target.ip.value.trim(); drawBans(); };
+  }
+  put($('#bl'), html`${r.busy.length > 0 && html`<h3 class="mute">这一分钟请求最多</h3><ul class="kvs bans">${r.busy.map((x) => html`<li><span><b class="sel">${x.ip}</b><small>${x.reqs} 次，开着 ${x.open} 个网页</small></span>${!x.safe && html`<button class="btn soft sm" data-act="ban-add" data-ip="${x.ip}">封禁</button>`}</li>`)}</ul>`}
+    ${banRows.length ? html`<ul class="kvs bans">${banRows.map((b) => html`<li class="${b.on ? 'on' : ''}"><span><b class="sel">${b.ip}</b><small>${when(b.at)}　${b.who ? b.who + ' 手动' : '自动'}${b.reason && '　' + b.reason}${b.hits > 0 && `　挡住 ${b.hits} 次`}</small></span><span class="${b.on ? 'bad' : ''}">${state(b)}</span>${b.on && html`<button class="btn soft sm" data-act="ban-end" data-id="${b.id}">解封</button>`}</li>`)}</ul>` : html`<p class="mute">${banFind ? '没查到这个 IP' : '没有封过谁'}</p>`}${r.more && html`<button class="btn soft sm" data-act="ban-more">再看 10 条</button>`}
+    <p class="mute">你现在的 IP 是 <span class="sel">${r.mine}</span>，登录着后台的 IP 不会被封</p>
+    ${r.allow.length > 0 && html`<h3 class="mute">白名单，永远不封</h3><ul class="kvs bans">${r.allow.map((x) => html`<li><span><b class="sel">${x.ip}</b><small>${when(x.at)}　${x.who}</small></span><button class="btn soft sm" data-act="allow-drop" data-ip="${x.ip}">移出</button></li>`)}</ul>`}`);
+}
+const banActs = {
+  'ban-more': () => drawBans(true),
+  async 'ban-add'(b) {
+    const f = $('#bf'), ip = b.dataset.ip || f.ip.value.trim(), hours = Number(f.hours.value);
+    if (!ip) { f.ip.focus(); return toast('先填 IP 地址', true); }
+    if (!(await ask({ title: `封禁 ${ip}？`, body: `${hours ? HOURS.find(([h]) => h === hours)[1] + '内' : ''}打不开网站。手机网络、会场 Wi-Fi 常常很多人共用一个 IP`, ok: '封禁', danger: true }))) return;
+    try { await api('POST', '/api/admin/bans', { ip, hours }); f.ip.value = banFind = ''; toast('已封禁'); drawBans(); } catch (e) { fail(e); }
+  },
+  async 'allow-add'() {
+    const f = $('#bf'), ip = f.ip.value.trim();
+    if (!ip) { f.ip.focus(); return toast('先填 IP 地址', true); }
+    try { await api('POST', '/api/admin/bans/allow', { ip }); f.ip.value = banFind = ''; toast('已加进白名单'); drawBans(); } catch (e) { fail(e); }
+  },
+  async 'allow-drop'(b) { try { await api('POST', '/api/admin/bans/allow/drop', { ip: b.dataset.ip }); toast('已移出'); drawBans(); } catch (e) { fail(e); } },
+  async 'ban-end'(b) { try { await api('DELETE', '/api/admin/bans/' + b.dataset.id); toast('已解封，一天内不会再自动封'); drawBans(); } catch (e) { fail(e); } },
+};
+document.addEventListener('toggle', (e) => { if (e.target.id === 'bans' && e.target.open) drawBans(); if (e.target.id === 'logs' && e.target.open) drawLogs(); if (e.target.id === 'faults' && e.target.open) drawFaults(); if (e.target.matches?.('.oldshows')) oldOpen = e.target.open; }, true);
+export const statActs = { ...banActs, 'st-more': () => drawLogs(true), 'st-faults': () => drawFaults(true), 'st-go'(b) { const r = $('.showgrid', b.parentElement); r.scrollBy({ left: b.dataset.d * r.clientWidth * .8, behavior: 'smooth' }); }, 'st-ev'(b) { f.event = f.event === b.dataset.id ? '' : b.dataset.id; pageStats(); } };

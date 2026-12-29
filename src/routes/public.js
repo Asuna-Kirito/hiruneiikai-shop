@@ -9,7 +9,7 @@ import { findMail, orderMail } from '../mail/templates.js';
 const MIN = 60000, HOUR = 60 * MIN;
 const sha = (s) => createHash('sha256').update(String(s ?? '')).digest();
 
-export function publicRoutes({ r, faults, orders, settings, users, feedback, limiter, mailer, pub, live, ipTag, adm }) {
+export function publicRoutes({ r, faults, orders, settings, users, feedback, limiter, mailer, pub, live, ipTag, adm, guard }) {
   r.add('GET', '/api/site', ({ req, res }) => sendJson(req, res, 200, settings.getPublic(), { 'Cache-Control': 'no-cache' }));
   r.add('GET', '/api/catalog', ({ req, res }) => send(req, res, 200, 'application/json; charset=utf-8', live.catalogJson(), { 'Cache-Control': 'no-cache' }));
   r.add('GET', '/api/sync', async ({ req, res, query }) => send(req, res, 200, 'application/json; charset=utf-8', await live.sync(query.get('lang') || 'zh-CN', query.get('c'), query.get('s')), { 'Cache-Control': 'no-cache' }));
@@ -17,12 +17,12 @@ export function publicRoutes({ r, faults, orders, settings, users, feedback, lim
   r.add('GET', '/api/posts/:id', async ({ req, res, params, query }) => sendJson(req, res, 200, await live.post(params.id, query.get('lang') || 'zh-CN'), { 'Cache-Control': 'no-cache' }));
   r.add('GET', '/api/pages/:id', async ({ req, res, params, query }) => sendJson(req, res, 200, await live.page(params.id, query.get('lang') || 'zh-CN'), { 'Cache-Control': 'no-cache' }));
   r.add('GET', '/api/tr/:lang', async ({ req, res, params }) => send(req, res, 200, 'application/json; charset=utf-8', await live.trJson(params.lang), { 'Cache-Control': 'no-cache' }));
-  r.add('GET', '/api/stream', ({ req, res, ip }) => pub.connect(req, res, ip, 300));
+  r.add('GET', '/api/stream', ({ req, res, ip }) => pub.connect(req, res, ip, 600));
 
   /** 凡是猜中了就能看到别人订单的接口都要走这里：只统计错的次数。
       one 是“同一来源 + 同一目标”，另有同一来源、全站两道总闸；会场几百人共用一个出口 IP，所以总闸放得宽 */
   const guarded = (ip, target, fn) => {
-    const keys = [[`miss:${ip}:${(typeof target === 'string' ? target : '').trim().toUpperCase().slice(0, 100)}`, 10, 10 * MIN], ['miss:' + ip, 300, 10 * MIN], ['miss-all', 20000, 10 * MIN]];
+    const keys = [[`miss:${ip}:${(typeof target === 'string' ? target : '').trim().toUpperCase().slice(0, 100)}`, 10, 10 * MIN], ['miss:' + ip, guard.room(ip, 300, 2), 10 * MIN], ['miss-all', 20000, 10 * MIN]];
     for (const [k, n, ms] of keys) limiter.check(k, n, ms);
     try { return fn(); } catch (e) {
       if (e.code === 'ORDER_NOT_FOUND') for (const [k, , ms] of keys) limiter.hit(k, ms);
@@ -49,13 +49,13 @@ export function publicRoutes({ r, faults, orders, settings, users, feedback, lim
     if (!settings.getSite().acceptingOrders) throw new HttpError(403, 'NOT_ACCEPTING', '暂停接单了，请稍后再试');
     const rules = settings.getRules();
     if (rules.boothOn && !timingSafeEqual(sha(body.boothKey), sha(rules.boothKey))) {
-      limiter.take('booth:' + ip, 60, 10 * MIN);
+      limiter.take('booth:' + ip, guard.room(ip, 60, 2), 10 * MIN);
       throw new HttpError(403, 'BOOTH_ONLY', '请扫摊位上的二维码再下单');
     }
-    // 会场里很多人共用一个出口 IP，所以单 IP 上限放得比较宽；全站再加一道总闸
-    limiter.check('order:' + ip, 60, MIN); limiter.check('order-h:' + ip, 600, HOUR); limiter.check('order-all', 3000, MIN);
+    // 会场 Wi-Fi、手机基站很多人共用一个出口 IP：开着网页的人越多，单 IP 上限越宽；全站再加一道总闸
+    limiter.check('order:' + ip, guard.room(ip, 60, 3), MIN); limiter.check('order-h:' + ip, guard.room(ip, 600, 10), HOUR); limiter.check('order-all', 3000, MIN);
     const vid = String(req.headers['x-visitor-id'] || '');
-    const out = orders.create(body, { visitorId: /^[\w-]{8,64}$/.test(vid) ? vid : '', ipTag: ipTag(ip), maxPending: rules.maxPending, maxPerIp: rules.maxPerIp, maxQty: rules.maxQty });
+    const out = orders.create(body, { visitorId: /^[\w-]{8,64}$/.test(vid) ? vid : '', ipTag: ipTag(ip), maxPending: rules.maxPending, maxPerIp: rules.maxPerIp && guard.room(ip, rules.maxPerIp, 10), maxQty: rules.maxQty });
     if (!out.replayed) {
       limiter.hit('order:' + ip, MIN); limiter.hit('order-h:' + ip, HOUR); limiter.hit('order-all', MIN);
       live.orderChanged(out.order, true);
@@ -63,7 +63,7 @@ export function publicRoutes({ r, faults, orders, settings, users, feedback, lim
     }
     sendJson(req, res, out.replayed ? 200 : 201, out);
   });
-  r.add('POST', '/api/orders/recover', async ({ req, ip }) => { limiter.take('recover:' + ip, 300, MIN); return { order: orders.recover((await readJson(req)).idempotencyKey) }; });
+  r.add('POST', '/api/orders/recover', async ({ req, ip }) => { limiter.take('recover:' + ip, guard.room(ip, 300, 5), MIN); return { order: orders.recover((await readJson(req)).idempotencyKey) }; });
   r.add('PUT', '/api/orders/:no', async ({ req, params, ip }) => {
     const b = await readJson(req);
     limiter.take(`edit:${ip}:${params.no}`, 20, MIN);
@@ -93,16 +93,16 @@ export function publicRoutes({ r, faults, orders, settings, users, feedback, lim
     const mail = checkEmail(to);
     if (!mailer.ready()) {
       // 邮件还没开通：只告诉有哪些订单，不给取件码（知道别人邮箱的人太多了）
-      limiter.take('find:' + ip, 60, 10 * MIN); limiter.take('find-mail:' + mail, 20, HOUR);
+      limiter.take('find:' + ip, guard.room(ip, 60, 2), 10 * MIN); limiter.take('find-mail:' + mail, 20, HOUR);
       return { kind: 'hints', email: mail, orders: orders.hintsByEmail(mail) };
     }
-    limiter.take('code:' + ip, 30, HOUR); limiter.take('code-1:' + mail, 1, MIN, '刚发过，一分钟后再试'); limiter.take('code:' + mail, 6, HOUR);
+    limiter.take('code:' + ip, guard.room(ip, 30, 2), HOUR); limiter.take('code-1:' + mail, 1, MIN, '刚发过，一分钟后再试'); limiter.take('code:' + mail, 6, HOUR);
     if (orders.byEmail(mail).length) { const m = findMail(users.issueCode('find', mail), b.lang); mailer.queue(mail, m.subject, m.text, 30 * MIN); }
     return { kind: 'code', email: mail }; // 有没有订单都这么回，不透露谁买过
   });
   r.add('POST', '/api/orders/find/code', async ({ req, ip }) => {
     const b = await readJson(req), mail = checkEmail(b.email);
-    limiter.take('usecode:' + ip, 100, 10 * MIN);
+    limiter.take('usecode:' + ip, guard.room(ip, 100, 2), 10 * MIN);
     users.useCode('find', mail, b.code);
     return { orders: orders.byEmail(mail) };
   });
@@ -115,7 +115,7 @@ export function publicRoutes({ r, faults, orders, settings, users, feedback, lim
   /* ---------- 关注与反馈 ---------- */
   r.add('POST', '/api/follow/qq', async ({ req, ip }) => {
     const { answer } = await readJson(req);
-    limiter.check('qq:' + ip, 60, 10 * MIN);
+    limiter.check('qq:' + ip, guard.room(ip, 60, 3), 10 * MIN);
     const out = settings.openQq(answer);
     if (!out) { limiter.hit('qq:' + ip, 10 * MIN); throw new HttpError(403, 'WRONG_ANSWER', '不对哦，再想想'); }
     return out;
@@ -128,7 +128,7 @@ export function publicRoutes({ r, faults, orders, settings, users, feedback, lim
   });
   r.add('POST', '/api/feedback', async ({ req, ip }) => {
     const b = await readJson(req);
-    limiter.check('fb:' + ip, 10, 10 * MIN); limiter.check('fb-all', 500, HOUR);
+    limiter.check('fb:' + ip, guard.room(ip, 10, 0.2), 10 * MIN); limiter.check('fb-all', 500, HOUR);
     feedback.add(b, req.headers['user-agent']);
     limiter.hit('fb:' + ip, 10 * MIN); limiter.hit('fb-all', HOUR);
     adm.emit('feedback');

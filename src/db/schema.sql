@@ -225,6 +225,19 @@ CREATE TABLE IF NOT EXISTS faults (
   detail TEXT    NOT NULL DEFAULT '',
   times  INTEGER NOT NULL DEFAULT 1
 );
+-- 封过的 IP。IPv6 只记前四段（一户人家、一台机器一个 /64）
+CREATE TABLE IF NOT EXISTS bans (
+  id        INTEGER PRIMARY KEY AUTOINCREMENT,
+  at        INTEGER NOT NULL,
+  ip        TEXT    NOT NULL,
+  until     INTEGER NOT NULL,
+  reason    TEXT    NOT NULL DEFAULT '',
+  who       TEXT    NOT NULL DEFAULT '',                    -- 谁封的，空的是自动
+  hits      INTEGER NOT NULL DEFAULT 0,                     -- 封着的时候又挡了多少次
+  lifted_at INTEGER NOT NULL DEFAULT 0,
+  lifted_by TEXT    NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS ix_bans_ip ON bans(ip, at);
 -- 服务器体征，十分钟一条，留 30 天
 CREATE TABLE IF NOT EXISTS vitals (
   at     INTEGER PRIMARY KEY,

@@ -42,6 +42,9 @@ head -c 12000000 /dev/zero > "$W/big"; curl -sS -b "$J" -X POST --data-binary @"
 (cd "$W/new" && sudo bash deploy.sh) | tee "$W/again.txt" >/dev/null; grep >/dev/null 已就绪 "$W/again.txt"; grep >/dev/null '每分钟自检、定期备份' "$W/again.txt"; ! grep >/dev/null '没通过' "$W/again.txt"; login linux-pass-1 | grep >/dev/null super   # 重复运行：不重下 Node，密码不变
 sudo bash "$W/new/deploy.sh" status; sudo bash "$W/new/deploy.sh" backup; sudo nginx -t
 
+say "真的来刷：自动封、防火墙丢掉、别人不受影响"
+. test/linux/guard.sh; guard_test
+
 say "一键维护：Nginx 后面也对"
 req PUT /api/admin/maintenance '{"on":true,"text":""}' | grep >/dev/null '"on":true'; [ "$(curl -s -o /dev/null -w '%{http_code}' $B/)" = 503 ]; curl -s $B/ | grep >/dev/null 网站升级中; req PUT /api/admin/maintenance '{"on":false}' >/dev/null; curl -fsS $B/ >/dev/null
 

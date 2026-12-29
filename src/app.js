@@ -2,7 +2,6 @@
 import http from 'node:http';
 import path from 'node:path';
 import { createHmac, randomBytes } from 'node:crypto';
-import { isIPv6 } from 'node:net';
 import { monitorEventLoopDelay } from 'node:perf_hooks';
 import { mkdirSync } from 'node:fs';
 import { rm, statfs } from 'node:fs/promises';
@@ -13,6 +12,7 @@ import { bad, cookies, HttpError, Router } from './lib/http.js';
 import { sendJson } from './lib/send.js';
 import { Hub } from './lib/hub.js';
 import { Limiter } from './lib/limiter.js';
+import { createGuard, ipKey } from './domain/guard.js';
 import { createEvents } from './domain/events.js';
 import { createCatalog } from './domain/catalog.js';
 import { createOrders } from './domain/orders.js';
@@ -55,7 +55,7 @@ export function createApp(opts) {
   const dbFile = path.join(dataDir, 'shop.db'), db = openDb(dbFile, opts.dbUrl); // 给了 dbUrl 就用 MariaDB，没给用这个 SQLite 文件
   try { return assemble(opts, db, dbFile); } catch (e) { db.close(); throw e; }
 }
-function assemble({ dataDir, adminUser = 'admin', adminPassword, trustProxy = false, withSeed = true, orderOptions, mailOptions, imgHost = '', fetcher, forceChange = true, backupDir = path.join(root, 'backups'), autoBackup = false, onSwap = null, dbUrl = '', artFile = '' }, db, dbFile) {
+function assemble({ dataDir, adminUser = 'admin', adminPassword, trustProxy = false, withSeed = true, orderOptions, mailOptions, imgHost = '', fetcher, forceChange = true, backupDir = path.join(root, 'backups'), autoBackup = false, onSwap = null, dbUrl = '', artFile = '', guard: guardOn = true }, db, dbFile) {
   db.run('INSERT OR IGNORE INTO meta(k,v) VALUES(?,?)', 'salt', randomBytes(16).toString('hex'));
   const salt = db.get("SELECT v FROM meta WHERE k='salt'").v; // 盐只在本机数据库里
 
@@ -65,6 +65,7 @@ function assemble({ dataDir, adminUser = 'admin', adminPassword, trustProxy = fa
   const users = createUsers(db, { envUser: adminUser, envPassword: adminPassword, limiter, salt, forceChange });
   const media = createMedia(db, path.join(dataDir, 'uploads'), settings, posts), feedback = createFeedback(db), faults = createFaults(db), mailer = createMailer(db, settings, { ...mailOptions, onFault: (m) => faults.add('邮件发不出去', m) });
   if (withSeed) seed(db, catalog, events);
+  const guard = createGuard(db, { dataDir, faults, trustProxy, on: guardOn, streams: (ip) => pub.ips.get(ip) || 0 });
   placeArt(db, settings, dataDir, artFile);
   const reader = createReader(dbFile, (e) => faults.add('统计出错', e.message), dbUrl); // 后台的重查询都走独立线程
   const live = createLive({ catalog, events, settings, posts, pub, adm, fetcher });
@@ -85,18 +86,17 @@ function assemble({ dataDir, adminUser = 'admin', adminPassword, trustProxy = fa
   db.run("INSERT INTO meta(k,v) VALUES('alive','1') ON CONFLICT(k) DO UPDATE SET v='1'");
 
   const r = new Router();
-  const ctx = { r, db, dataDir, root, limiter, pub, adm, settings, events, catalog, posts, orders, users, media, feedback, mailer, reader, live, secure, ipTag, audit, faults, vitals, health, imgHost, peeking, backupDir, onSwap, dbUrl };
+  const ctx = { r, db, dataDir, root, limiter, pub, adm, settings, events, catalog, posts, orders, users, media, feedback, mailer, reader, live, secure, ipTag, audit, faults, vitals, health, imgHost, peeking, backupDir, onSwap, dbUrl, guard };
   for (const routes of [publicRoutes, accountRoutes, adminOrderRoutes, adminGoodsRoutes, adminPostRoutes, adminSiteRoutes]) routes(ctx);
   const backups = adminBackupRoutes(ctx);
   const servePage = createPages(ctx);
 
-  /** IPv6 按 /64 归并，否则一台机器能换出无数个地址 */
-  function clientIp(req) {
-    const raw = (trustProxy && String(req.headers['x-forwarded-for'] || '').split(',').pop().trim()) || req.socket.remoteAddress || '';
-    const ip = raw.replace(/^::ffff:/, '');
-    if (!isIPv6(ip)) return ip;
-    const [head, tail = ''] = ip.split('::'), h = head.split(':').filter(Boolean), t = tail.split(':').filter(Boolean);
-    return [...h, ...Array(Math.max(0, 8 - h.length - t.length)).fill('0'), ...t].slice(0, 4).join(':');
+  const clientIp = (req) => ipKey((trustProxy && String(req.headers['x-forwarded-for'] || '').split(',').pop().trim()) || req.socket.remoteAddress);
+  /** 被封、被限流的：只回一句纯文字，不查数据库、不渲染页面 */
+  function refuse(req, res, left) {
+    const api = req.url.startsWith('/api/'), n = left < 60 ? [`${left} 秒`, `${left}s`, `${left} 秒`] : [`${Math.ceil(left / 60)} 分钟`, `${Math.ceil(left / 60)} min`, `${Math.ceil(left / 60)} 分`];
+    const body = api ? JSON.stringify({ error: { code: 'RATE_LIMITED', message: '操作太频繁，请稍后再试', retryAfter: left } }) : `请求太多了，${n[0]}后再来\nToo many requests, try again in ${n[1]}\nアクセスが多すぎます。${n[2]}後にお試しください\n`;
+    res.writeHead(429, { 'Content-Type': (api ? 'application/json' : 'text/plain') + '; charset=utf-8', 'Cache-Control': 'no-store', 'Retry-After': left, 'Content-Length': Buffer.byteLength(body), ...(!trustProxy && { Connection: 'close' }) }).end(req.method === 'HEAD' ? undefined : body);
   }
 
   /** 维护时谁还能看到网站：登录着后台，并且点了「预览网站」，或者是后台自己在用（主页预览、写公告） */
@@ -106,7 +106,7 @@ function assemble({ dataDir, adminUser = 'admin', adminPassword, trustProxy = fa
     return (cookies(req).peek === '1' || url.searchParams.has('preview') || inside) && !!users.check(req);
   }
 
-  async function handle(req, res) {
+  async function handle(req, res, ip) {
     let url, p;
     try { url = new URL(req.url, 'http://x'); p = decodeURIComponent(url.pathname); } catch { throw bad('网址不正确'); }
     if (p.includes('\0')) throw bad('网址不正确');
@@ -116,14 +116,14 @@ function assemble({ dataDir, adminUser = 'admin', adminPassword, trustProxy = fa
       if (!isRead) throw new HttpError(405, 'METHOD_NOT_ALLOWED', '请求方法不支持');
       return servePage(req, res, p, url);
     }
-    const ip = clientIp(req);
     if (settings.getMaint().on && !p.startsWith('/api/admin/') && !peeking(req, url)) throw new HttpError(503, 'MAINTENANCE', '网站维护中，一会儿再来', { retryAfter: 60 });
-    limiter.take('api:' + ip, 6000, MIN); // 会场几百人共用一个出口 IP，只拦明显异常的
+    limiter.take('api:' + ip, guard.room(ip, 6000, 60), MIN); // 会场、基站几百人共用一个出口 IP，只拦明显异常的
     if (!isRead && req.headers['sec-fetch-site'] === 'cross-site') throw new HttpError(403, 'CROSS_SITE', '拒绝跨站请求');
     const m = r.match(req.method, p);
     if (p.startsWith('/api/admin/') && !OPEN_ADMIN.has(p)) {
       req.user = users.check(req);
       if (!req.user) throw new HttpError(401, 'UNAUTHORIZED', '请先登录');
+      guard.staff(ip);
       if (req.user.mustChange && !CHANGE_OK.has(p)) throw new HttpError(403, 'MUST_CHANGE_PASSWORD', '先把初始密码改掉');
       if (m?.handler && RANK[req.user.role] < RANK[m.role]) throw new HttpError(403, 'FORBIDDEN', '你的账号没有这个权限');
     }
@@ -137,7 +137,7 @@ function assemble({ dataDir, adminUser = 'admin', adminPassword, trustProxy = fa
   /* ---------- 自检与维护 ---------- */
   /** 真的写一次库：磁盘满、文件只读、数据库损坏都会在这里暴露，/healthz 随之变 503 */
   const beat = () => {
-    try { db.run("INSERT INTO meta(k,v) VALUES('beat',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", String(Date.now())); health.ok = true; faults.flush(); } catch (e) {
+    try { db.run("INSERT INTO meta(k,v) VALUES('beat',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", String(Date.now())); health.ok = true; faults.flush(); guard.flush(); } catch (e) {
       if (health.ok) { console.error('自检失败', e); faults.add('数据库写不进去', e.message); }
       health.ok = false;
     }
@@ -155,7 +155,7 @@ function assemble({ dataDir, adminUser = 'admin', adminPassword, trustProxy = fa
       while (orders.autoArchive(archiveDays)) await new Promise(setImmediate);
       while (orders.squeeze(Date.now() - 180 * 864e5)) await new Promise(setImmediate); // 半年前的订单，经过并成一条
       const old = Date.now() - LOG_DAYS * 864e5;
-      db.run('DELETE FROM audit WHERE at<?', old); faults.purge(old);
+      db.run('DELETE FROM audit WHERE at<?', old); faults.purge(old); guard.purge(Date.now() - 30 * 864e5);
       db.run('DELETE FROM audit WHERE id<=(SELECT id FROM audit ORDER BY id DESC LIMIT 1 OFFSET 100000)');
       feedback.purge(before);
       users.sweep();
@@ -179,11 +179,14 @@ function assemble({ dataDir, adminUser = 'admin', adminPassword, trustProxy = fa
   timers.forEach((t) => t.unref());
 
   const server = http.createServer(async (req, res) => {
+    const ip = clientIp(req), left = guard.enter(ip, req);
+    if (left) return refuse(req, res, left);
+    res.on('close', () => { if (!closed) guard.leave(ip, req, res); });
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('X-Frame-Options', 'SAMEORIGIN'); // 后台要内嵌主页做预览
     res.setHeader('Referrer-Policy', 'same-origin');
     res.setHeader('Content-Security-Policy', `default-src 'self'${imgHost && ' ' + imgHost}; connect-src 'self'${imgHost && ' ' + imgHost}; img-src 'self' data: blob:${imgHost && ' ' + imgHost}; style-src 'self' 'unsafe-inline'${imgHost && ' ' + imgHost}; object-src 'none'; base-uri 'none'; frame-ancestors 'self'; form-action 'self'`);
-    try { await handle(req, res); } catch (e) {
+    try { await handle(req, res, ip); } catch (e) {
       const known = e instanceof HttpError;
       if (!known && !req.destroyed) { console.error(new Date().toISOString(), req.method, req.url.split('?')[0], e); faults.add('程序出错', `${req.method} ${req.url.split('?')[0].replace(/\d{3,}|[\w-]{16,}/g, '…')} ${e?.message || e} ${String(e?.stack || '').split('\n')[1] || ''}`); }
       if (res.headersSent) return res.destroy();
@@ -202,7 +205,7 @@ function assemble({ dataDir, adminUser = 'admin', adminPassword, trustProxy = fa
     server, db, maintain, mailer, faults, note: (action, detail) => audit({}, action, detail),
     close: () => ending ||= new Promise((ok) => {
       closed = true; timers.forEach(clearInterval); live.close(); lag.disable(); pub.close(); adm.close(); limiter.close();
-      server.close(async () => { await mailer.close(); await reader.close(); db.run("UPDATE meta SET v='0' WHERE k='alive'"); db.close(); ok(); });
+      server.close(async () => { await mailer.close(); await reader.close(); guard.close(); db.run("UPDATE meta SET v='0' WHERE k='alive'"); db.close(); ok(); });
       server.closeAllConnections();
     }),
   };

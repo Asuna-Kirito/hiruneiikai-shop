@@ -237,3 +237,6 @@ dd { margin: 0; } .f select { display: block; width: 100%; min-height: 46px; pad
 @media (hover: none) { .showrow > .ico { display: none; } }
 .sizes { display: flex; flex-wrap: wrap; gap: 0 14px; } .sizes .f { min-width: 130px; } .sizes .two { flex: 1; min-width: 220px; }
 .logs summary h2 { flex: none; white-space: nowrap; } @media (max-width: 640px) { .log li:not(.d) { grid-template-columns: minmax(0, 1fr); gap: 0; } }
+.banbar { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; } .banbar input { flex: 1 1 200px; min-width: 0; } .banbar select { flex: 0 0 auto; width: auto; }
+.bans li { align-items: center; } .bans li > span:first-child { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; color: inherit; } .bans li > span:nth-child(2) { flex: none; font-size: 13px; } #bl h3 { margin: 14px 0 0; font-size: 13px; } #bl > .btn { margin: 10px 0; }
+@media (max-width: 640px) { .bans li { flex-wrap: wrap; } .bans li > span:first-child { flex-basis: 100%; } }

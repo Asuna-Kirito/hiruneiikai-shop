@@ -9,7 +9,7 @@ import { openSqlite, SCHEMA } from './sqlite.js';
 
 const DDL = readFileSync(new URL('./schema.maria.sql', import.meta.url), 'utf8');
 /** 先搬被引用的表 */
-export const TABLES = ['products', 'skus', 'events', 'event_skus', 'orders', 'order_items', 'order_log', 'posts', 'config', 'meta', 'users', 'user_events', 'sessions', 'tokens', 'outbox', 'feedback', 'audit', 'faults', 'vitals', 'media'];
+export const TABLES = ['products', 'skus', 'events', 'event_skus', 'orders', 'order_items', 'order_log', 'posts', 'config', 'meta', 'users', 'user_events', 'sessions', 'tokens', 'outbox', 'feedback', 'audit', 'faults', 'bans', 'vitals', 'media'];
 const MODE = "SET SESSION sql_mode='STRICT_ALL_TABLES,NO_BACKSLASH_ESCAPES,PIPES_AS_CONCAT,SIMULTANEOUS_ASSIGNMENT,NO_ENGINE_SUBSTITUTION,ERROR_FOR_DIVISION_BY_ZERO', time_zone='+00:00', wait_timeout=31536000, net_read_timeout=600, net_write_timeout=600";
 export async function connect(url, database) {
   const { createConnection } = await import('../vendor/mariadb.js'), u = new URL(url);
@@ -20,10 +20,16 @@ export async function connect(url, database) {
 const base = (url) => new URL(url).pathname.slice(1) || 'shop';
 export const pointer = (dir) => { try { const n = JSON.parse(readFileSync(path.join(dir, 'db.json'), 'utf8')).db; return /^\w{1,64}$/.test(n) ? n : null; } catch { return null; } };
 function point(dir, db) { const f = path.join(dir, 'db.json'); writeFileSync(f + '.tmp', JSON.stringify({ db })); renameSync(f + '.tmp', f); }
+const ddl = () => DDL.replace(/^\s*--.*$/gm, '').split(/;\s*$/m).map((s) => s.trim()).filter(Boolean).map((s) => s + (/^CREATE TABLE/.test(s) ? ' ENGINE=InnoDB' : ''));
+/** 后来新加的表，老库里没有就补上 */
+async function fill(c) {
+  const had = new Set((await c.query('SELECT TABLE_NAME AS t FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE()')).map((x) => x.t));
+  for (const s of ddl()) { const t = /^CREATE TABLE (\w+)/.exec(s)?.[1]; if (t && !had.has(t)) await c.query(s); }
+}
 async function create(c, url) {
   const db = `${base(url)}_${Date.now().toString(36)}${randomBytes(2).toString('hex')}`;
   await c.query(`CREATE DATABASE ${db} CHARACTER SET utf8mb4 COLLATE utf8mb4_nopad_bin`); await c.query('USE ' + db);
-  for (const s of DDL.replace(/^\s*--.*$/gm, '').split(/;\s*$/m)) if (s.trim()) await c.query(s.trim() + (/^CREATE TABLE/.test(s.trim()) ? ' ENGINE=InnoDB' : ''));
+  for (const s of ddl()) await c.query(s);
   return db;
 }
 const mark = (c) => c.execute("REPLACE INTO meta(k,v) VALUES('schema',?)", [String(VERSION)]);
@@ -68,7 +74,7 @@ export async function prepare(url, dir) {
   try {
     if (db && !existsSync(file)) {
       if (!(await c.execute('SELECT 1 FROM information_schema.SCHEMATA WHERE SCHEMA_NAME=?', [db])).length) throw new Error(`MariaDB 里没有 ${db} 这个库。是不是换了 MariaDB 的数据目录？`);
-      await c.query('USE ' + db); const v = Number((await c.query("SELECT v FROM meta WHERE k='schema'"))[0]?.v);
+      await c.query('USE ' + db); await fill(c); const v = Number((await c.query("SELECT v FROM meta WHERE k='schema'"))[0]?.v);
       if (v > VERSION) throw new Error('数据库比程序新，请先更新程序');
       if (v === VERSION) return { c, db };
       await dump(c, file); const s = new DatabaseSync(file); s.exec(`PRAGMA user_version=${v}`); s.close(); // 表结构旧了：借 SQLite 那边的升级步骤走一遍，旧库原样留着

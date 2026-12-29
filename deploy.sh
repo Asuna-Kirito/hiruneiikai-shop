@@ -87,8 +87,9 @@ case "$CMD" in
   uninstall)
     read -r -p "停用服务，数据保留在 $DIR。输入 yes 确认：" a; [ "$a" = yes ] || exit 1
     if [ "$NOW" = docker ]; then dc down || true; fi
-    for u in "$APP" "$APP-backup.timer" "$APP-health.timer" "$APP-cert.timer"; do systemctl disable --now "$u" 2>/dev/null || true; done
-    rm -f "/etc/systemd/system/$APP.service" "/etc/systemd/system/$APP-backup.service" "/etc/systemd/system/$APP-backup.timer" "/etc/systemd/system/$APP-health.service" "/etc/systemd/system/$APP-health.timer" "/etc/systemd/system/$APP-cert.service" "/etc/systemd/system/$APP-cert.timer"
+    for u in "$APP" "$APP-backup.timer" "$APP-health.timer" "$APP-guard.path" "$APP-cert.timer"; do systemctl disable --now "$u" 2>/dev/null || true; done
+    bash "$DIR/deploy/guard.sh" x "$APP" off 2>/dev/null || true
+    rm -f "/etc/systemd/system/$APP-guard.service" "/etc/systemd/system/$APP-guard.path" "/etc/systemd/system/$APP.service" "/etc/systemd/system/$APP-backup.service" "/etc/systemd/system/$APP-backup.timer" "/etc/systemd/system/$APP-health.service" "/etc/systemd/system/$APP-health.timer" "/etc/systemd/system/$APP-cert.service" "/etc/systemd/system/$APP-cert.timer"
     rm -f "/etc/nginx/conf.d/$APP.conf"; systemctl daemon-reload; systemctl reload nginx 2>/dev/null || true
     say "已停用。数据还在 $DIR/data"; exit 0 ;;
 esac
@@ -417,6 +418,25 @@ AccuracySec=5s
 [Install]
 WantedBy=timers.target
 U
+# 网站封掉的 IP 交给系统防火墙丢掉。没有 nftables 的老系统就只由网站自己挡
+have nft || pkg nftables || true
+cat > "/etc/systemd/system/$APP-guard.service" <<U
+[Unit]
+Description=Hand banned IPs to the firewall
+StartLimitIntervalSec=0
+[Service]
+Type=oneshot
+ExecStart=/bin/bash $DIR/deploy/guard.sh $DIR/data/ban.txt $APP 80,443,$PORT
+U
+cat > "/etc/systemd/system/$APP-guard.path" <<U
+[Unit]
+Description=Watch the ban list
+StartLimitIntervalSec=0
+[Path]
+PathChanged=$DIR/data/ban.txt
+[Install]
+WantedBy=multi-user.target
+U
 # SELinux 系统上，从 /root 拷来的文件带着错误标签，服务会读不了
 if have restorecon; then restorecon -RF /opt/node "$DIR" >/dev/null 2>&1 || true; fi
 systemctl daemon-reload
@@ -448,6 +468,7 @@ if ! wait_up; then
   die "服务没起来，把上面的日志发给我"
 fi
 systemctl start "$APP-health.timer"; if [ "$MODE" = host ]; then systemctl start "$APP-backup.timer"; fi
+if have nft && systemctl start "$APP-guard.service"; then systemctl enable -q "$APP-guard.path"; systemctl restart "$APP-guard.path"; fi
 echo "$MODE" > "$DIR/.mode"
 if [ "$MODE" = docker ]; then rm -f "/etc/systemd/system/$APP.service" "/etc/systemd/system/$APP-backup.service" "/etc/systemd/system/$APP-backup.timer"; systemctl daemon-reload; docker image prune -f >/dev/null 2>&1 || true; fi   # 旧镜像不清，磁盘会越占越多
 say "服务已启动"
@@ -498,30 +519,34 @@ $REAL
     client_max_body_size 26m;
     client_body_timeout 20s;
     client_header_timeout 15s;
-    limit_conn shop_conn 600;
+    limit_conn shop_conn 2000;
+    limit_conn_status 429;
+    limit_req_status 429;
     proxy_http_version 1.1;
     proxy_set_header Host \$host;
     proxy_set_header Connection "";
     proxy_set_header X-Forwarded-For \$remote_addr;
     proxy_set_header X-Forwarded-Proto \$scheme;
     location ~ ^/api/(admin/)?stream\$ {
+        limit_req zone=shop_api burst=4000 nodelay;
         proxy_pass http://shop_up;
         proxy_buffering off;
         proxy_read_timeout 1h;
     }
     location = /api/admin/login {
-        limit_req zone=shop_login burst=5 nodelay;
+        limit_req zone=shop_login burst=20 nodelay;
         proxy_pass http://shop_up;
     }
     location /api/ {
-        limit_req zone=shop_api burst=600 nodelay;
+        limit_req zone=shop_api burst=4000 nodelay;
         proxy_pass http://shop_up;
     }
-    location / { proxy_pass http://shop_up; }
+    location / { limit_req zone=shop_page burst=5000 nodelay; proxy_pass http://shop_up; }
 N
   }
-  zones='limit_req_zone $binary_remote_addr zone=shop_login:5m rate=10r/m;
-limit_req_zone $binary_remote_addr zone=shop_api:10m rate=100r/s;
+  zones='limit_req_zone $binary_remote_addr zone=shop_login:5m rate=30r/m;
+limit_req_zone $binary_remote_addr zone=shop_api:10m rate=200r/s;
+limit_req_zone $binary_remote_addr zone=shop_page:10m rate=300r/s;
 limit_conn_zone $binary_remote_addr zone=shop_conn:10m;'
   zones="$zones
 # 到网站的连接留着反复用：几百人一起下单时，省掉每次重新连接
@@ -598,6 +623,7 @@ if [ "$MODE" = docker ]; then try "MariaDB 正常" "dc exec -T db healthcheck.sh
 try "数据库能写" "curl -fsS -m 5 http://127.0.0.1:$PORT/healthz | grep -q '\"ok\":true'" "多半是磁盘满了"
 if [ "$MODE" = docker ]; then try "开机自启" "systemctl is-enabled docker" "运行 systemctl enable docker"; try "每分钟自检" "systemctl is-active $APP-health.timer" "重新运行一次部署"
 else try "开机自启" "systemctl is-enabled $APP" "运行 systemctl enable $APP"; try "每分钟自检、定期备份" "systemctl is-active $APP-health.timer && systemctl is-active $APP-backup.timer" "重新运行一次部署"; fi
+if have nft; then try "自动封 IP 接上了防火墙" "systemctl is-active $APP-guard.path && nft list table inet ${APP}_guard" "网站自己仍会挡，只是没有防火墙省力"; fi
 if [ "$WEB" = nginx ]; then
   try "Nginx 转发正常" "curl -fsSk -m 8 -o /dev/null -H 'Host: ${DOMAIN:-localhost}' http://127.0.0.1/healthz -L --resolve ${DOMAIN:-localhost}:443:127.0.0.1 --resolve ${DOMAIN:-localhost}:80:127.0.0.1" "看 Nginx 的日志"
   if [ -n "$DOMAIN" ] && [ -f "$cert/fullchain.pem" ]; then try "HTTPS 证书有效，到 $(date -d "$(openssl x509 -enddate -noout -in "$cert/fullchain.pem" | cut -d= -f2)" +%F 2>/dev/null)" "openssl x509 -checkend 604800 -noout -in $cert/fullchain.pem" "运行 certbot renew"; fi

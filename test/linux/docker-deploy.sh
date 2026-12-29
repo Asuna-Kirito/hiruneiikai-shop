@@ -39,6 +39,9 @@ say "换成直接安装，再换回来"
 req POST /api/admin/events '{"name":"直接装时加的","status":"on","accepting":true}' >/dev/null
 (cd "$W/a" && sudo bash deploy.sh --docker --no-upgrade) >"$W/e.txt" || { tail -40 "$W/e.txt"; exit 1; }; [ "$(cat /opt/shop/.mode)" = docker ]; ! systemctl is-active shop; have_data; login linux-pass-1 | grep >/dev/null super; curl -fsS $B/api/catalog | grep >/dev/null 直接装时加的; req GET /api/admin/system | grep >/dev/null '"db":"mariadb"'
 
+say "真的来刷：自动封、防火墙丢掉、别人不受影响"
+. test/linux/guard.sh; guard_test
+
 say "日常命令、清空、卸载"
 sudo bash "$W/a/deploy.sh" status; sudo bash "$W/a/deploy.sh" restart; sudo bash "$W/a/deploy.sh" backup; P2=$(sudo bash "$W/a/deploy.sh" password | sed -n 's/.*新密码：\([A-Za-z0-9]*\).*/\1/p'); login "$P2" | grep >/dev/null mustChange
 printf 'CLEAR\n' | sudo bash /opt/shop/tools/clean.sh; [ "$(curl -fsS $B/api/catalog)" = '{"events":[],"products":[]}' ]; C=$(sudo ls -d /opt/shop/cleared-*); cd /opt/shop; sudo docker compose stop shop; sudo rm -rf data; sudo mv "$C" data; sudo docker compose start shop; cd - >/dev/null; have_data   # 清空了还能放回来
