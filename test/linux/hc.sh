@@ -1,0 +1,1 @@
+sudo docker inspect -f '{{json .State.Health}}' shop-db-1 | head -c 1500; echo; sudo docker exec shop-db-1 sh -c 'ls -la /var/lib/mysql | head -8; env | grep -i maria | sed s/PASSWORD=.*/PASSWORD=x/; sed -n 1,400p /usr/local/bin/healthcheck.sh | grep -n "defaults\|cnf\|datadir" | head -30'; sudo docker inspect -f '{{json .Config.Healthcheck}}' shop-db-1
