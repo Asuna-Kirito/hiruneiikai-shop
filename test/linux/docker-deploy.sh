@@ -2,7 +2,8 @@
 # deploy.sh 的 Docker 方式：询问、安装、更新、坏版退回、清空、和直接安装来回换，数据都在
 set -Eeuo pipefail
 ROOT=$PWD
-trap 'echo "✗ 第 $LINENO 行：$BASH_COMMAND"; cd /opt/shop 2>/dev/null && sudo docker compose --profile web ps -a; sudo docker logs shop-shop-1 --tail 30 2>&1; sudo docker logs shop-web-1 --tail 30 2>&1; sudo docker logs shop-db-1 --tail 20 2>&1; bash $ROOT/test/linux/hc.sh; sudo ls -la /opt/shop/data' ERR
+bad() { set +e; trap - ERR; echo "✗ 第 $1 行：$2"; cd /opt/shop && sudo docker compose --profile web ps -a; for c in shop web db; do echo "--- $c"; sudo docker logs shop-$c-1 --tail 25 2>&1 | grep -v 'Access denied'; done; sudo ls -la /opt/shop/data; bash "$ROOT/test/linux/hc.sh"; exit 1; }
+trap 'bad $LINENO "$BASH_COMMAND"' ERR
 say() { printf '\n\033[1;35m### %s\033[0m\n' "$*"; }
 W=$(mktemp -d); B=http://127.0.0.1; J=$(mktemp); sudo systemctl stop nginx apache2 2>/dev/null || true
 req() { curl -sS -b "$J" -c "$J" -X "$1" -H 'Content-Type: application/json' ${3:+-d "$3"} "$B$2"; }
