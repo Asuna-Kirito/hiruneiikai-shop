@@ -33,17 +33,23 @@ const Button = Node.create({
 const outer = (state, pos = state.selection.from) => { const $p = state.doc.resolve(pos), i = $p.index(0), node = state.doc.maybeChild(i); if (!node) return null; let from = 0; for (let k = 0; k < i; k++) from += state.doc.child(k).nodeSize; return { i, from, to: from + node.nodeSize, node }; };
 /** 模板里还没填的【】，从 pos 往后找，找不到就从头找 */
 function holes(state) { const l = []; state.doc.descendants((n, at) => { if (n.isText) for (const m of n.text.matchAll(/【[^】]*】/g)) l.push([at + m.index, at + m.index + m[0].length]); }); return l; }
+/** 选中一段。Safari 有时不把光标真的挪过去，打的字会落在老地方，所以再亲手挪一次 */
+function pick(ed, [from, to]) {
+  ed.chain().focus().setTextSelection({ from, to }).scrollIntoView().run();
+  const put = () => { const { view } = ed, s = view.state.selection; if (ed.isDestroyed || s.from !== from || s.to !== to) return; const a = view.domAtPos(from), b = view.domAtPos(to); view.focus(); document.getSelection()?.setBaseAndExtent(a.node, a.offset, b.node, b.offset); };
+  put(); requestAnimationFrame(put);
+}
 const api = (ed) => ({
   holes: () => holes(ed.state).length,
   /** 选中下一处【】，直接打字就换掉 */
-  next(from = ed.state.selection.to) { const l = holes(ed.state), h = l.find(([a]) => a >= from) || l[0]; if (h) ed.chain().focus().setTextSelection({ from: h[0], to: h[1] }).scrollIntoView().run(); return !!h; },
+  next(from = ed.state.selection.to) { const l = holes(ed.state), h = l.find(([a]) => a >= from) || l[0]; if (h) pick(ed, h); return !!h; },
   /** 插一个模块。at 是拖到的位置，不写就放在光标那一块后面；空行直接被换掉 */
   insert(nodes, at) {
     const o = outer(ed.state), blank = (n) => n?.type.name === 'paragraph' && !n.content.size; let to = at ?? (o ? o.to : ed.state.doc.content.size), range = to;
     const near = at === undefined ? o : outer(ed.state, Math.min(at, ed.state.doc.content.size));
     if (near && blank(near.node)) { range = { from: near.from, to: near.to }; to = near.from; } else if (ed.isEmpty) { range = { from: 0, to: ed.state.doc.content.size }; to = 0; }
     ed.chain().insertContentAt(range, nodes, { updateSelection: true }).focus().run();
-    const h = holes(ed.state).find(([a]) => a >= to); if (h) ed.chain().focus().setTextSelection({ from: h[0], to: h[1] }).scrollIntoView().run();
+    const h = holes(ed.state).find(([a]) => a >= to); if (h) pick(ed, h);
   },
   /** 整块上移、下移、删除 */
   shift(d) {
@@ -54,7 +60,7 @@ const api = (ed) => ({
   drop() { const o = outer(ed.state); if (o) ed.chain().focus().deleteRange({ from: o.from, to: o.to }).run(); },
   set(pos, attrs) { ed.view.dispatch(ed.state.tr.setNodeMarkup(pos, undefined, attrs)); ed.commands.focus(); },
 });
-export function createEditor({ element, content, placeholder, onChange, onState, onBlock, onEdit }) {
+export function createEditor({ element, content, placeholder, onChange, onState, onBlock, onEdit, held }) {
   const editor = new Editor({
     element, content: content || '',
     extensions: [StarterKit.configure({ heading: { levels: [2, 3] }, code: false, codeBlock: false, link: { openOnClick: false, protocols: ['https'], defaultProtocol: 'https' } }), Image.configure({ allowBase64: false }), TableKit.configure({ table: { resizable: false } }), Placeholder.configure({ placeholder }), Align, Tint, Place, Button],
@@ -62,7 +68,7 @@ export function createEditor({ element, content, placeholder, onChange, onState,
       handleClickOn: (view, _, node, pos, e, direct) => { if (!direct || !['place', 'button'].includes(node.type.name)) return false; onEdit(node.type.name, { ...node.attrs }, pos); return true; },
       handleKeyDown: (view, e) => { if (e.key !== 'Tab' || e.shiftKey || !holes(view.state).length) return false; e.preventDefault(); return editor.kit.next(); },
       handleDrop: (view, e) => {
-        const key = e.dataTransfer?.getData('application/x-block'); if (!key) return false;
+        const key = held(); if (!key) return false;
         e.preventDefault(); const hit = view.posAtCoords({ left: e.clientX, top: e.clientY }), o = hit && outer(view.state, Math.min(hit.pos, view.state.doc.content.size)); let at = view.state.doc.content.size;
         if (o) { const r = view.nodeDOM(o.from)?.getBoundingClientRect?.(); at = r && e.clientY < (r.top + r.bottom) / 2 ? o.from : o.to; }
         onBlock(key, at); return true;

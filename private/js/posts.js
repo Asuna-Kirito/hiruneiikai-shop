@@ -66,8 +66,9 @@ async function addBlock(k, at) {
   if (k === 'button') return askButton(null, at);
   e.kit.insert(BLOCKS[k][2](), at);
 }
-document.addEventListener('dragstart', (e) => { const b = e.target.closest?.('[data-act=n-mod]'); if (b) { e.dataTransfer.setData('application/x-block', b.dataset.k); e.dataTransfer.effectAllowed = 'copy'; b.classList.add('gone-to'); } });
-document.addEventListener('dragend', (e) => e.target.classList?.remove('gone-to'));
+let held = ''; // 正在拖的模块。Safari 放手时读不到自定义的拖拽数据，自己记着最稳
+document.addEventListener('dragstart', (e) => { const b = e.target.closest?.('[data-act=n-mod]'); if (b) { held = b.dataset.k; e.dataTransfer.setData('text/x-block', held); e.dataTransfer.effectAllowed = 'copy'; b.classList.add('gone-to'); } });
+document.addEventListener('dragend', (e) => { held = ''; e.target.classList?.remove('gone-to'); });
 function askButton(had, at) {
   const e = ed;
   panel({ title: '按钮', data: { text: had?.text || '', href: had?.href || '' }, body: (p) => html`${field('按钮上的字', input('text', p.text, 'maxlength="20" placeholder="去淘宝看看"'))}${field('点了打开哪个网址', input('href', p.href, 'inputmode="url" placeholder="https://"'))}`, saveText: '确定',
@@ -135,7 +136,7 @@ async function mount() {
   try {
     const { createEditor } = await import('/admin/js/vendor/editor.js');
     if (cur !== mine || !at.isConnected) return;
-    ed = createEditor({ element: at, content: cur.data.body, placeholder: '从这里开始写，或者把右边的模块拖进来。也可以直接从 Word、网页粘贴', onBlock: addBlock, onEdit: (kind, attrs, pos) => (kind === 'place' ? askPlace : askButton)(attrs, pos), onChange: (v) => { cur.data.body = v; touch(); }, onState: marks });
+    ed = createEditor({ element: at, content: cur.data.body, placeholder: '从这里开始写，或者把右边的模块拖进来。也可以直接从 Word、网页粘贴', held: () => held, onBlock: addBlock, onEdit: (kind, attrs, pos) => (kind === 'place' ? askPlace : askButton)(attrs, pos), onChange: (v) => { cur.data.body = v; touch(); }, onState: marks });
     marks(ed);
   } catch (e) { put(at, html`<p class="warnbox">编辑器没加载出来，刷新再试。写好的内容还在。</p>`); console.error(e); }
 }

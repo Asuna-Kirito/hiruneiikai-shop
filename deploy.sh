@@ -227,8 +227,8 @@ else
 ver_ge() { [ "$(printf '%s\n%s\n' "$2" "$1" | sort -V | head -n 1)" = "$2" ]; }
 NODE=/opt/node/bin/node
 HAVE=""; if [ -x "$NODE" ]; then HAVE="$("$NODE" -p 'process.versions.node' 2>/dev/null || true)"; fi
-# /opt/node/.old-os：上次试过 26 跑不起来，记下来，不用每次更新都重下
-if [ -n "$HAVE" ] && { ver_ge "$HAVE" "$NODE_MIN" || { [ -f /opt/node/.old-os ] && [ "${HAVE%%.*}" = 24 ] && ver_ge "$HAVE" "$NODE_MIN2"; }; }; then
+# /opt/node/.no26：补了运行库也跑不了 26 的系统，记下来，不用每次更新都重下
+if [ -n "$HAVE" ] && { ver_ge "$HAVE" "$NODE_MIN" || { [ -f /opt/node/.no26 ] && [ "${HAVE%%.*}" = 24 ] && ver_ge "$HAVE" "$NODE_MIN2"; }; }; then
   say "Node.js $("$NODE" -v) 已就绪"
   # 同一条线上出了新的小版本（多半是安全修复），顺手升上去；查不到就算了
   if [ "$UPGRADE" = 1 ]; then
@@ -237,11 +237,13 @@ if [ -n "$HAVE" ] && { ver_ge "$HAVE" "$NODE_MIN" || { [ -f /opt/node/.old-os ] 
     if [ -n "$new" ] && [ "$new" != "$HAVE" ] && ver_ge "$new" "$HAVE"; then say "Node.js 有新的小版本 $new"; NEWER=1; fi
   fi
 fi
-if [ -z "$HAVE" ] || [ -n "${NEWER:-}" ] || ! { ver_ge "$HAVE" "$NODE_MIN" || { [ -f /opt/node/.old-os ] && [ "${HAVE%%.*}" = 24 ] && ver_ge "$HAVE" "$NODE_MIN2"; }; }; then
+if [ -z "$HAVE" ] || [ -n "${NEWER:-}" ] || ! { ver_ge "$HAVE" "$NODE_MIN" || { [ -f /opt/node/.no26 ] && [ "${HAVE%%.*}" = 24 ] && ver_ge "$HAVE" "$NODE_MIN2"; }; }; then
   case "$(uname -m)" in x86_64|amd64) A=x64 ;; aarch64|arm64) A=arm64 ;; *) die "不支持的 CPU：$(uname -m)" ;; esac
   if ldd --version 2>&1 | grep -qi musl; then die "Alpine 等 musl 系统不支持，请换 Debian 或 Ubuntu"; fi
   [ -z "$HAVE" ] || [ -n "${NEWER:-}" ] || say "Node.js $HAVE 有已知漏洞，升级"
   T="$(mktemp -d)"; ok=0
+  # Node 26 要用到 libatomic，很多精简系统没带
+  if ! ldconfig -p 2>/dev/null | grep -q "libatomic\.so\.1"; then pkg libatomic1 2>/dev/null || pkg libatomic 2>/dev/null || pkg gcc-libs 2>/dev/null || true; fi
   fetch_node() { # 下载这一条线的最新版，校验，解压到 /opt/node.new，试跑
   local line="$1" min="$2"; ok=0
   for base in https://nodejs.org/dist https://npmmirror.com/mirrors/node; do
@@ -259,8 +261,8 @@ if [ -z "$HAVE" ] || [ -n "${NEWER:-}" ] || ! { ver_ge "$HAVE" "$NODE_MIN" || { 
   tar -xJf "$T/$f" -C /opt/node.new --strip-components=1 --no-same-owner
   /opt/node.new/bin/node -e 'require("node:sqlite")' >/dev/null 2>&1 || return 3
   }
-  rc=3; if [ ! -f /opt/node/.old-os ]; then rc=0; fetch_node "$NODE_LINE" "$NODE_MIN" || rc=$?; fi
-  if [ "$rc" = 3 ]; then note "这个系统跑不了 Node.js 26（系统自带的 C++ 库偏旧），用 24 的安全版本。24 官方维护到 2028 年 4 月，网站功能完全一样"; rc=0; fetch_node "$NODE_LINE2" "$NODE_MIN2" || rc=$?; [ "$rc" != 0 ] || touch /opt/node.new/.old-os; fi
+  rc=3; if [ ! -f /opt/node/.no26 ]; then rc=0; fetch_node "$NODE_LINE" "$NODE_MIN" || rc=$?; fi
+  if [ "$rc" = 3 ]; then note "这个系统跑不了 Node.js 26（缺运行库或系统太旧），用 24 的安全版本。24 官方维护到 2028 年 4 月，网站功能完全一样"; rc=0; fetch_node "$NODE_LINE2" "$NODE_MIN2" || rc=$?; [ "$rc" != 0 ] || touch /opt/node.new/.no26; fi
   if [ "$rc" != 0 ] && [ -n "${NEWER:-}" ]; then warn "新的小版本没装上，继续用 $HAVE"; else
   [ "$rc" != 2 ] || die "Node.js 下载失败，检查服务器能不能访问外网"
   [ "$rc" = 0 ] || die "Node.js 在这个系统上跑不起来（多半是系统太旧），请用 Debian 11+ / Ubuntu 20.04+ / Rocky 8+"
