@@ -29,6 +29,7 @@ import { createNotify } from './domain/notify.js';
 import { seed } from './domain/seed.js';
 import { createMailer } from './mail/mailer.js';
 import { createLive } from './live.js';
+import { createAbout } from './domain/about.js';
 import { BROKEN, createHealth, UNDONE } from './domain/health.js';
 import { publicRoutes } from './routes/public.js';
 import { accountRoutes, OPEN_ADMIN } from './routes/account.js';
@@ -73,7 +74,7 @@ function assemble({ dataDir, adminUser = 'admin', adminPassword, trustProxy = fa
   const folders = createFolders(db), media = createMedia(db, path.join(dataDir, 'uploads'), settings, posts, folders), feedback = createFeedback(db), faults = createFaults(db), mailer = createMailer(db, settings, { ...mailOptions, onFault: (m) => faults.add('邮件发不出去', m) });
   const notify = createNotify({ settings, mailer, limiter });
   if (withSeed) seed(db, catalog, events);
-  const guard = createGuard(db, { dataDir, faults, trustProxy, on: guardOn, streams: (ip) => pub.ips.get(ip) || 0 });
+  const guard = createGuard(db, { dataDir, faults, trustProxy, imgHost, on: guardOn, streams: (ip) => pub.ips.get(ip) || 0 });
   placeArt(db, settings, dataDir, artFile);
   const reader = createReader(dbFile, (e) => faults.add('统计出错', e.message), dbUrl); // 后台的重查询都走独立线程
   const live = createLive({ catalog, events, settings, posts, pub, adm, fetcher });
@@ -95,7 +96,7 @@ function assemble({ dataDir, adminUser = 'admin', adminPassword, trustProxy = fa
   db.run("INSERT INTO meta(k,v) VALUES('alive','1') ON CONFLICT(k) DO UPDATE SET v='1'");
 
   const r = new Router();
-  const ctx = { r, db, dataDir, root, limiter, pub, adm, settings, events, catalog, posts, orders, users, media, folders, feedback, notify, mailer, reader, live, secure, ipTag, audit, faults, vitals, health, imgHost, peeking, backupDir, onSwap, dbUrl, guard };
+  const ctx = { r, db, dataDir, root, limiter, pub, adm, settings, events, catalog, posts, orders, users, media, folders, feedback, notify, mailer, reader, live, secure, ipTag, audit, faults, vitals, health, about: createAbout(root, db), imgHost, peeking, backupDir, onSwap, dbUrl, guard };
   for (const routes of [publicRoutes, accountRoutes, adminOrderRoutes, adminGoodsRoutes, adminPostRoutes, adminSiteRoutes]) routes(ctx);
   const backups = adminBackupRoutes(ctx);
   const servePage = createPages(ctx);

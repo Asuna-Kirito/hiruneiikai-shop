@@ -2,7 +2,6 @@
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { readFileSync } from 'node:fs';
-import { readFile } from 'node:fs/promises';
 import { cookies, HttpError } from '../lib/http.js';
 import { send, sendJson, serveFile } from '../lib/send.js';
 import { LIBS, loadBuild, sheets } from '../lib/assets.js';
@@ -12,6 +11,8 @@ const ENTRY = { home: '/js/home/main.js', shop: '/js/shop/main.js', news: '/js/n
 /** 维护中预览网站时，角上的提示 */
 const PEEK = '<a href="/closed?end" style="position:fixed;left:12px;bottom:12px;z-index:90;padding:8px 14px;background:#c92a69;color:#fff;font:600 14px/1.5 sans-serif;box-shadow:0 6px 20px rgb(20 24 60/.35)">维护中，只有你看得到。点这里结束预览</a>';
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+/** 缩略图的文件名看不出格式，按内容认。写坏了的认不出，就给大一档的 */
+const typeOf = (buf) => { const k = sniffImage(buf); return k ? 'image/' + k.replace('jpg', 'jpeg') : ''; };
 /** 没登录也能拿到的后台文件，其余一律要登录 */
 const OPEN_FILES = new Set(['js/login.js', 'js/reset.js', 'css/login.css']), FOREVER = 'public, max-age=31536000, immutable';
 
@@ -125,8 +126,7 @@ export function createPages({ root, users, settings, media, health, live, imgHos
       const [, , size, name] = p.split('/');
       if (!/^[a-f0-9]{32}\.\w+$/.test(name)) throw new HttpError(404, 'NOT_FOUND', '图片不存在');
       for (const ext of { xs: ['.xs', '.thumb'], s: ['.thumb'], m: ['.mid'] }[size]) {
-        const buf = await readFile(path.join(media.dir, name + ext)).catch(() => null);
-        if (buf) return send(req, res, 200, 'image/' + sniffImage(buf).replace('jpg', 'jpeg'), buf, { 'Cache-Control': ext === '.xs' || size !== 'xs' ? FOREVER : 'no-cache' });
+        if (await serveFile(req, res, media.dir, name + ext, ext === '.xs' || size !== 'xs' ? FOREVER : 'no-cache', typeOf)) return;
       }
       if (await serveFile(req, res, media.dir, name, 'no-cache')) return;
     } else if (p.startsWith('/uploads/')) {

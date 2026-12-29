@@ -22,7 +22,20 @@ export function own() {
 export const tall = () => innerWidth / innerHeight < .86;
 export const choose = (url, thin = lean()) => (url ? (thin || innerWidth < 700 ? mid(url) : url) : own());
 
-const got = new Map(), take = async (u) => { const r = await fetch(u, { priority: 'high' }); if (!r.ok) throw r; return URL.createObjectURL(await r.blob()); };
-/** 下载一次，之后都用本机这份。图片域名连不上就回本站取 */
-export const grab = (src) => { if (src.startsWith('data:')) return Promise.resolve(src); if (!got.has(src)) got.set(src, take(far(src)).catch((e) => (far(src) === src ? Promise.reject(e) : take(src)))); return got.get(src); };
+const got = new Map(), STUCK = 5500;
+/** 取一张图。ms 不为 0 时，这么久没有动静就掐断：连不上、开了头却不再来数据，都算。慢但一直在下的不掐，不然弱网要从头再下一遍 */
+async function take(u, ms = 0) {
+  const c = ms && self.AbortController ? new AbortController() : null; let t, late;
+  const dead = new Promise((_, no) => { late = () => { no(new Error('timeout')); c?.abort(); }; }), wait = () => { clearTimeout(t); if (ms) t = setTimeout(late, ms); };
+  const load = async () => {
+    const r = await fetch(u, { priority: 'high', ...(c && { signal: c.signal }) }); if (!r.ok) throw r;
+    if (!ms || !r.body?.getReader) { clearTimeout(t); return r.blob(); }
+    const rd = r.body.getReader(), l = []; for (;;) { wait(); const { done, value } = await rd.read(); if (done) break; l.push(value); }
+    return new Blob(l, { type: r.headers.get('content-type') || '' });
+  };
+  wait();
+  try { return URL.createObjectURL(await Promise.race([load(), dead])); } finally { clearTimeout(t); }
+}
+/** 下载一次，之后都用本机这份。图片域名连不上、卡住了就回本站取 */
+export const grab = (src) => { if (src.startsWith('data:')) return Promise.resolve(src); if (!got.has(src)) got.set(src, take(far(src), far(src) === src ? 0 : STUCK).catch((e) => (far(src) === src ? Promise.reject(e) : take(src)))); return got.get(src); };
 export const held = (src) => got.get(src);

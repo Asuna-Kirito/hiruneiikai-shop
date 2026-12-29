@@ -9,45 +9,77 @@
 # 还没有 shop-update 这个命令时（第一次），运行：
 #   curl -fsSL https://raw.githubusercontent.com/Asuna-Kirito/hiruneiikai-shop/main/deploy/update.sh | sudo bash
 #
+# 全程记在 /var/log/shop-update.log；SSH 断线不影响，重连后看它就知道成没成功
 # 不用 git：程序和数据本来就分开放，程序整个换新，不会有“冲突”要处理
 set -Eeuo pipefail
 trap 'printf "\033[1;31m[x]\033[0m 第 %s 行出错：%s。把上面的输出发给我\n" "$LINENO" "$BASH_COMMAND" >&2' ERR
+LOG=/var/log/shop-update.log
+T="" OLDV="" RESULT=""
+say()  { printf '\033[1;36m==>\033[0m %s\n' "$*"; }
+warn() { printf '\033[1;33m[!]\033[0m %s\n' "$*"; }
+die()  { printf '\033[1;31m[x]\033[0m %s\n' "$*" >&2; exit 1; }
 main() {
   umask 022; export LC_ALL=C PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
-  local REPO="${SHOP_REPO:-Asuna-Kirito/hiruneiikai-shop}" BASE KIND="" AT="" CHECK=0 FORCE=0 FILE="" have="" new="" x; local pass=()
+  local REPO="${SHOP_REPO:-Asuna-Kirito/hiruneiikai-shop}" BASE KIND="" AT="" CHECK=0 FORCE=0 FILE="" new="" x from W rc; local pass=()
   BASE="${SHOP_BASE:-https://github.com/$REPO/releases/latest/download}"
-  say()  { printf '\033[1;36m==>\033[0m %s\n' "$*"; }
-  warn() { printf '\033[1;33m[!]\033[0m %s\n' "$*"; }
-  die()  { printf '\033[1;31m[x]\033[0m %s\n' "$*" >&2; exit 1; }
   while [ $# -gt 0 ]; do
     case "$1" in
       --check) CHECK=1 ;; --force) FORCE=1 ;; --file) FILE="${2:?--file 后面要写安装包的位置}"; shift ;;
-      -h|--help) echo "sudo shop-update [--check 只看有没有新版] [--force 重装] [--file shop.tar.gz 用本地的包]"; exit 0 ;;
+      -h|--help) echo "sudo shop-update [--check 只看有没有新版] [--force 重装] [--file shop.tar.gz 用本地的包]。日志在 $LOG"; exit 0 ;;
       *) pass+=("$1") ;; # 其余的原样交给 deploy.sh，例如 --cdn
     esac; shift
   done
   [ "$(id -u)" = 0 ] || die "要用 root 运行：sudo shop-update"
   for x in curl tar sha256sum flock; do command -v "$x" >/dev/null 2>&1 || die "缺少 $x，先安装它"; done
-  mkdir -p /run/lock; exec 9>/run/lock/shop-update.lock; flock -n 9 || die "已经有一个更新在进行，等它做完"
+  mkdir -p /run/lock; exec 9>/run/lock/shop-update.lock; flock -n 9 || die "已经有一个更新在进行，等它做完。看进度：sudo tail -f $LOG"
+  [ -z "$FILE" ] || [ -f "$FILE" ] || die "找不到 $FILE"
 
   # ---------- 网站装在哪 ----------
   if [ -f /opt/shop/server.js ]; then KIND=deploy AT=/opt/shop
   elif command -v docker >/dev/null 2>&1; then # 自己 docker compose up 起来的：问 Docker 是从哪个目录起的
     while IFS= read -r x; do if [ -n "$x" ] && [ -f "$x/server.js" ] && [ -f "$x/docker-compose.yml" ] && grep -qs 'hiruneiikai-shop\|circle-stall-shop' "$x/docker-compose.yml" "$x/package.json"; then KIND=compose AT="$x"; break; fi; done < <(docker ps -a --filter label=com.docker.compose.service=shop --format '{{.Label "com.docker.compose.project.working_dir"}}' 2>/dev/null | sort -u)
   fi
-  if [ -n "$AT" ]; then have="$(cat "$AT/VERSION" 2>/dev/null || true)"; say "网站在 $AT，现在是 ${have:-更早的版本}"; else say "这台机器上还没装过，当作第一次安装"; fi
+  if [ -n "$AT" ]; then OLDV="$(cat "$AT/VERSION" 2>/dev/null || true)"; fi
+  T="$(mktemp -d /var/tmp/shop-update.XXXXXX)"; mkdir "$T/new"
 
+  # 只是看看，或者第一次安装（要问几个问题，得守着）：就在眼前做。安装的日志由 deploy.sh 记
+  if [ "$CHECK" = 1 ] || [ -z "$AT" ]; then trap 'rm -rf "${T:-/nonexistent}"' EXIT; job; return; fi
+
+  # ---------- 更新放到后台做，眼前只是跟着看日志：SSH 断了、窗口关了，更新照样做完 ----------
+  mkdir -p "${LOG%/*}"; if [ "$(stat -c %s "$LOG" 2>/dev/null || echo 0)" -gt 1048576 ]; then mv -f "$LOG" "$LOG.1"; fi   # 超过 1 MB 换一个，旧的留一份
+  (umask 077; : >> "$LOG"); chmod 600 "$LOG"; from="$(stat -c %s "$LOG")"
+  set -m   # 自成一组进程，断线时的信号发不到它
+  ( set +m; trap '' HUP; trap 'exit 143' TERM; trap finish EXIT; SECONDS=0
+    printf '\n===== %s 开始更新，现在是 %s =====\n' "$(date '+%F %T %z')" "${OLDV:-更早的版本}"
+    say "SSH 断线不会中断更新。重连后看进度：sudo tail -f $LOG"
+    job ) </dev/null >>"$LOG" 2>&1 &
+  W=$!; set +m
+  trap 'if ! kill -0 "$W" 2>/dev/null; then :; elif [ -e "$T/go" ]; then echo; warn "已经开始换了，会在后台做完。看进度：sudo tail -f $LOG"; else kill -TERM -- "-$W" 2>/dev/null || true; wait "$W" || true; echo; warn "已取消，没有动网站"; fi; exit 130' INT
+  tail -c "+$((from + 1))" -s 0.3 -f --pid="$W" "$LOG" 9>&- || true
+  rc=0; wait "$W" || rc=$?; exit "$rc"
+}
+# 后台那份收尾：不管怎么结束，日志最后一行都说清楚结果
+finish() {
+  local rc=$? now; trap - EXIT ERR; set +e
+  now="$(cat "$AT/VERSION" 2>/dev/null || echo 更早的版本)"
+  if [ "$rc" != 0 ]; then RESULT="没更新成，网站现在是 $now"; elif [ -z "$RESULT" ]; then RESULT="成功：${OLDV:-更早的版本} → $now"; fi
+  printf '===== %s %s（用时 %s 秒）=====\n' "$(date '+%F %T %z')" "$RESULT" "$SECONDS"
+  rm -rf "${T:-/nonexistent}"; exit "$rc"
+}
+# 取新版、核对、换上。用到 main 里的变量
+job() {
+  local ok
+  if [ -n "$AT" ]; then say "网站在 $AT，现在是 ${OLDV:-更早的版本}"; else say "这台机器上还没装过，当作第一次安装"; fi
   # ---------- 取新版 ----------
-  T="$(mktemp -d /var/tmp/shop-update.XXXXXX)"; trap 'rm -rf "${T:-/nonexistent}"' EXIT; mkdir "$T/new"
   get() { curl -fsSL --retry 3 --retry-delay 2 --connect-timeout 15 --max-time 600 -o "$2" "$1"; }
   if [ -n "$FILE" ]; then
-    [ -f "$FILE" ] || die "找不到 $FILE"; cp "$FILE" "$T/shop.tar.gz"; new="$(tar -xzOf "$T/shop.tar.gz" VERSION 2>/dev/null || echo 本地的包)"
+    cp "$FILE" "$T/shop.tar.gz"; new="$(tar -xzOf "$T/shop.tar.gz" VERSION 2>/dev/null || echo 本地的包)"
   else
     get "$BASE/VERSION" "$T/VERSION" || die "连不上 GitHub。过几分钟再试；一直不行就在自己电脑上下载安装包传上来，运行 sudo shop-update --file shop.tar.gz"
     new="$(head -c 60 "$T/VERSION" | tr -cd 'A-Za-z0-9.+-')"; [ -n "$new" ] || die "版本号读不出来，过几分钟再试"
   fi
-  if [ "$CHECK" = 1 ]; then if [ "$new" = "$have" ]; then say "已经是最新版 $new"; else say "有新版 $new，运行 sudo shop-update 更新"; fi; exit 0; fi
-  if [ "$new" = "$have" ] && [ "$FORCE" = 0 ] && [ -z "$FILE" ]; then say "已经是最新版 $new，什么都没动。想重装一遍加 --force"; exit 0; fi
+  if [ "$CHECK" = 1 ]; then if [ "$new" = "$OLDV" ]; then say "已经是最新版 $new"; else say "有新版 $new，运行 sudo shop-update 更新"; fi; return 0; fi
+  if [ "$new" = "$OLDV" ] && [ "$FORCE" = 0 ] && [ -z "$FILE" ]; then say "已经是最新版 $new，什么都没动。想重装一遍加 --force"; RESULT="已经是最新版，没有动"; return 0; fi
   if [ -z "$FILE" ]; then
     say "下载 $new"; ok=0
     for _ in 1 2 3; do # 刚好赶上发布新版时，包和校验值可能对不上，重取一次就好
@@ -58,11 +90,11 @@ main() {
   [ -f "$T/new/server.js" ] && [ -f "$T/new/deploy.sh" ] && [ -f "$T/new/build/manifest.json" ] || die "这不是网站的安装包，没有动网站"
 
   # ---------- 换上 ----------
-  if [ "$KIND" = compose ]; then compose_update "$AT" "$T/new"
-  elif [ -n "$AT" ]; then bash "$T/new/deploy.sh" --no-upgrade ${pass[@]+"${pass[@]}"} </dev/null 9>&- || die "没更新成。上面写着原因；网站仍是原来的版本，数据没动"
-  elif [ -r /dev/tty ] && [ -t 1 ]; then bash "$T/new/deploy.sh" ${pass[@]+"${pass[@]}"} </dev/tty; else bash "$T/new/deploy.sh" ${pass[@]+"${pass[@]}"} </dev/null; fi
-  echo; say "更新完成：${have:-更早的版本} → $new"
-  if [ -f "$T/new/docs/CHANGES.md" ]; then awk '/^## /{n++} n==1' "$T/new/docs/CHANGES.md" | sed 's/^## /这一版：/; s/\*\*//g'; fi
+  : > "$T/go"   # 从这里起，按 Ctrl+C 也不停
+  if [ "$KIND" = compose ]; then compose_update "$AT" "$T/new"; echo; say "更新完成：${OLDV:-更早的版本} → $new"
+  elif [ -n "$AT" ]; then SHOP_LOG=1 bash "$T/new/deploy.sh" --no-upgrade ${pass[@]+"${pass[@]}"} </dev/null 9>&- || die "没更新成。上面写着原因；网站仍是原来的版本，数据没动"
+  elif [ -r /dev/tty ] && [ -t 1 ]; then bash "$T/new/deploy.sh" ${pass[@]+"${pass[@]}"} </dev/tty 9>&-; else bash "$T/new/deploy.sh" ${pass[@]+"${pass[@]}"} </dev/null 9>&-; fi
+  if [ -n "$AT" ] && [ -f "$T/new/docs/CHANGES.md" ]; then echo; awk '/^## /{n++} n==1' "$T/new/docs/CHANGES.md" | sed 's/^## /这一版：/; s/\*\*//g'; fi
 }
 # 自己 docker compose up 的那种：换程序文件，重新构建。data、mariadb、secrets、backups、.env、nginx 都不碰
 compose_update() {

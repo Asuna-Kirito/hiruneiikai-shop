@@ -11,7 +11,8 @@ FROM node:${NODE}-alpine
 RUN apk upgrade --no-cache && rm -rf /usr/local/lib/node_modules /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack
 WORKDIR /app
 ENV NODE_ENV=production HOST=0.0.0.0 PORT=3000 DATA_DIR=/data ENV_FILE=/data/.env TZ=Asia/Shanghai
-COPY package.json server.js ./
+# VERSION 只有安装包里才有；带星号，没有也不报错
+COPY package.json server.js VERSION* ./
 COPY --from=build /app/build ./build
 COPY --from=build /app/art ./art
 COPY src ./src

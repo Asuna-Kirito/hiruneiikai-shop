@@ -10,6 +10,8 @@ guard_test() {
   echo "狂刷的结果：$(cat /tmp/flood.txt)；同时正常顾客 25 次里失败 $miss 次，最慢 $worst 秒"; [ "$miss" = 0 ]
   req GET "/api/admin/bans?ip=$bad" | tee /dev/stderr | grep >/dev/null '"on":true'; sudo nft list table inet shop_guard | tee /dev/stderr | grep >/dev/null "$bad"
   as g1 http://$net.1/ | grep ^000; echo "✓ 防火墙已经丢掉它的连接"
+  # 规则反复重载，被封的一次都钻不进来
+  (for _ in $(seq 60); do sudo systemctl restart shop-guard.service; done) & pid=$!; n="$(sudo ip netns exec g1 bash -c "seq 1200 | xargs -P 60 -I{} curl -s -m 0.4 -o /dev/null -w '%{http_code}\n' http://$net.1/ | grep -c ^200" || true)"; wait $pid; echo "重载 60 次，钻进来 $n 次"; [ "$n" = 0 ]; sudo journalctl -t shop-guard -n 1 --no-pager -o cat | tee /dev/stderr | grep >/dev/null '生效的封禁 [1-9]'
   id="$(req GET "/api/admin/bans?ip=$bad" | grep -o '"id":[0-9]*' | head -1 | cut -d: -f2)"; req DELETE "/api/admin/bans/$id" >/dev/null; sleep 4; as g1 http://$net.1/ | grep ^200; echo "✓ 后台解封，马上恢复"
   req POST /api/admin/bans "{\"ip\":\"$ok\",\"hours\":1}" | grep >/dev/null ok; sleep 4; as g2 http://$net.5/ | grep ^000; req POST /api/admin/bans/allow "{\"ip\":\"$ok\"}" >/dev/null; sleep 4; as g2 http://$net.5/ | grep ^200; echo "✓ 手动封、白名单都有效"
   for i in 1 2; do sudo ip link del "v$i" 2>/dev/null || true; sudo ip netns del "g$i"; done

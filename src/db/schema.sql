@@ -196,6 +196,7 @@ CREATE TABLE IF NOT EXISTS outbox (
   sender   TEXT    NOT NULL DEFAULT '',                    -- 用哪个地址发，空的用设置里的发件地址
   reply_to TEXT    NOT NULL DEFAULT '',                    -- 收件人点“回复”时回到哪
   ref      INTEGER NOT NULL DEFAULT 0,                     -- 对应 replies 的哪一条，发完回去改状态
+  pri      INTEGER NOT NULL DEFAULT 2,                     -- 越小越先发，见 mail/mailer.js 的 PRI
   expires_at INTEGER NOT NULL                              -- 过了这个时间就不必再发
 );
 

@@ -34,7 +34,8 @@ export function ipKey(raw) {
 }
 export const ipText = (key) => (key.includes(':') ? key + '::/64' : key);
 
-export function createGuard(db, { dataDir, streams, faults, on = true, trustProxy = false }) {
+export function createGuard(db, { dataDir, streams, faults, on = true, trustProxy = false, imgHost = '' }) {
+  const imgName = imgHost && new URL(imgHost).host; // 图片域名套着 CDN 是正常用法，从那边来的看到 CDN 的 IP 不奇怪
   const never = new BlockList(), cdn = new BlockList(), seen = new Map(), evil = new Map(), probes = new Map(), rooms = new Map(), staff = new Map(), banned = new Map();
   const put = (list, x) => { const [ip, n] = x.split('/'), v = isIP(ip); if (!v) return false; try { list.addSubnet(ip, n === undefined ? (v === 4 ? 32 : 128) : Number(n), 'ipv' + v); return true; } catch { return false; } };
   for (const x of LOCAL) put(never, x);
@@ -118,7 +119,7 @@ export function createGuard(db, { dataDir, streams, faults, on = true, trustProx
       if (!trustProxy && req.headers['x-forwarded-for']) return 0; // 前面有反向代理却没告诉网站：看到的 IP 是代理的，封了等于关站
       const s = entry(seen, key, MIN), fixed = STATIC.test(req.url), left = s.slow - Date.now(); s.reqs++;
       if (left > 0) return Math.ceil(left / 1000);
-      if (!s.asked && !fixed) { s.asked = true; if ((key.includes(':') || isIP(key)) && inside(cdn, key)) faults.add('看不到顾客的真实 IP', '网站前面开了 Cloudflare，但没有还原真实 IP，防刷不起作用。运行 sudo bash deploy.sh --cdn'); }
+      if (!s.asked && !fixed && !(imgName && req.headers.host === imgName)) { s.asked = true; if ((key.includes(':') || isIP(key)) && inside(cdn, key)) faults.add('看不到顾客的真实 IP', '网站前面开了 Cloudflare，但没有还原真实 IP，防刷不起作用。运行 sudo bash deploy.sh --cdn'); }
       browse(key, fixed ? 0.2 : 1);
       return 0;
     },

@@ -7,10 +7,11 @@ import { sameVersion } from './admin-goods.js';
 import { email as checkEmail } from '../lib/validate.js';
 import { known } from '../domain/glossary.js';
 import { PRIVACY } from '../domain/privacy.js';
+import { PRI } from '../mail/mailer.js';
 import { replyMail } from '../mail/templates.js';
 
 const BIG = 512 * 1024;
-export function adminSiteRoutes({ r, settings, media, feedback, mailer, live, audit, adm, pub, db, limiter, dataDir, backupDir, health, vitals, faults, guard, folders }) {
+export function adminSiteRoutes({ r, settings, media, feedback, mailer, live, audit, adm, pub, db, limiter, dataDir, backupDir, health, vitals, faults, guard, folders, about }) {
   r.add('GET', '/api/admin/stream', ({ req, res }) => adm.connect(req, res), 'staff');
   const seen = () => Object.fromEntries(['site', 'follow', 'rules', 'tr'].map((k) => [k, settings.rev(k)])), same = (b, k, action) => sameVersion(db, b.seen, settings.rev(k), [action]);
   r.add('GET', '/api/admin/settings', () => ({ site: settings.getSite(), follow: settings.getFollow(), rules: settings.getRules(), mail: settings.getMail().on, maint: settings.getMaint(), img: settings.getImg(), privacy: PRIVACY, feedback: feedback.open(), seen: seen() }));
@@ -66,7 +67,7 @@ export function adminSiteRoutes({ r, settings, media, feedback, mailer, live, au
   r.add('POST', '/api/admin/feedback/:id/reply', async ({ req, params }) => {
     const { body } = await readJson(req), { notify, replyFrom } = settings.getMail(), back = notify || replyFrom;
     limiter.take('reply:' + req.user.id, 60, 3600e3);
-    const f = feedback.reply(Number(params.id), body, req.user.username, (x, to, said, lang, ref) => mailer.queue(to, replyMail(x, said, mailer.who(live.translator(lang)), lang, !!back), { sender: replyFrom, replyTo: back, ref }));
+    const f = feedback.reply(Number(params.id), body, req.user.username, (x, to, said, lang, ref) => mailer.queue(to, replyMail(x, said, mailer.who(live.translator(lang)), lang, !!back), { pri: PRI.notice, sender: replyFrom, replyTo: back, ref }));
     audit(req, '回复反馈', [...f.body].slice(0, 40).join('')); adm.emit('feedback');
     return { open: feedback.open() };
   });
@@ -92,7 +93,7 @@ export function adminSiteRoutes({ r, settings, media, feedback, mailer, live, au
     const disk = await statfs(dataDir).catch(() => null);
     const last = (await readdir(backupDir).catch(() => [])).filter((d) => /^\d{4}-/.test(d)).sort().at(-1) || '';
     return {
-      uptime: Math.round(process.uptime()), checked: Number(db.get("SELECT v FROM meta WHERE k='checked'")?.v || 0), check: db.get("SELECT v FROM meta WHERE k='check'")?.v || '', node: process.version, ...(({ rss, cpu, lag }) => ({ memory: rss, cpu, lagMs: lag }))(vitals.now()), trend: vitals.trend(), faults: faults.recent(7 * 864e5),
+      ...about(), uptime: Math.round(process.uptime()), checked: Number(db.get("SELECT v FROM meta WHERE k='checked'")?.v || 0), check: db.get("SELECT v FROM meta WHERE k='check'")?.v || '', ...(({ rss, cpu, lag }) => ({ memory: rss, cpu, lagMs: lag }))(vitals.now()), trend: vitals.trend(), faults: faults.recent(7 * 864e5),
       db: db.kind, dbSize: db.size ? db.size() : (await size(path.join(dataDir, 'shop.db'))) + (await size(path.join(dataDir, 'shop.db-wal'))),
       diskFree: disk ? disk.bavail * disk.bsize : null, orders: db.get('SELECT COUNT(*) n FROM orders').n, online: pub.clients.size, healthy: health.ok, backup: last, mail: mailer.ready() ? mailer.status() : null,
     };

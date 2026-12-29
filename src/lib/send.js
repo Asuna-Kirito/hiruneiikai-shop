@@ -22,11 +22,12 @@ function pack(buf, enc, etag) {
   }
   return hit;
 }
+const etagOf = (buf) => `W/"${createHash('sha1').update(buf).digest('base64url')}"`;
 export function send(req, res, status, type, body, headers = {}) {
   let buf = Buffer.isBuffer(body) ? body : Buffer.from(body);
   const h = { 'Content-Type': type, 'Cache-Control': 'no-store', ...headers };
   const cacheable = h['Cache-Control'] !== 'no-store';
-  const etag = cacheable ? `W/"${createHash('sha1').update(buf).digest('base64url')}"` : '';
+  const etag = cacheable ? headers.ETag || etagOf(buf) : '';
   if (cacheable) {
     h.ETag = etag;
     if (req.headers['if-none-match'] === etag) return void res.writeHead(304, h).end();
@@ -51,20 +52,21 @@ const TYPES = {
   '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8',
 };
 /** 命中返回 true。只服务白名单扩展名，且解析后的路径必须仍在 root 内。
-    小文件进内存缓存（按修改时间失效），大图片流式发送，不整张读进内存 */
+    小文件进内存缓存（按修改时间失效），大图片流式发送，不整张读进内存。
+    扩展名看不出类型的（缩略图），传 typeOf 按内容认，认不出就当没有这个文件 */
 const files = new Bytes(24 * 1024 * 1024);
-export async function serveFile(req, res, root, rel, cacheControl) {
+export async function serveFile(req, res, root, rel, cacheControl, typeOf = null) {
   const base = path.resolve(root);
   const file = path.resolve(base, '.' + path.sep + rel);
   const type = TYPES[path.extname(file).toLowerCase()];
-  if (!type || !file.startsWith(base + path.sep)) return false;
+  if (!(type || typeOf) || !file.startsWith(base + path.sep)) return false;
   let st;
   try { st = await stat(file); } catch (e) {
     if (e.code === 'ENOENT' || e.code === 'ENOTDIR') return false;
     throw e;
   }
   if (!st.isFile()) return false;
-  if (st.size > 256 * 1024) {
+  if (!typeOf && st.size > 256 * 1024) {
     const etag = `"${st.size.toString(36)}-${Math.round(st.mtimeMs).toString(36)}"`;
     const h = { 'Content-Type': type, 'Cache-Control': cacheControl, ETag: etag };
     if (req.headers['if-none-match'] === etag) { res.writeHead(304, h).end(); return true; }
@@ -78,8 +80,9 @@ export async function serveFile(req, res, root, rel, cacheControl) {
   }
   let hit = files.get(file)?.v;
   if (!hit || hit.at !== st.mtimeMs || hit.buf.length !== st.size) {
-    hit = { at: st.mtimeMs, buf: await readFile(file) }; files.keep(file, hit, hit.buf.length);
+    const buf = await readFile(file); hit = { at: st.mtimeMs, buf, etag: etagOf(buf), type: typeOf ? typeOf(buf) : type }; files.keep(file, hit, buf.length);
   }
-  send(req, res, 200, type, hit.buf, { 'Cache-Control': cacheControl });
+  if (!hit.type) return false;
+  send(req, res, 200, hit.type, hit.buf, { 'Cache-Control': cacheControl, ETag: hit.etag });
   return true;
 }

@@ -1,0 +1,44 @@
+/* 版本信息、邮件先后、图片域名的误报、缩略图、邮箱登录 */
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createAbout } from '../src/domain/about.js';
+import { VERSION } from '../src/db/migrate.js';
+import { boot, PASS } from './helpers.js';
+
+const MAIL = { on: true, host: 'smtp.example.com', port: 465, user: '', pass: 'secret', from: 'noreply@example.com', siteUrl: 'https://shop.example.com' };
+const until = async (fn) => { for (let i = 0; i < 300; i++) { const x = await fn(); if (x) return x; await new Promise((r) => setTimeout(r, 10)); } throw new Error('等不到'); };
+
+test('版本信息：没登录 401，工作人员 403，管理员看得到；数据库结构是真读出来的', async (t) => {
+  const s = await boot(t), ev = s.app.db.get('SELECT id FROM events LIMIT 1').id; assert.equal((await s.guest('GET', '/api/admin/system')).status, 401);
+  const r = await s.admin('GET', '/api/admin/system'); assert.deepEqual([r.status, r.json.schema, r.json.node, typeof r.json.version, typeof r.json.mode], [200, VERSION, process.version, 'string', 'string']);
+  const { link } = (await s.admin('POST', '/api/admin/users', { username: 'helper', role: 'staff', events: [ev] })).json; await s.guest('POST', '/api/admin/reset', { token: link.path.split('#')[1], password: PASS + 'x' }); assert.equal((await (await s.login('helper', PASS + 'x'))('GET', '/api/admin/system')).status, 403);
+});
+test('版本号、运行方式读得到就显示，乱七八糟的当作没有；顾客这边哪儿都拿不到', async (t) => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'ab-')), v = '2099.01.02-abc1234', s = await boot(t), read = () => createAbout(dir, s.app.db)(); t.after(() => rmSync(dir, { recursive: true, force: true })); assert.equal(read().version, '');
+  for (const [x, y] of [[v + '\n', v], ['unknown\n', ''], ['<b>1</b>', ''], ['', '']]) { writeFileSync(path.join(dir, 'VERSION'), x); assert.equal(read().version, y); }
+  if (!read().mode) { writeFileSync(path.join(dir, '.mode'), 'host\n'); assert.equal(read().mode, 'host'); writeFileSync(path.join(dir, '.mode'), 'x y'); assert.equal(read().mode, ''); }
+  const mine = (await s.admin('GET', '/api/admin/system')).json.version; for (const u of ['/', '/shop', '/news', '/admin', '/admin/reset', '/healthz', '/api/site', '/api/catalog', '/sw.js', '/nope']) { const r = await s.guest('GET', u, null, { Accept: 'text/html' }); assert.ok(!r.text.includes(process.version), u); if (mine) assert.ok(!r.text.includes(mine), u); }
+  for (const u of ['/VERSION', '/.mode', '/admin/VERSION', '/%2e%2e/VERSION']) assert.notEqual((await s.guest('GET', u)).status, 200, u);
+});
+test('邮件先后：确认信堆着时，验证码、重设密码插到最前，取消通知其次', async (t) => {
+  const got = []; let open; const gate = new Promise((r) => { open = r; }), s = await boot(t, { mailOptions: { send: async (c, m) => { got.push(m.subject); if (got.length === 1) await gate; } } }), p = await s.product(), items = [{ skuId: p.skus[0].id, qty: 1, price: 1000 }];
+  await s.admin('PUT', '/api/admin/mail', MAIL); await s.admin('PUT', '/api/admin/me/email', { email: 'x@example.com' }); await until(() => got.length === 1); // 第一封卡在发送中，后面的都排着
+  let o; for (let i = 0; i < 4; i++) o = (await s.order(items, { email: `u${i}@example.com` })).json.order; await s.admin('POST', `/api/admin/orders/${o.id}/cancel`, { version: 1 }); await s.guest('POST', '/api/orders/find', { email: 'u0@example.com' });
+  assert.equal(s.app.db.get('SELECT COUNT(*) n FROM outbox').n, 7); open(); await until(() => got.length === 7); assert.match(got[1], /验证码/); assert.match(got[2], /取消/); assert.ok(got.slice(3).every((x) => !/验证码|取消/.test(x)));
+});
+test('只有图片域名套 Cloudflare 时不误报；主站也套了、没还原 IP 才提醒', async (t) => {
+  const { request } = await import('node:http'), s = await boot(t, { trustProxy: true, imgHost: 'https://img.example.com' }), { port } = new URL(s.base), hit = (host, u) => new Promise((ok) => request({ port, path: u, headers: { Host: host, 'X-Forwarded-For': '172.68.1.9' } }, (r) => { r.resume(); r.on('end', () => ok(r.statusCode)); }).end()), said = async () => JSON.stringify((await s.admin('GET', '/api/admin/faults')).json).includes('看不到顾客的真实 IP');
+  for (const u of ['/', '/wp-login.php', '/favicon.ico']) assert.equal(await hit('img.example.com', u), 404); assert.equal(await said(), false); await hit('shop.example.com', '/'); assert.equal(await said(), true, '同一个 IP 从主站来，照样提醒');
+});
+test('缩略图：类型按内容认、能 304；小图写坏了给大一档的，不报错；换了文件马上生效', async (t) => {
+  const s = await boot(t), up = path.join(s.dataDir, 'uploads'), n = 'a'.repeat(32) + '.png', webp = (x) => Buffer.concat([Buffer.from('RIFF0000WEBP'), Buffer.from(x)]), get = (z, h) => s.guest('GET', `/uploads/${z}/${n}`, null, h); writeFileSync(path.join(up, n + '.thumb'), webp('one'));
+  let r = await get('s'); assert.deepEqual([r.status, r.headers.get('content-type')], [200, 'image/webp']); assert.match(r.headers.get('cache-control'), /immutable/); assert.equal((await get('s', { 'If-None-Match': r.headers.get('etag') })).status, 304);
+  for (const bad of ['', 'x']) { writeFileSync(path.join(up, n + '.xs'), bad); r = await get('xs'); assert.equal(r.status, 200); assert.ok(r.text.endsWith('one')); } writeFileSync(path.join(up, n + '.thumb'), webp('two')); utimesSync(path.join(up, n + '.thumb'), 9, 9); assert.ok((await get('s')).text.endsWith('two')); assert.equal((await get('m')).status, 404);
+  writeFileSync(path.join(up, n + '.mid'), webp('m'.repeat(400000))); r = await get('m'); assert.deepEqual([r.status, r.headers.get('content-type'), r.text.length > 400000], [200, 'image/webp', true]);
+});
+test('用邮箱登录不分大小写；用户名还是要一字不差', async (t) => {
+  const s = await boot(t); await s.admin('PUT', '/api/admin/me/email', { email: 'Boss@Example.com' }); for (const n of ['boss@example.com', 'Boss@example.com', ' BOSS@EXAMPLE.COM ']) assert.ok(await s.login(n, PASS), n);
+});

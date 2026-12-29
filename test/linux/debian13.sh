@@ -25,5 +25,17 @@ fi
 I
 scp "${o[@]}" -q -P 2222 "$W/in.sh" me@127.0.0.1:
 echo "### Debian 13：直接装"; vm 'bash in.sh first'; vm 'sudo reboot' || true; sleep 8; up; vm 'bash in.sh again'
+echo "### Debian 13：更新到一半断线"
+curl -fsSL -o "$W/old-update.sh" https://raw.githubusercontent.com/Asuna-Kirito/hiruneiikai-shop/3824887/deploy/update.sh; scp "${o[@]}" -q -P 2222 "$W/old-update.sh" me@127.0.0.1:
+done_n() { vm "sudo grep -c '成功：' /var/log/shop-update.log" || true; }
+cut_off() { # 开着终端跑，等日志里出现某句话就把连接硬断掉，再看它有没有自己做完
+  local cmd="$1" mark="$2" was at pid; was="$(done_n)"; at="$(vm 'sudo wc -l < /var/log/shop-update.log')"; ssh "${o[@]}" -tt -p 2222 me@127.0.0.1 "$cmd" >"$W/cut.txt" 2>&1 & pid=$!
+  for _ in $(seq 100); do vm "sudo tail -n +$((at + 1)) /var/log/shop-update.log | grep -q '$mark'" && break; sleep .2; done; kill -9 $pid; wait $pid 2>/dev/null || true
+  for _ in $(seq 90); do [ "$(done_n)" -gt "$was" ] && break; sleep 2; done; vm "sudo tail -n +$((at + 1)) /var/log/shop-update.log | tail -8"; [ "$(done_n)" -gt "$was" ]; vm "curl -fsS http://127.0.0.1/healthz; ! pgrep -f 'shop-stage|shop-update[.]' ; ! ls -d /var/tmp/shop-* 2>/dev/null"
+}
+cut_off 'sudo shop-update --file shop.tar.gz' 检查环境; grep 断线不会中断 "$W/cut.txt"; cut_off 'sudo shop-update --file shop.tar.gz' 更新前先备份; echo "✓ 一键更新断线照样做完"
+cut_off 'cd app && sudo bash deploy.sh --no-upgrade' 检查环境; echo "✓ 直接运行 deploy.sh 断线照样做完"
+cut_off 'sudo bash old-update.sh --file shop.tar.gz' 检查环境; echo "✓ 用上一版的更新命令，断线也做完"
+(sleep 6; printf '\003'; sleep 6) | ssh "${o[@]}" -tt -p 2222 me@127.0.0.1 'sudo SHOP_BASE=http://10.255.255.1 shop-update' | tee /dev/stderr | grep >/dev/null 已取消; vm 'sudo tail -1 /var/log/shop-update.log' | grep 没更新成; vm 'curl -fsS http://127.0.0.1/healthz'; echo "✓ 下载时按 Ctrl+C 能取消"
 echo "### Debian 13：换成 Docker"; vm 'bash in.sh docker'; vm 'sudo reboot' || true; sleep 8; up; vm 'bash in.sh again'
 echo "✓ Debian 13 全部通过"

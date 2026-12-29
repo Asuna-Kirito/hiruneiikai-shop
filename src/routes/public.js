@@ -1,4 +1,5 @@
 /* 访客接口：站点配置、商品、下单、找回、关注、反馈 */
+import { PRI } from '../mail/mailer.js';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { HttpError, readJson } from '../lib/http.js';
 import { send, sendJson } from '../lib/send.js';
@@ -42,7 +43,7 @@ export function publicRoutes({ r, faults, orders, settings, users, feedback, lim
     if (!mailer.ready() || !limiter.quiet('mail-to:' + to, 10, HOUR)) return;
     const m = orderMail(o, mailer.who(), changed, lang, live.translator(lang));
     // 摊主取消、拿掉商品的通知不受“下单改单发确认信”开关影响：不说一声，顾客会白跑一趟
-    if (byStall) mailer.queue(to, m); else mailer.queueOrder(to, m);
+    if (byStall) mailer.queue(to, m, { pri: PRI.notice }); else mailer.queueOrder(to, m);
   };
   r.add('POST', '/api/orders', async ({ req, res, ip }) => {
     const body = await readJson(req);
@@ -99,7 +100,7 @@ export function publicRoutes({ r, faults, orders, settings, users, feedback, lim
       return { kind: 'hints', email: mail, orders: orders.hintsByEmail(mail) };
     }
     limiter.take('code:' + ip, guard.room(ip, 30, 2), HOUR); limiter.take('code-1:' + mail, 1, MIN, '刚发过，一分钟后再试'); limiter.take('code:' + mail, 6, HOUR);
-    if (orders.byEmail(mail).length) { mailer.queue(mail, findMail(users.issueCode('find', mail), mailer.who(live.translator(b.lang)), b.lang), { ttl: 30 * MIN }); }
+    if (orders.byEmail(mail).length) { mailer.queue(mail, findMail(users.issueCode('find', mail), mailer.who(live.translator(b.lang)), b.lang), { ttl: 30 * MIN, pri: PRI.code }); }
     return { kind: 'code', email: mail }; // 有没有订单都这么回，不透露谁买过
   });
   r.add('POST', '/api/orders/find/code', async ({ req, ip }) => {

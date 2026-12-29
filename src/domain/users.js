@@ -66,7 +66,7 @@ export function createUsers(db, { envUser, envPassword, limiter, salt, forceChan
   }
   async function login(req, ip, name, pw) {
     name = String(name ?? '').trim().slice(0, 100); pw = String(pw ?? '').slice(0, 200);
-    const u = db.get('SELECT * FROM users WHERE username=? OR (email<>\'\' AND email=?)', name, name);
+    const u = db.get('SELECT * FROM users WHERE username=? OR (email<>\'\' AND email=?)', name, name.toLowerCase()); // 邮箱存的是小写；手机输入法爱把第一个字母变大写
     const keys = u && knownDevice(req, u.id) ? ['login-dev:' + u.id] : ['login:' + ip, 'login-user:' + (u?.id ?? name.toLowerCase())]; // 认得的设备不受同一个基站、Wi-Fi 里别人乱猜的影响
     for (const k of keys) limiter.check(k, 10, 15 * MIN);
     for (const k of keys) limiter.hit(k, 15 * MIN); // 先记上再去算哈希，并发一起猜也数得到；成功了再退回来

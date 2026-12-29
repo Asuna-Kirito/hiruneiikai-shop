@@ -1,4 +1,5 @@
 /* 登录、找回密码、我的账号、账号管理 */
+import { PRI } from '../mail/mailer.js';
 import { bad, HttpError, readJson } from '../lib/http.js';
 import { sendJson } from '../lib/send.js';
 import { INVITE_TTL, RESET_TTL } from '../domain/users.js';
@@ -16,7 +17,7 @@ export function accountRoutes({ r, users, limiter, mailer, settings, secure, aud
     users.freeEmail(u.id, mail);
     if (!mailer.ready()) return false;
     limiter.take('bind-1:' + u.id, 1, MIN, '刚发过，一分钟后再试'); limiter.take('bind:' + u.id, 5, HOUR);
-    return mailer.queue(mail, emailMail(users.issueCode('email', String(u.id), mail), u, mailer.who()), { ttl: RESET_TTL });
+    return mailer.queue(mail, emailMail(users.issueCode('email', String(u.id), mail), u, mailer.who()), { ttl: RESET_TTL, pri: PRI.code });
   }
   r.add('POST', '/api/admin/login', async ({ req, res, ip }) => {
     const b = await readJson(req);
@@ -34,7 +35,7 @@ export function accountRoutes({ r, users, limiter, mailer, settings, secure, aud
     if (!mailer.ready()) return { mail: false }; // 没开通邮件：让超级管理员在「账号」里生成链接
     limiter.take('forgot:' + ip, 10, HOUR); limiter.take('forgot:' + mail, 3, HOUR);
     const u = users.byEmail(mail);
-    if (u) { mailer.queue(mail, resetMail(u, `${settings.getMail().siteUrl}/admin/reset#${users.passwordLink(u.id, RESET_TTL)}`, mailer.who()), { ttl: RESET_TTL }); audit({ user: u }, '申请重设密码'); }
+    if (u) { mailer.queue(mail, resetMail(u, `${settings.getMail().siteUrl}/admin/reset#${users.passwordLink(u.id, RESET_TTL)}`, mailer.who()), { ttl: RESET_TTL, pri: PRI.code }); audit({ user: u }, '申请重设密码'); }
     return { mail: true }; // 有没有这个账号都这么回
   });
   r.add('POST', '/api/admin/reset/check', async ({ req, ip }) => { limiter.take('reset:' + ip, 60, 10 * MIN); const u = users.readLink((await readJson(req)).token); return { username: u.username, hasEmail: !!u.email, mail: mailer.ready() }; });

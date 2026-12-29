@@ -38,7 +38,7 @@ const same = (db, was) => { for (const [t, rows] of Object.entries(was)) { if (t
 
 test('从线上现在的版本升上来：填过的设置、图片、商品、订单一个字不变，QQ 群的问题也不被改回默认', (t) => {
   const dir = tmp(t), file = path.join(dir, 'shop.db'), was = v5(file), db = openDb(file);
-  same(db, was); assert.equal(db.get('PRAGMA user_version').user_version, 6); assert.deepEqual([db.get('SELECT folder FROM media LIMIT 1').folder, db.get('SELECT image FROM skus').image, db.get('SELECT on_at FROM products').on_at, db.get('SELECT ref FROM outbox').ref], [0, '', 0, 0]); assert.equal(db.get('PRAGMA integrity_check').integrity_check, 'ok'); db.close();
+  same(db, was); assert.equal(db.get('PRAGMA user_version').user_version, 7); assert.deepEqual([db.get('SELECT folder FROM media LIMIT 1').folder, db.get('SELECT image FROM skus').image, db.get('SELECT on_at FROM products').on_at, db.get('SELECT ref FROM outbox').ref], [0, '', 0, 0]); assert.equal(db.get('PRAGMA integrity_check').integrity_check, 'ok'); db.close();
   assert.equal(readdirSync(dir).filter((f) => /\.v5-\d+\.bak$/.test(f)).length, 1, '升级前留了一份');
   openDb(file).close(); assert.equal(readdirSync(dir).filter((f) => f.endsWith('.bak')).length, 1, '再开不会再升');
 });

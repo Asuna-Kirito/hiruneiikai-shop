@@ -2,6 +2,8 @@
 import { sendMail } from './smtp.js';
 import { testMail } from './templates.js';
 
+/** 先发哪一类：验证码、重设密码有人正等着；其次是摊主取消、缺货和回信；下单确认信、反馈通知最后。展会上几百封确认信排着队，也挡不住验证码 */
+export const PRI = { code: 0, notice: 1, bulk: 2 };
 const RETRY = [60000, 300000, 1800000], HOUR = 3600e3;
 
 export function createMailer(db, settings, { send = sendMail, onFault = () => {} } = {}) {
@@ -21,10 +23,10 @@ export function createMailer(db, settings, { send = sendMail, onFault = () => {}
   function count(i) { tally(); (sent[hour()] ??= [0, 0])[i]++; db.run("INSERT INTO meta(k,v) VALUES('mail-sent',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", JSON.stringify(sent)); }
 
   /** 返回有没有真的排进去。ref 是回信的编号，发完回去改它的状态 */
-  function queue(to, { subject, text }, { ttl = 864e5, sender = '', replyTo = '', ref = 0 } = {}) {
+  function queue(to, { subject, text }, { ttl = 864e5, sender = '', replyTo = '', ref = 0, pri = PRI.bulk } = {}) {
     if (!ready() || !to) return false;
     const now = Date.now();
-    db.run('INSERT INTO outbox(mail_to,subject,body,next_at,sender,reply_to,ref,expires_at) VALUES(?,?,?,?,?,?,?,?)', to, subject, text, now, sender, replyTo, ref, now + ttl);
+    db.run('INSERT INTO outbox(mail_to,subject,body,next_at,sender,reply_to,ref,pri,expires_at) VALUES(?,?,?,?,?,?,?,?,?)', to, subject, text, now, sender, replyTo, ref, pri, now + ttl);
     kick();
     return true;
   }
@@ -42,7 +44,7 @@ export function createMailer(db, settings, { send = sendMail, onFault = () => {}
   const wire = (m) => ({ name: settings.getSite().name, to: m.mail_to, subject: m.subject, text: m.body, ...(m.sender && { from: m.sender }), ...(m.reply_to && { replyTo: m.reply_to }) });
   async function flush() {
     while (!closed && ready()) {
-      const m = db.get('SELECT * FROM outbox WHERE next_at<=? ORDER BY id LIMIT 1', Date.now());
+      const m = db.get('SELECT * FROM outbox WHERE next_at<=? ORDER BY pri, id LIMIT 1', Date.now());
       if (!m) break;
       if (m.expires_at < Date.now()) { done(m, 'fail'); continue; }
       let err = null;

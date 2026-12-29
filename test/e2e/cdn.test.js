@@ -1,9 +1,16 @@
 /* 图片单独一个域名：正常时从那边取；那边挂了自动回本站，页面照常 */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { boot, DESK, nap } from './helpers.js';
+import { boot, DESK, nap, SAFARI } from './helpers.js';
 test('图片域名正常时走那边，挂了自动回本站取：背景、商品图、动画都还在', async (t) => {
   const s = await boot(t, { app: { imgHost: 'http://img.localhost:59998' }, context: { ...DESK, serviceWorkers: 'block' } }), p = s.page, a = await s.adminPage(), img = await a.evaluate(async () => { const { uploadAll } = await import('/admin/js/upload.js'); const c = document.createElement('canvas'); c.width = c.height = 600; c.getContext('2d').fillRect(0, 0, 300, 600); return (await uploadAll([new File([await new Promise((r) => c.toBlob(r, 'image/png'))], 'a.png', { type: 'image/png' })], true))[0].url; }); await s.product({ images: [img] }); const st = await s.admin('GET', '/settings'); await s.admin('PUT', '/site', { ...st.site, slides: [{ image: img, x: 50 }], seen: st.seen.site });
   const asked = []; p.on('request', (r) => asked.push(r.url())); await s.shop(); await p.waitForFunction(() => { const i = document.querySelector('#list img'); return i.complete && i.naturalWidth > 100 && !i.dataset.failed; }); assert.ok(asked.some((u) => u.startsWith('http://img.localhost:59998/uploads/'))); assert.equal(await p.getAttribute('#list img', 'fetchpriority'), 'high'); await p.waitForFunction(() => window.gsap);
   await p.goto(s.base + '/'); await p.waitForSelector('#deck:not(.flow)'); await nap(1500); assert.ok(asked.some((u) => u === s.base + img));
+});
+test('图片域名卡住不回话、或者只给一半：几秒后首屏大图自动改从本站取；慢但一直在下的不打断', async (t) => {
+  const { createServer } = await import('node:http'); let mode = 'hang'; const png = Buffer.alloc(3000, 7), cut = [], srv = createServer((q, r) => { r.on('close', () => cut.push(r.writableFinished)); if (mode === 'hang') return; r.writeHead(200, { 'Content-Type': 'image/webp', 'Access-Control-Allow-Origin': '*' }); if (mode === 'half') return void r.write(png.subarray(0, 100)); let i = 0; const go = () => { if (i >= 3) return r.end(); r.write(png.subarray(i * 1000, ++i * 1000)); setTimeout(go, 3000); }; go(); }); await new Promise((ok) => srv.listen(0, '127.0.0.1', ok)); t.after(() => { srv.closeAllConnections(); srv.close(); });
+  const img = `http://img.localhost:${srv.address().port}`, s = await boot(t, { app: { imgHost: img }, context: { ...DESK, serviceWorkers: 'block' } }), p = s.page, own = []; await p.route('**/uploads/**', (r) => { if (r.request().url().startsWith(img)) return r.continue(); own.push(r.request().url()); return r.fulfill({ status: 200, contentType: 'image/webp', body: Buffer.alloc(50) }); }); await p.goto(s.base + '/shop');
+  const go = (n) => p.evaluate(async (u) => { const { grab } = await import('/js/lib/pic.js'), t0 = performance.now(), make = URL.createObjectURL; let b; URL.createObjectURL = (x) => make.call(URL, (b = x)); await grab(u); URL.createObjectURL = make; return [b.size, performance.now() - t0, b.type]; }, `/uploads/${n}.webp`);
+  for (const m of ['hang', 'half']) { mode = m; own.length = 0; const [size, ms] = await go(m); assert.equal(size, 50, m); assert.ok(ms > 5000 && ms < 8000, `${m} ${ms}`); assert.equal(own.length, 1); } assert.ok(SAFARI || cut.length >= 2, '卡住的连接真的断开了');
+  mode = 'slow'; own.length = 0; const [size, ms, type] = await go('slow'); assert.deepEqual([size, type, own.length], [3000, 'image/webp', 0]); assert.ok(ms > 5500, String(ms));
 });

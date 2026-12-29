@@ -107,7 +107,38 @@ note() { printf '  \033[1;33m!\033[0m %s\n' "$*"; }
 stop() { printf '  \033[1;31m✗\033[0m %s\n' "$*"; BAD=1; }
 # 端口现在归谁：空的就输出空
 port_owner() { ss -ltnpH "sport = :$1" 2>/dev/null | sed -n 's/.*users:(("\([^"]*\)".*/\1/p' | head -n 1 || true; }
-reach() { curl -fsS -m 8 -o /dev/null "$1" 2>/dev/null; }
+# 已经装好、又加了 --no-upgrade（一键更新就是这样）：外网探测只等一小会儿，不通就跳过
+QUICK=0; if [ "$UPGRADE" = 0 ] && [ -f "$DIR/server.js" ]; then QUICK=1; fi
+if [ "$QUICK" = 1 ]; then NET=3; else NET=8; fi
+reach() { curl -fsS -m "$NET" -o /dev/null "$1" 2>/dev/null; }
+my_ip() { curl -4fsS -m "$NET" https://api.ipify.org 2>/dev/null || true; }
+
+# ---------- 日志、断线 ----------
+# 屏幕上看到的，同时记进日志；SSH 断了也接着做完，不会停在换到一半的地方。一键更新自己已经记了，这里不重复
+LOG=/var/log/shop-update.log STAGE="" LOGGING=0
+CODE="server.js package.json package-lock.json src build public private tools Dockerfile docker-compose.yml .dockerignore deploy art VERSION"
+OLDV="$(cat "$DIR/VERSION" 2>/dev/null || true)" NEWV="$(cat "$SRC/VERSION" 2>/dev/null || true)"
+finish() {
+  local rc=$?; trap - EXIT ERR; set +e
+  [ -z "$STAGE" ] || rm -rf "$STAGE"
+  if [ "$LOGGING" = 1 ]; then
+    exec >&- 2>&-; wait "$TEE"
+    if [ "$rc" = 0 ]; then echo "===== $(date '+%F %T %z') 成功：${OLDV:-无} → ${NEWV:-未知} =====" >> "$LOG"; else echo "===== $(date '+%F %T %z') 没成功，网站现在是 $(cat "$DIR/VERSION" 2>/dev/null || echo 更早的版本或还没装) =====" >> "$LOG"; fi
+  fi
+  exit "$rc"
+}
+if [ "$CMD" = install ]; then
+  trap '' HUP; trap finish EXIT
+  if [ -z "${SHOP_LOG:-}" ] && mkdir -p /var/log && (umask 077; : >> "$LOG") 2>/dev/null; then
+    if [ "$(stat -c %s "$LOG")" -gt 1048576 ]; then mv -f "$LOG" "$LOG.1"; (umask 077; : > "$LOG"); fi
+    chmod 600 "$LOG"; printf '\n===== %s 开始：deploy.sh，%s → %s =====\n' "$(date '+%F %T %z')" "${OLDV:-无}" "${NEWV:-未知}" >> "$LOG"
+    # tee -p：屏幕没了也继续写日志。第一次安装会显示初始密码，日志里不留
+    exec > >(exec tee -p >(exec sed -u 's/^\(  密码  \)[^ ]*\(   （只显示这一次\)/\1******\2/' >> "$LOG")) 2>&1; TEE=$!; LOGGING=1
+    say "SSH 断线不会中断。重连后看进度：sudo tail -f $LOG"
+  fi
+  # 先把安装包另存一份再动手：解压出来的那份中途被删掉，也不会换到一半
+  if [ -f "$DIR/server.js" ]; then STAGE="$(mktemp -d /var/tmp/shop-stage.XXXXXX)"; for x in $CODE nginx DEMO; do if [ -e "$SRC/$x" ]; then cp -a "$SRC/$x" "$STAGE/"; fi; done; SRC="$STAGE"; fi
+fi
 
 say "检查环境"
 good "系统 ${PRETTY_NAME:-未知}，$(uname -m)，内核 $(uname -r)"
@@ -129,9 +160,9 @@ if [ "$free" -lt 1024 ]; then stop "磁盘只剩 ${free}MB，至少要 1GB"; eli
 case "$inode" in ''|*[!0-9]*) ;; *) [ "$inode" -gt 0 ] && [ "$inode" -lt 20000 ] && note "磁盘的文件数快用完了（还剩 $inode 个）" ;; esac
 if [ ! -w "$at" ] || findmnt -no OPTIONS -T "$at" 2>/dev/null | grep -Eq '(^|,)ro(,|$)'; then stop "$at 是只读的，写不进去"; fi
 if have curl; then
-  if reach https://nodejs.org/dist/index.json || reach https://npmmirror.com/mirrors/node/; then good "能访问外网"; else stop "访问不了外网，下载不了 Node.js。检查服务器的 DNS 和出站规则"; fi
+  if reach https://nodejs.org/dist/index.json || reach https://npmmirror.com/mirrors/node/; then good "能访问外网"; elif [ "$QUICK" = 1 ]; then note "外网现在不太通，跳过，不影响更新"; else stop "访问不了外网，下载不了 Node.js。检查服务器的 DNS 和出站规则"; fi
   # 时间差太多，证书申请不下来，订单时间也会乱
-  web="$(curl -sI -m 8 https://nodejs.org 2>/dev/null | tr -d '\r' | sed -n 's/^[Dd]ate: //p' | head -n 1)"
+  web="$(curl -sI -m "$NET" https://nodejs.org 2>/dev/null | tr -d '\r' | sed -n 's/^[Dd]ate: //p' | tail -n 1 || true)"
   if [ -n "$web" ]; then off=$(( $(date +%s) - $(date -d "$web" +%s 2>/dev/null || date +%s) )); off=${off#-}; if [ "$off" -gt 120 ]; then note "服务器时间差了 ${off} 秒，安装时会打开自动对时"; else good "时间准确"; fi; fi
 fi
 for p in 80 443; do o="$(port_owner "$p")"; case "$o" in '') good "端口 $p 空着" ;; nginx) good "端口 $p 归 Nginx，会一起用，不影响已有的网站" ;; *) note "端口 $p 被 $o 占着，不去抢，装好后按最后的提示转发过来" ;; esac; done
@@ -139,7 +170,7 @@ o="$(port_owner "$PORT")"; if [ -n "$o" ] && ! systemctl is-active --quiet "$APP
 [ ! -d /www/server/panel ] || note "装了宝塔，Nginx 由面板管，装好后在面板里加反向代理"
 if have getenforce && [ "$(getenforce)" = Enforcing ]; then good "SELinux 开着，会自动设好"; fi
 if [ -n "$DOMAIN" ] && have curl; then
-  me="$(curl -4fsS -m 5 https://api.ipify.org 2>/dev/null || true)"
+  me="$(my_ip)"
   for d in "$DOMAIN" ${IMG:+"$IMG"} ${WWW:+"www.$DOMAIN"}; do
     ip="$(getent ahostsv4 "$d" 2>/dev/null | awk 'NR==1{print $1}' || true)"
     if [ -z "$ip" ]; then note "$d 还没有解析，证书会申请不下来。去域名后台加一条 A 记录指向 ${me:-这台服务器}"; elif [ -n "$me" ] && [ "$ip" != "$me" ]; then note "$d 解析到 $ip，这台是 $me。套了 CDN 就正常，没套就要改解析"; else good "$d 已解析到这台服务器"; fi
@@ -255,7 +286,7 @@ if [ -z "$HAVE" ] || [ -n "${NEWER:-}" ] || ! { ver_ge "$HAVE" "$NODE_MIN" || { 
     url="$base/latest-$line"
     curl -fsSL --retry 3 -m 60 "$url/SHASUMS256.txt" -o "$T/sum" || continue
     f="$(awk '{print $2}' "$T/sum" | grep -E "^node-v[0-9.]+-linux-$A\.tar\.xz$" | head -n 1)" || continue
-    curl -fL --retry 3 -m 900 --progress-bar "$url/$f" -o "$T/$f" || continue
+    curl -fsSL --retry 3 -m 900 "$url/$f" -o "$T/$f" || continue
     (cd "$T" && grep " $f\$" sum | sha256sum -c --quiet -) || { warn "校验不通过，换源"; continue; }
     v="${f#node-v}"; v="${v%%-*}"; ver_ge "$v" "$min" || { warn "这个源还停在 $v，换源"; continue; }
     ok=1; break
@@ -282,7 +313,6 @@ mkdir -p "$DIR/data" "$DIR/backups"
 # 有的机器给 /opt 设了“新文件所有人可写”的继承权限：清掉，密码文件才安全，MariaDB 也才认自己的配置
 if have setfacl; then setfacl -b -k "$DIR" "$DIR/data" "$DIR/backups" 2>/dev/null || true; fi
 FIRST=0; [ -f "$DIR/server.js" ] || FIRST=1
-CODE="server.js package.json package-lock.json src build public private tools Dockerfile docker-compose.yml .dockerignore deploy art VERSION"
 if [ "$FIRST" = 0 ]; then
   say "更新前先备份数据"
   app_node tools/backup.js >/dev/null || warn "备份没成功，继续更新"
@@ -494,8 +524,10 @@ fi
 
 # ---------- Nginx ----------
 if [ "$WEB" = nginx ]; then
+  # 配置的指纹：前后一样就不去碰 Nginx，正在下单的人不受影响
+  ngx_sum() { { cat "$ngx" "$CONFD/$APP.conf"; ls /etc/nginx/sites-enabled; } 2>/dev/null | sha256sum || true; }
   if [ "$BOX" = 1 ]; then
-    CONFD="$DIR/nginx/conf.d" ngx="$DIR/nginx/nginx.conf"; mkdir -p "$CONFD" /var/www/html /etc/letsencrypt
+    CONFD="$DIR/nginx/conf.d" ngx="$DIR/nginx/nginx.conf"; NGX_WAS="$(ngx_sum)"; mkdir -p "$CONFD" /var/www/html /etc/letsencrypt
     cp "$SRC/nginx/nginx.conf" "$ngx"
     if [ ! -f "$CONFD/$APP.conf" ] && [ -f /etc/nginx/conf.d/$APP.conf ]; then cp /etc/nginx/conf.d/$APP.conf "$CONFD/"; fi   # 从直接安装换过来的，域名设置接着用
   else
@@ -505,7 +537,7 @@ if [ "$WEB" = nginx ]; then
   mkdir -p /etc/nginx/conf.d /var/www/html
   if have restorecon; then restorecon -RF /var/www >/dev/null 2>&1 || true; fi
   # 各发行版自带的 nginx.conf 差别很大：连接数偏小、有的不加载 conf.d、有的占着默认站点。改之前留一份原件
-  ngx=/etc/nginx/nginx.conf
+  ngx=/etc/nginx/nginx.conf; NGX_WAS="$(ngx_sum)"
   [ -f "$ngx.shop-bak" ] || cp "$ngx" "$ngx.shop-bak"
   sed -i -E 's/worker_connections[[:space:]]+[0-9]+;/worker_connections 8192;/' "$ngx"
   grep -q '^worker_rlimit_nofile' "$ngx" || sed -i '1i worker_rlimit_nofile 20000;' "$ngx"
@@ -515,8 +547,10 @@ if [ "$WEB" = nginx ]; then
   if grep -qs '^# cdn=1' "$CONFD/$APP.conf"; then CDN=1; fi
   REAL=""
   if [ "$CDN" = 1 ]; then
-    ips="$(curl -fsS -m 20 https://www.cloudflare.com/ips-v4 && echo && curl -fsS -m 20 https://www.cloudflare.com/ips-v6)" || die "拿不到 Cloudflare 的 IP 段"
-    REAL="$(printf '%s\n' "$ips" | grep -E '^[0-9a-fA-F:.]+/[0-9]+$' | sed 's/.*/    set_real_ip_from &;/')
+    cft=20; if [ "$QUICK" = 1 ]; then cft=5; fi
+    if ips="$(curl -fsS -m $cft https://www.cloudflare.com/ips-v4 && echo && curl -fsS -m $cft https://www.cloudflare.com/ips-v6)"; then ips="$(printf '%s\n' "$ips" | grep -E '^[0-9a-fA-F:.]+/[0-9]+$' | sed 's/.*/    set_real_ip_from &;/')"
+    else ips="$(grep -E '^ *set_real_ip_from ' "$CONFD/$APP.conf" 2>/dev/null || true)"; [ -n "$ips" ] || die "拿不到 Cloudflare 的 IP 段"; note "拿不到 Cloudflare 最新的 IP 段，接着用原来的"; fi
+    REAL="$ips
     real_ip_header CF-Connecting-IP;"
   fi
   body() { cat <<N
@@ -565,20 +599,26 @@ upstream shop_up { server 127.0.0.1:$PORT; keepalive 64; keepalive_timeout 55s; 
   DEF=""; if [ -z "$DOMAIN" ]; then DEF=" default_server"; [ "$BOX" = 1 ] || sed -i -E 's/^([[:space:]]*listen[^#;]*) default_server/\1/' "$ngx"; fi
   # 80 和 443 都要能答证书验证：图片域名套了 CDN 时，验证请求可能走 443 回源
   ACME="location ^~ /.well-known/acme-challenge/ { root /var/www/html; }"
+  # Nginx 1.25.1 起 http2 单独写一行，写在 listen 后面会报废弃警告；老版本只认写在后面的
+  h2v="$({ if [ "$BOX" = 1 ]; then dc run --rm --no-deps -T --entrypoint nginx web -v; else nginx -v; fi; } 2>&1 | sed -n 's#.*nginx version: [a-z]*/\([0-9]*\.[0-9]*\.[0-9]*\).*#\1#p' || true)"
+  H2L=" http2" H2=""; if [ -n "$h2v" ] && [ "$(printf '%s\n1.25.1\n' "$h2v" | sort -V | sed -n 1p)" = 1.25.1 ]; then H2L="" H2="    http2 on;"; fi
   in_cert() { openssl x509 -in "$cert/fullchain.pem" -noout -text 2>/dev/null | grep -Eq "DNS:$1(,|\$|[[:space:]])"; }
   listen80() { echo "    listen 80$DEF;"; if [ "$V6" = 1 ]; then echo "    listen [::]:80$DEF;"; fi; }
   write_http() { { echo "# domain=$DOMAIN"; echo "# cdn=$CDN"; echo "# img=$IMG"; echo "# www=$WWW"; echo "$zones"; echo "server {"; listen80; echo "    server_name ${DOMAIN:-_} $IMG $W;"
     echo "    $ACME"; body; echo "}"; } > "$conf"; }
   write_https() { { echo "# domain=$DOMAIN"; echo "# cdn=$CDN"; echo "# img=$IMG"; echo "# www=$WWW"; echo "$zones"
     echo "server {"; listen80; echo "    server_name $DOMAIN $IMG $W;"; echo "    $ACME"; echo "    location / { return 301 https://\$host\$request_uri; }"; echo "}"
-    echo "server {"; echo "    listen 443 ssl http2;"; if [ "$V6" = 1 ]; then echo "    listen [::]:443 ssl http2;"; fi; echo "    server_name $DOMAIN $IMG $W;"
+    echo "server {"; echo "    listen 443 ssl$H2L;"; if [ "$V6" = 1 ]; then echo "    listen [::]:443 ssl$H2L;"; fi; [ -z "$H2" ] || echo "$H2"; echo "    server_name $DOMAIN $IMG $W;"
     echo "    ssl_certificate $cert/fullchain.pem;"; echo "    ssl_certificate_key $cert/privkey.pem;"; echo "    ssl_protocols TLSv1.2 TLSv1.3;"; echo "    ssl_session_cache shared:shop_ssl:5m;"; echo "    ssl_session_timeout 1d;"
     echo "    $ACME"; if [ -n "$W" ]; then echo "    if (\$host = $W) { return 301 https://$DOMAIN\$request_uri; }"; fi
     echo "    add_header Strict-Transport-Security \"max-age=15552000\" always;"; body; echo "}"; } > "$conf"; }
   prev="$(mktemp)"; if [ -f "$conf" ]; then cp "$conf" "$prev"; fi
   web_test()  { if [ "$BOX" = 1 ]; then dc run --rm --no-deps -T --entrypoint nginx web -t -c /etc/nginx/nginx.conf; else nginx -t; fi; }
-  web_apply() { if [ "$BOX" = 1 ]; then dc up -d web && sleep 1 && dc exec -T web nginx -s reload; else systemctl enable -q nginx; systemctl reload-or-restart nginx; fi; }
-  apply() { web_test >/tmp/$APP-nginx.log 2>&1 || { cat /tmp/$APP-nginx.log; if [ -s "$prev" ]; then cp "$prev" "$conf"; else rm -f "$conf"; fi; die "Nginx 配置没通过，已还原"; }; web_apply; }
+  web_on()    { if [ "$BOX" = 1 ]; then [ -n "$(dc ps -q --status running web 2>/dev/null)" ]; else systemctl is-active --quiet nginx && systemctl is-enabled --quiet nginx; fi; }
+  # 在跑的只重新读配置，不断开连接；没在跑的才启动
+  web_apply() { if [ "$BOX" = 1 ]; then dc up -d web && sleep 1 && dc exec -T web nginx -s reload; else systemctl enable -q nginx; if systemctl is-active --quiet nginx; then systemctl reload nginx; else systemctl start nginx; fi; fi; NGX_WAS="$(ngx_sum)"; }
+  apply() { if [ "$(ngx_sum)" = "$NGX_WAS" ] && web_on; then say "Nginx 配置没变，不用重载"; if [ "$BOX" = 1 ]; then dc up -d web; fi; return 0; fi
+    web_test >/tmp/$APP-nginx.log 2>&1 || { cat /tmp/$APP-nginx.log; if [ -s "$prev" ]; then cp "$prev" "$conf"; else rm -f "$conf"; fi; die "Nginx 配置没通过，已还原"; }; web_apply; }
   # 没绑域名时要当默认站点，Debian 自带的欢迎页会抢，先停用（只删链接，原文件还在）
   if [ "$BOX" = 0 ] && [ -z "$DOMAIN" ] && [ -L /etc/nginx/sites-enabled/default ]; then rm -f /etc/nginx/sites-enabled/default; fi
   # RHEL 系默认禁止 Nginx 连本机端口
@@ -618,7 +658,7 @@ fi
 if [ "$BOX" = 1 ] && [ -n "$DOMAIN" ] && [ -f "$cert/fullchain.pem" ]; then renew_timer; fi
 if [ "$WEB" = nginx ] && [ -n "$IMG" ] && [ -f "$cert/fullchain.pem" ] && ! in_cert "$IMG"; then warn "图片域名 $IMG 没拿到证书，图片先走主域名。确认它已解析到这台服务器，再运行一次同样的命令"
 elif [ -n "$IMG" ] && [ -f "/etc/letsencrypt/live/$DOMAIN/fullchain.pem" ] && [ "$(env_get IMG_HOST)" != "https://$IMG" ]; then env_set IMG_HOST "https://$IMG"; app_restart; say "图片改走 https://$IMG"; fi
-IP="$(curl -4fsS -m 5 https://api.ipify.org 2>/dev/null || hostname -I | awk '{print $1}')"
+IP=""; if [ "$WEB" = none ] || [ -z "$DOMAIN" ]; then IP="$(my_ip)"; [ -n "$IP" ] || IP="$(hostname -I | awk '{print $1}')"; fi   # 有域名就用不着
 if [ "$WEB" = none ]; then BASE="http://$IP:$PORT"; elif [ -n "$DOMAIN" ] && [ -f "$cert/fullchain.pem" ]; then BASE="https://$DOMAIN"; else BASE="http://${DOMAIN:-$IP}"; fi
 # ---------- 装完再验一遍 ----------
 say "最后检查"
@@ -635,8 +675,9 @@ if [ "$WEB" = nginx ]; then
 fi
 [ ! -f /var/run/reboot-required ] || note "系统更新了内核，找个没人的时候运行 reboot 重启一次，网站会自己起来"
 
-echo; say "部署完成"
-if [ -x /usr/local/bin/shop-update ]; then echo "  以后更新，只要运行  sudo shop-update"; fi
+echo; if [ "$FIRST" = 1 ]; then say "部署完成：${NEWV:-未知版本}"; else say "更新完成：${OLDV:-更早的版本} → ${NEWV:-未知版本}"; fi
+if [ -x /usr/local/bin/shop-update ]; then echo "  更新命令  已装在 /usr/local/bin/shop-update，以后只要运行  sudo shop-update"; else note "更新命令 /usr/local/bin/shop-update 没装上，重新运行一次部署"; fi
+echo "  日志  $LOG"
 echo "  主页  $BASE/"
 echo "  后台  $BASE/admin   账号 $(env_get ADMIN_USER)   第一次登录会要求改密码"
 if [ -n "${PW:-}" ]; then echo "  密码  $PW   （只显示这一次，也在 $DIR/.env 里）"; else echo "  密码  没有改动，忘了就运行 sudo bash deploy.sh password"; fi
