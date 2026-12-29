@@ -40,6 +40,7 @@ main() {
     while IFS= read -r x; do if [ -n "$x" ] && [ -f "$x/server.js" ] && [ -f "$x/docker-compose.yml" ] && grep -qs 'hiruneiikai-shop\|circle-stall-shop' "$x/docker-compose.yml" "$x/package.json"; then KIND=compose AT="$x"; break; fi; done < <(docker ps -a --filter label=com.docker.compose.service=shop --format '{{.Label "com.docker.compose.project.working_dir"}}' 2>/dev/null | sort -u)
   fi
   if [ -n "$AT" ]; then OLDV="$(cat "$AT/VERSION" 2>/dev/null || true)"; fi
+  find /var/tmp -maxdepth 1 -user root -type d \( -name 'shop-update.??????' -o -name 'shop-stage.??????' \) -mmin +1440 -exec rm -rf {} + 2>/dev/null || true   # 早先的更新命令被硬断开时留下的
   T="$(mktemp -d /var/tmp/shop-update.XXXXXX)"; mkdir "$T/new"
 
   # 只是看看，或者第一次安装（要问几个问题，得守着）：就在眼前做。安装的日志由 deploy.sh 记
