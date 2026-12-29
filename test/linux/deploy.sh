@@ -16,7 +16,7 @@ say "环境检查：只看不改"
 unpack dist/shop.tar.gz chk; sudo bash "$W/chk/deploy.sh" check | tee "$W/chk.txt"; grep >/dev/null 可以部署 "$W/chk.txt"; [ ! -e /opt/shop ]
 
 say "先装上一版"
-git worktree add "$W/oldsrc" "$OLD"; (cd "$W/oldsrc" && npm ci --silent && npm run -s pack >/dev/null); unpack "$W/oldsrc/dist/shop.tar.gz" old
+git worktree add "$W/oldsrc" "$OLD"; (cd "$W/oldsrc"; mkdir -p public/img/scene; for f in band depth hoshino-2 hoshino-2-m hoshino-2-s hoshino-2-w; do cp "$OLDPWD/public/img/lost/night.webp" public/img/scene/$f.webp; done; npm ci --silent && npm run -s pack >/dev/null); unpack "$W/oldsrc/dist/shop.tar.gz" old
 (cd "$W/old" && sudo bash deploy.sh)
 curl -fsS $B/ | grep >/dev/null 午睡委员会; /opt/node/bin/node -v; [ "$(dbv)" = 4 ]
 PW="$(envpw)"; login "$PW" | grep >/dev/null super

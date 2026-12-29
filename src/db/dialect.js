@@ -2,6 +2,7 @@
 const memo = new Map();
 const RULES = [
   [/\bINSERT OR IGNORE INTO\b/gi, 'INSERT IGNORE INTO'], [/\bINSERT OR REPLACE INTO\b/gi, 'REPLACE INTO'],
+  [/^(\s*)INSERT INTO([\s\S]+?)\s*ON CONFLICT\s*(?:\([^)]*\))?\s*DO NOTHING/i, '$1INSERT IGNORE INTO$2'],
   [/\bON CONFLICT\s*(?:\([^)]*\))?\s*DO UPDATE SET\s+([\s\S]+)$/i, (_, set) => 'ON DUPLICATE KEY UPDATE ' + set.replace(/\bexcluded\.(\w+)/gi, 'VALUES($1)')],
   [/\blast_insert_rowid\(\)/gi, 'LAST_INSERT_ID()'],
   [/\bINDEXED BY (\w+)/gi, 'FORCE INDEX ($1)'],

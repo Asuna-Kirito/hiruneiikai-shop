@@ -8,11 +8,10 @@ login() { req POST /api/admin/login "{\"user\":\"admin\",\"password\":\"$1\"}"; 
 ok() { for _ in $(seq 20); do curl -fsS $B/api/catalog 2>/dev/null | grep >/dev/null 线上商品 && return 0; sleep 1; done; return 1; }
 for V in e8425ac 8572590; do
   echo "### 从 $V 直接换 Docker"
-  git worktree add "$W/src-$V" "$V" >/dev/null; (cd "$W/src-$V" && npm ci --silent && npm run -s pack >/dev/null); mkdir "$W/$V" "$W/new-$V"; tar -xzf "$W/src-$V/dist/shop.tar.gz" -C "$W/$V"; tar -xzf dist/shop.tar.gz -C "$W/new-$V"
+  git worktree add "$W/src-$V" "$V" >/dev/null; (cd "$W/src-$V"; mkdir -p public/img/scene; for f in band depth hoshino-2 hoshino-2-m hoshino-2-s hoshino-2-w; do cp "$OLDPWD/public/img/lost/night.webp" public/img/scene/$f.webp; done; npm ci --silent && npm run -s pack >/dev/null); mkdir "$W/$V" "$W/new-$V"; tar -xzf "$W/src-$V/dist/shop.tar.gz" -C "$W/$V"; tar -xzf dist/shop.tar.gz -C "$W/new-$V"
   (cd "$W/$V" && sudo bash deploy.sh) >"$W/1.txt" 2>&1 || { tail -30 "$W/1.txt"; exit 1; }
   PW="$(sudo sed -n 's/^ADMIN_PASSWORD=//p' /opt/shop/.env)"; login "$PW" >/dev/null; if [ "$V" = e8425ac ]; then req PUT /api/admin/me/password "{\"old\":\"$PW\",\"password\":\"live-pass-77\"}" >/dev/null; PW=live-pass-77; login "$PW" | grep >/dev/null super; fi
   E1=$(req POST /api/admin/events '{"name":"线上场","status":"on","accepting":true}' | grep -o '"id":[0-9]*' | head -1 | cut -d: -f2); K=$(req POST /api/admin/products "{\"name\":\"线上商品\",\"description\":\"\",\"images\":[],\"status\":\"on\",\"sort\":0,\"events\":[$E1],\"links\":{},\"skus\":[{\"specName\":\"A\",\"price\":1000,\"stock\":{\"$E1\":5}}]}" | grep -o '"skus":\[{"id":[0-9]*' | grep -o '[0-9]*$')
-  sudo mkdir -p /opt/shop/public/img/scene; sudo cp public/img/lost/night.webp /opt/shop/public/img/scene/hoshino-2.webp   # 真正的旧版自带这张首屏图
   curl -sS -X POST -H 'Content-Type: application/json' -d "{\"eventId\":$E1,\"idempotencyKey\":\"live-order-000001\",\"items\":[{\"skuId\":$K,\"qty\":2,\"price\":1000}]}" $B/api/orders | grep >/dev/null pickupCode
   if [ "$V" = e8425ac ]; then echo "--- 先试一个换不成的：要回到原来的直接安装"; cp -r "$W/new-$V" "$W/bad"; echo 'process.exit(1)' > "$W/bad/server.js"; if (cd "$W/bad" && sudo bash deploy.sh --docker --no-upgrade) >"$W/2.txt" 2>&1; then echo 居然成功了; exit 1; fi; grep 已退回 "$W/2.txt" || { tail -40 "$W/2.txt"; exit 1; }; ok; systemctl is-active shop; login "$PW" | grep >/dev/null super; req GET /api/admin/orders | grep >/dev/null '"total":1'; fi
   (cd "$W/new-$V" && sudo bash deploy.sh --docker) >"$W/3.txt" 2>&1 || { tail -40 "$W/3.txt"; exit 1; }; ok
