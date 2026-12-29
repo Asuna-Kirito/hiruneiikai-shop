@@ -11,6 +11,7 @@
 | GET | `/api/catalog` | `{events, products}`。商品的 `at` 是 `{展会ID: {规格ID: 剩余，null 不限}}`，`links` 是网购链接 |
 | GET | `/api/sync?lang=&c=&s=` | 核对有没有变。`c` `s` 是页面里 `tag` 的两个版本号，只返回变了的 `catalog`、`site`、`tr` |
 | GET | `/api/posts/:id?lang=` | 一篇公告的正文和它的译文 `{post, tr}`。目录在 `/api/site` 的公告板块里 |
+| GET | `/api/pages/:id?lang=` | 一张说明页的正文 `{body}`，例如隐私政策 |
 | GET | `/api/tr/:lang` | 站点内容的译文 `{中文原文: 译文}`，`lang` 为 `zh-TW` `en` `ja` |
 | GET | `/api/products/:id` | 单个商品，下架的也返回（`off: true`） |
 | GET | `/api/stream` | SSE：`catalog` 商品或展会有改动 / `stock` `{"展会ID:规格ID": 剩余}` / `site` / `order` `{keys}` |

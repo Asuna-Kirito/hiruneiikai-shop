@@ -1,5 +1,6 @@
 /* 商品缓存与实时推送：改了什么，就让前台和后台各自更新什么 */
 import { createHash } from 'node:crypto';
+import { HttpError } from './lib/http.js';
 import { createAuto, gaps } from './domain/autotr.js';
 import { collect, createTranslator, unique } from './domain/translate.js';
 
@@ -22,7 +23,8 @@ export function createLive({ catalog, events, settings, posts, pub, adm, fetcher
   /* 翻译：把站点、商品、展会里的文字收集起来，繁体自动转，英日用后台填的 */
   const strings = () => collect(settings, catalog.list({ admin: true }), events.list(), posts.index());
   const tr = createTranslator(settings, strings);
-  const all = () => unique([...strings(), ...posts.strings()]);
+  const pageText = () => settings.getSite().pages.map((p) => p.body);
+  const all = () => unique([...strings(), ...pageText(), ...posts.strings()]);
   const auto = createAuto({ settings, fetcher, missing: () => gaps(all(), settings.getTr()), done(lang, o) { settings.mergeTr({ [lang]: o }, true); tr.reset(); pub.emitSoon('site'); } });
   return {
     build: 'src', strings: all, auto, trJson: tr.json, translator: tr.lookup,
@@ -42,6 +44,8 @@ export function createLive({ catalog, events, settings, posts, pub, adm, fetcher
       const now = await this.snapshot(lang);
       return `{"tag":${JSON.stringify(now.tag)},"build":"${this.build}"${now.tag.c !== c ? `,"catalog":${now.catalog}` : ''}${now.tag.s !== s ? `,"site":${now.site},"tr":${now.tr}` : ''}}`;
     },
+    /** 一张说明页（隐私政策这些）的正文，按语言给 */
+    async page(id, lang) { const p = settings.getSite().pages.find((x) => x.id === id); if (!p) throw new HttpError(404, 'NOT_FOUND', '没有这一页'); return { body: (await tr.table(lang, [p.body]))[p.body.trim()] || p.body }; },
     /** 一篇公告，连同这一篇要用的译文 */
     async post(id, lang) { const post = posts.open(id); return { post, tr: await tr.table(lang, posts.strings(id)) }; },
     publicProduct(id) { const { status, sort, updatedAt, ...p } = catalog.get(id, true); return { ...p, off: status !== 'on' }; },

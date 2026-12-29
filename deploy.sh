@@ -109,7 +109,7 @@ at="$DIR"; while [ ! -d "$at" ]; do at="$(dirname "$at")"; done
 free="$(df -Pm "$at" | awk 'NR==2{print $4}')"; inode="$(df -Pi "$at" | awk 'NR==2{print $4}')"
 if [ "$free" -lt 1024 ]; then stop "磁盘只剩 ${free}MB，至少要 1GB"; elif [ "$free" -lt 3000 ]; then note "磁盘剩 ${free}MB，图片多了会不够"; else good "磁盘剩 $((free / 1024))GB"; fi
 case "$inode" in ''|*[!0-9]*) ;; *) [ "$inode" -gt 0 ] && [ "$inode" -lt 20000 ] && note "磁盘的文件数快用完了（还剩 $inode 个）" ;; esac
-[ -w "$at" ] && ! findmnt -no OPTIONS -T "$at" 2>/dev/null | grep -qw ro || stop "$at 是只读的，写不进去"
+if [ ! -w "$at" ] || findmnt -no OPTIONS -T "$at" 2>/dev/null | grep -Eq '(^|,)ro(,|$)'; then stop "$at 是只读的，写不进去"; fi
 if have curl; then
   if reach https://nodejs.org/dist/index.json || reach https://npmmirror.com/mirrors/node/; then good "能访问外网"; else stop "访问不了外网，下载不了 Node.js。检查服务器的 DNS 和出站规则"; fi
   # 时间差太多，证书申请不下来，订单时间也会乱

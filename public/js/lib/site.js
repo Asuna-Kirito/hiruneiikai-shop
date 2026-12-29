@@ -59,7 +59,11 @@ export function popup(cls, body) {
   d.showModal();
   return d;
 }
-export function openPage(id) { const p = conf.site.pages.find((x) => x.id === id); if (p) popup('doc', html`<h2>${tx(p.title)}</h2><div class="pre">${tx(p.body).replace(/\{(mailDays|keepDays)\}/g, (_, k) => conf.rules[k] || conf.rules.keepDays)}</div>`); }
+export function openPage(id) {
+  const p = conf.site.pages.find((x) => x.id === id); if (!p) return;
+  const days = (s) => s.replace(/\{(mailDays|keepDays)\}/g, (_, k) => conf.rules[k] || conf.rules.keepDays), d = popup('doc', html`<h2>${tx(p.title)}</h2><div class="pre">${p.body ? days(tx(p.body)) : '…'}</div>`), at = $('.pre', d);
+  if (p.body === undefined) api('GET', `/api/pages/${encodeURIComponent(id)}?lang=${lang}`).then((r) => at.replaceChildren(days(r.body)), (e) => at.replaceChildren(e.message));
+}
 
 const errors = []; // 最近的脚本错误，随反馈一起发，方便定位
 const note = (m) => {

@@ -103,7 +103,7 @@ export function createSettings(db, posts) {
   function getPublic() {
     const site = getSite(), f = getFollow(), { boothOn, expireHours, maxPending, maxQty, mailDays, keepDays } = getRules();
     return {
-      site: { ...site, blocks: site.blocks.filter((b) => b.on).map((b) => (b.type === 'news' ? { ...b, items: posts.index() } : b)) },
+      site: { ...site, pages: site.pages.map(({ id, title }) => ({ id, title })), blocks: site.blocks.filter((b) => b.on).map((b) => (b.type === 'news' ? { ...b, items: posts.index() } : b)) },
       rules: { booth: boothOn, expireHours, maxPending, maxQty, mailDays, keepDays },
       follow: { taobao: f.taobao, pdd: f.pdd, qq: { on: !!(f.qq.no || f.qq.url || f.qq.qr), question: f.qq.question, kind: f.qq.kind || '' } },
       mail: getMail().on,

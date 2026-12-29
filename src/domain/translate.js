@@ -10,7 +10,7 @@ export function collect(settings, products, events, posts) {
   const s = settings.getSite();
   add(s.name, s.tagline, s.intro, s.notice, s.copyright, settings.getFollow().qq.question, settings.getMaint().text);
   for (const b of s.blocks) { add(b.title, b.body); for (const g of b.images || []) add(g.title); }
-  for (const p of s.pages) add(p.title, p.body);
+  for (const p of s.pages) add(p.title); // 正文很长，点开才取，见 live.page
   for (const l of s.links) add(l.name);
   for (const n of posts) add(n.tag, n.text);
   for (const e of events) if (!e.ended) add(e.name, e.city, e.place, e.booth, e.hours, e.note);
