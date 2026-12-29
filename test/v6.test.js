@@ -46,7 +46,7 @@ test('MariaDB 里的第 5 版升上来也一样', MARIA ? {} : { skip: '没有�
   // 先搬进新库，再把新加的列、表去掉、版本号改回 5，就是一份老的 MariaDB
   const dir = tmp(t), was = v5(path.join(dir, 'shop.db')); openDb(path.join(dir, 'shop.db'), dbUrl(dir)).close(); const old = pointer(dir), c = await connect(dbUrl(dir), old);
   for (const q of ['ALTER TABLE products DROP COLUMN on_at', 'ALTER TABLE skus DROP COLUMN image', 'ALTER TABLE media DROP KEY ix_media_folder, DROP COLUMN folder', 'ALTER TABLE outbox DROP COLUMN sender, DROP COLUMN reply_to, DROP COLUMN ref', 'DROP TABLE folders', 'DROP TABLE replies', "UPDATE meta SET v='5' WHERE k='schema'"]) await c.query(q);
-  await c.end(); const db = openDb(path.join(dir, 'shop.db'), dbUrl(dir)); assert.notEqual(pointer(dir), old, '升到新的一份，旧库原样留着'); same(db, was); assert.equal(db.get("SELECT v FROM meta WHERE k='schema'").v, '6'); db.close(); const again = openDb(path.join(dir, 'shop.db'), dbUrl(dir)); same(again, was); again.close();
+  await c.end(); const db = openDb(path.join(dir, 'shop.db'), dbUrl(dir)); assert.notEqual(pointer(dir), old, '升到新的一份，旧库原样留着'); same(db, was); assert.equal(db.get("SELECT v FROM meta WHERE k='schema'").v, '7'); db.close(); const again = openDb(path.join(dir, 'shop.db'), dbUrl(dir)); same(again, was); again.close();
 });
 test('升级后整个网站照常：前台、后台、设置都读得到原来填的', async (t) => {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'v6-')); v5(path.join(dir, 'shop.db')); const s = await boot(t, { dataDir: dir, noEvent: true }); t.after(async () => { await dropDb(dir); rmSync(dir, { recursive: true, force: true }); }); const r = (await s.admin('GET', '/api/admin/settings')).json, m = (await s.admin('GET', '/api/admin/mail')).json.mail;

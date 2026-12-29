@@ -44,17 +44,39 @@ async function watch() {
     return;
   }
 }
-/** 没填翻译接口时，用浏览器自带的翻译（电脑版 Chrome 138 以上，网站要是 https） */
+/** 浏览器自带翻译报的错是笼统的英文，换成看得懂、知道怎么办的 */
+const WHY = { NotAllowedError: '浏览器要你再点一次「自动翻译」才肯接着翻', NetworkError: '浏览器的翻译词库没下载下来，换个网络再试', QuotaExceededError: '有一段太长，浏览器翻不了' };
+const HELP = () => html`浏览器自带的翻译没能用起来。重启 Chrome 再点一次；还不行就${can('super') ? html`在 <a href="#/settings/translator">设置 → 翻译接口</a> 填一个密钥` : '请超级管理员在「设置 → 翻译接口」填一个密钥'}，由网站自己翻。`;
+const HAN = /\p{Script=Han}/u, rest = (ms) => new Promise((r) => setTimeout(r, ms));
+/** 没填翻译接口时，用浏览器自带的翻译（电脑版 Chrome 138 以上，网站要是 https）。
+    它偶尔会莫名其妙失败一句：重开一个再试，还不行就跳过这一条接着翻。翻一批存一批，中途停了也不白翻。返回 { ok 翻好几条, bad 跳过几条, stop 停下的原因 } */
 async function byBrowser() {
-  const T = self.Translator;
+  const T = self.Translator; let ok = 0, bad = 0;
   for (const l of ['en', 'ja']) {
-    const todo = data.strings.filter((s) => !val(l, s).trim()), opt = { sourceLanguage: 'zh', targetLanguage: l };
+    const todo = data.strings.filter((s) => !val(l, s).trim()), opt = { sourceLanguage: 'zh', targetLanguage: l }, name = LANG[l][1]; let t = null, out = {}, row = 0;
     if (!todo.length) continue;
-    if (await T.availability(opt) === 'unavailable') throw new Error(`这个浏览器翻不了${LANG[l][1]}`);
-    const t = await T.create({ ...opt, monitor: (m) => m.addEventListener('downloadprogress', (e) => say(`第一次用，正在下载${LANG[l][1]}词库 ${Math.round(e.loaded * 100)}%`)) }), out = {};
-    try { for (const [i, s] of todo.entries()) { if (route().a !== 'translate') return; say(`${LANG[l][1]} ${i + 1} / ${todo.length}`); out[s] = (await Promise.all(s.split('\n').map((x) => (x.trim() ? t.translate(x) : '')))).join('\n'); } } finally { t.destroy?.(); }
-    await store({ [l]: out }, true);
+    const open = () => T.create({ ...opt, monitor: (m) => m.addEventListener('downloadprogress', (e) => say(`第一次用，正在下载${name}词库 ${Math.round(e.loaded * 100)}%`)) });
+    const flush = async () => { const n = Object.keys(out).length; if (n) { await store({ [l]: out }, true); ok += n; out = {}; } };
+    const close = () => { try { t?.destroy?.(); } catch { /* 它自己已经坏了 */ } t = null; };
+    /** 一行一行来，不并着发。没有汉字的（网址、尺寸、英文）照抄 */
+    const line = async (x) => {
+      if (!HAN.test(x)) return x;
+      for (let k = 0; ; k++) try { t ??= await open(); const r = (await t.translate(x)).trim(); if (r) return r; throw new Error('empty'); } catch (e) { close(); if (k || WHY[e.name]) throw e; await rest(400); }
+    };
+    try {
+      if (await T.availability(opt).catch(() => '') === 'unavailable') { bad += todo.length; continue; }
+      for (const [i, s] of todo.entries()) {
+        if (route().a !== 'translate') return { gone: true };
+        say(`${name} ${i + 1} / ${todo.length}`);
+        try { const r = []; for (const x of s.split('\n')) r.push(await line(x)); out[s] = r.join('\n'); row = 0; } catch (e) {
+          console.warn('浏览器翻译', l, e); bad++;
+          if (e.name === 'NotAllowedError' || e.name === 'NetworkError' || ++row >= 5) return { ok: ok + Object.keys(out).length, bad, stop: WHY[e.name] || HELP() }; // 连着五条都不行：是它整个不能用，别让人干等
+        }
+        if (Object.keys(out).length >= 20) await flush();
+      }
+    } finally { close(); await flush(); }
   }
+  return { ok, bad, stop: !ok && bad ? HELP() : '' };
 }
 export const trActs = {
   'tr-show'(b) { show = b.dataset.v; page = 1; draw(); },
@@ -64,7 +86,11 @@ export const trActs = {
     try {
       if (trDirty()) { await store(edits); edits = { en: {}, ja: {} }; }
       if (data.auto.ready) { await api('POST', '/api/admin/tr/auto', {}); say('正在翻译'); await watch(); return; }
-      if ('Translator' in self) { await byBrowser(); await pageTr(); show = 'robot'; draw(); return say('翻好了，前台已经生效。扫一眼，不对的直接改。'); }
+      if ('Translator' in self) {
+        const r = await byBrowser(); if (r.gone) return; await pageTr(); if (r.ok) { show = 'robot'; draw(); }
+        if (r.stop) return say(html`${r.ok > 0 && `翻好 ${r.ok} 条，已经存下。`}${r.stop}`);
+        return say(r.bad ? `翻好 ${r.ok} 条。还有 ${r.bad} 条浏览器翻不了，在「没译完的」里，手动填或者再点一次。` : '翻好了，前台已经生效。扫一眼，不对的直接改。');
+      }
       say(html`这个浏览器没有自带翻译。两个办法：用电脑版 Chrome 打开后台再点一次（网站要有 https）；或者${can('super') ? html`在 <a href="#/settings/translator">设置 → 翻译接口</a> 填一个密钥` : '请超级管理员在「设置 → 翻译接口」填一个密钥'}，以后新内容会自己翻好。`);
     } catch (e) { say(''); fail(e); }
   }),

@@ -5,6 +5,9 @@ export const UNDONE = '没做完：';
 /** 体检时直接报错，但说的就是文件坏了 */
 export const BROKEN = /malformed|corrupt|not a database/i;
 
+/** 出故障时另给一个说得更白的原因。部署脚本认的是 code，两个都留着 */
+const REASON = { db_write: 'db_write_failed', db_corrupt: 'db_check_failed', disk_low: 'disk_low' };
+
 export function createHealth({ db, settings, mailer }) {
   const h = {
     ok: true,   // 数据库写得进去
@@ -15,7 +18,7 @@ export function createHealth({ db, settings, mailer }) {
       let maint = false, mail = 'off';
       try { maint = settings.getMaint().on; mail = !mailer.ready() ? 'off' : mailer.failing() ? 'warn' : 'ok'; } catch { /* 数据库读不出来：下面自然是 503 */ }
       const code = !h.ok ? 'db_write' : corrupt ? 'db_corrupt' : h.low ? 'disk_low' : maint ? 'maint' : 'ok';
-      return { ok: h.ok && !corrupt && !h.low, code, maint, checks: { db: h.ok && !corrupt ? 'ok' : 'fail', disk: h.low ? 'fail' : 'ok', mail } };
+      return { ok: h.ok && !corrupt && !h.low, code, ...(REASON[code] && { reason: REASON[code] }), maint, checks: { db: h.ok && !corrupt ? 'ok' : 'fail', disk: h.low ? 'fail' : 'ok', mail } };
     },
   };
   return h;

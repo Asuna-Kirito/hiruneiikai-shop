@@ -11,7 +11,7 @@ import { boot } from './helpers.js';
 const MAIL = { on: true, host: 'smtp.example.com', port: 465, user: '', pass: 'secret', from: 'noreply@example.com', siteUrl: 'https://shop.example.com' };
 const hz = async (s, h) => { const r = await s.guest('GET', '/healthz', null, h); return { ...r, brief: [r.status, r.json.ok, r.json.code, r.json.maint, ...Object.values(r.json.checks)].join(' ') }; };
 /** 键和值都只能是这些，多一个字都算泄露 */
-const clean = (j) => { assert.deepEqual(Object.keys(j), ['ok', 'code', 'maint', 'checks']); assert.deepEqual(Object.keys(j.checks), ['db', 'disk', 'mail']); assert.ok(['ok', 'maint', 'db_write', 'db_corrupt', 'disk_low'].includes(j.code)); for (const v of Object.values(j.checks)) assert.ok(['ok', 'fail', 'warn', 'off'].includes(v)); };
+const clean = (j) => { assert.deepEqual(Object.keys(j), j.ok ? ['ok', 'code', 'maint', 'checks'] : ['ok', 'code', 'reason', 'maint', 'checks']); assert.equal(j.reason, { db_write: 'db_write_failed', db_corrupt: 'db_check_failed', disk_low: 'disk_low' }[j.code]); assert.deepEqual(Object.keys(j.checks), ['db', 'disk', 'mail']); assert.ok(['ok', 'maint', 'db_write', 'db_corrupt', 'disk_low'].includes(j.code)); for (const v of Object.values(j.checks)) assert.ok(['ok', 'fail', 'warn', 'off'].includes(v)); };
 
 test('正常、维护中都是 200，分得清；不缓存；HEAD 也行', async (t) => {
   const s = await boot(t); let r = await hz(s); assert.equal(r.brief, '200 true ok false ok ok off'); assert.equal(r.headers.get('cache-control'), 'no-store'); clean(r.json);

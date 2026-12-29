@@ -276,6 +276,8 @@ sudo systemctl start shop
 | `db_corrupt` | 503 | 数据库体检没通过。每周查一次，没通过后每小时再查 |
 | `disk_low` | 503 | 磁盘剩余不到 1 GB |
 
+有故障时还带一个 `reason`：`db_write_failed`、`db_check_failed`、`disk_low`，和 `code` 说的是同一件事。
+
 `checks.mail`：`off` 没开邮箱服务，`warn` 连着 3 次没发出去。它不影响状态码；想单独盯，用 Uptime Kuma 的 JSON 查询看 `checks.mail`。写库和磁盘每 30 秒查一次，所以故障最多晚半分钟反映出来。
 
 有公开的状态页（例如 `https://status.你的域名`），填到后台「主页 → 页脚 → 运行状态页链接」，页脚就会多一个「运行状态」。
