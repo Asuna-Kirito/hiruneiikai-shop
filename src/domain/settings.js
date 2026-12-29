@@ -12,7 +12,8 @@ export const DEFAULT_SITE = {
   tagline: '小鸟游星野 同人社团',
   intro: '画喜欢的星野，做能带回家的东西。\n色纸、插画本、立牌、徽章、镭射票。',
   slides: [],
-  place: {}, // 文字挪了多少，见 parsePlace
+  place: {}, // 挪了多少，见 parsePlace
+  extras: [], // 拖进主页的组件，见 parseExtras
   watermark: false,
   notice: '',
   acceptingOrders: true,
@@ -33,18 +34,47 @@ export const DEFAULT_SITE = {
   ],
 };
 
-/* 主页文字的位置。{ pc: { 'hero.name': { x, y, s, w } }, phone: {…} }：x、y 是往右、往下挪了屏幕宽高的百分之几，s 是放大到百分之几，w 是一行最多几个字。
-   没挪过的不存，跟着默认排版走 */
-export function parsePlace(v, ids) {
-  const out = {};
-  for (const k of ['pc', 'phone']) for (const [id, p] of Object.entries(v?.[k] && typeof v[k] === 'object' ? v[k] : {}).slice(0, 100)) {
-    const at = /^([\w-]{1,40})\.(name|en|tagline|intro|next|title|say)$/.exec(id);
-    if (!at || !(at[1] === 'hero' || ids.has(at[1])) || !p || typeof p !== 'object') continue; // 板块删掉了，它的位置也不留
-    const num = (x, lo, hi, d) => { if (x === undefined || x === null) return d; if (typeof x !== 'number' || !Number.isFinite(x) || x < lo || x > hi) throw bad('文字位置不正确'); return Math.round(x * 10) / 10; };
-    const o = { x: num(p.x, -100, 100, 0), y: num(p.y, -100, 100, 0), s: num(p.s, 40, 250, 100), w: num(p.w, 0, 60, 0) };
-    if (o.x || o.y || o.s !== 100 || o.w) (out[k] ??= {})[id] = o;
+/* 主页上每样东西的位置，六种设备各存各的：{ v: 2, pc: { 'hero.name': { x, y, s, r, w, d } }, laptop: {…}, tablet, phone, small, land }。
+   x、y 是往右、往下挪了屏幕宽高的百分之几，s 是放大到百分之几，r 是转了几度，w 是一行最多几个字，d 是 1 显示、-1 不显示。没动过的不存，跟着默认排版走。含义见 public/js/lib/place.js */
+export const DEVICES = ['pc', 'laptop', 'tablet', 'phone', 'small', 'land'];
+/** 早先只有 pc、phone 两套：抄给同类的设备 */
+export function upPlace(p) {
+  if (!p || typeof p !== 'object' || p.v || !(p.pc || p.phone)) return p || {};
+  return { v: 2, ...Object.fromEntries(DEVICES.map((d) => [d, structuredClone(['pc', 'laptop'].includes(d) ? p.pc : p.phone)]).filter(([, x]) => x)) };
+}
+export function parsePlace(v, ids, extras = []) {
+  const out = { v: 2 }, src = upPlace(v), mine = new Set(extras.map((x) => `${x.at}.${x.id}`));
+  for (const k of DEVICES) for (const [id, p] of Object.entries(src[k] && typeof src[k] === 'object' ? src[k] : {}).slice(0, 200)) {
+    const at = /^([\w-]{1,40})\.(name|en|tagline|intro|next|title|say|x-[a-z0-9]{8})$/.exec(id);
+    if (!at || !(at[1] === 'hero' || ids.has(at[1])) || (at[2].startsWith('x-') && !mine.has(id)) || !p || typeof p !== 'object') continue; // 板块、组件删掉了，它的位置也不留
+    const num = (x, lo, hi, d) => { if (x === undefined || x === null) return d; if (typeof x !== 'number' || !Number.isFinite(x) || x < lo || x > hi) throw bad('位置不正确'); return Math.round(x * 10) / 10; };
+    const o = { x: num(p.x, -100, 100, 0), y: num(p.y, -100, 100, 0), s: num(p.s, 5, 500, 100), r: num(p.r, -180, 180, 0), w: num(p.w, 0, 60, 0), d: Math.sign(num(p.d, -1, 1, 0)) };
+    if (o.x || o.y || o.s !== 100 || o.r || o.w || o.d) (out[k] ??= {})[id] = o;
   }
   return out;
+}
+/** 站内的写 /shop 这样，别处的写完整网址 */
+const goTo = (v, label) => { const u = text(v, label, 600), url = /^\/(?!\/)[^\s"'<>\\]*$/.test(u) ? u : link(u, label); if (!url) throw bad(`${label}还没填`); return url; };
+const one = (v, l) => (l.includes(v) ? v : l[0]);
+/** 拖进主页的组件。加新类型：这里加校验，public/js/home/extras.js 加样子，private/js/widgets.js 加到工具栏 */
+const EXTRA = {
+  text: (x) => ({ look: one(x.look, ['text', 'big', 'rib', 'badge', 'card']) }),
+  image: (x) => ({ look: one(x.look, ['plain', 'photo', 'round']), image: image(x.image, '组件图片') }),
+  button: (x) => ({ look: one(x.look, ['main', 'dark', 'soft']), url: goTo(x.url, `按钮「${String(x.text || '').slice(0, 20)}」点了去哪`) }),
+  count(x) { if (typeof x.to !== 'string' || !/^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(x.to) || Number.isNaN(Date.parse(x.to + ':00+08:00'))) throw bad('倒计时的时间不正确'); return { to: x.to, done: text(x.done, '倒计时结束后的字', 40) || '已经开始了' }; },
+  qr: (x) => ({ url: goTo(x.url, '二维码的网址') }),
+  goods: (x) => ({ pid: int(x.pid, '商品', 1, Number.MAX_SAFE_INTEGER) }),
+  icon: (x) => ({ icon: one(x.icon, ['heart', 'spark', 'gift', 'bell', 'bag', 'pin', 'clock', 'image', 'news', 'right']) }),
+  event: () => ({}), line: () => ({}),
+};
+/** at 在哪一页。摆在哪由 place 管，每种设备各一份 */
+function parseExtras(v, ids) {
+  const seen = new Set();
+  return list(v, '组件', 60).filter((x) => x.at === 'hero' || ids.has(x.at)).map((x) => {
+    if (typeof x.id !== 'string' || !/^x-[a-z0-9]{8}$/.test(x.id) || seen.has(x.id)) throw bad('组件 ID 不正确'); seen.add(x.id);
+    if (!Object.hasOwn(EXTRA, x.type)) throw bad('组件类型不正确');
+    return { id: x.id, at: x.at, type: x.type, text: text(x.text, '组件的文字', 300), color: one(x.color, ['white', 'ink', 'pink', 'blue', 'gold']), ...EXTRA[x.type](x) };
+  }).filter((x) => (x.type === 'image' ? x.image : !['text', 'button'].includes(x.type) || x.text));
 }
 /* 摊位海报。横版 wide、竖版 tall 分开存：art 背景图（空的用主页第一张），bx by 露出图的哪一块（%），z 放大到百分之几，veil 要不要压一层深色；
    qr 二维码、name 社名、tag 展会和摊位号：x y 是挪了纸宽纸高的百分之几，s 是放大到百分之几。没调过的不存 */
@@ -93,7 +123,7 @@ export function createSettings(db, posts) {
 
   /** 单份配置的版本：两个人同时改时，后保存的能发现 */
   const rev = (k) => createHash('sha1').update(JSON.stringify({ ...read(k, null), acceptingOrders: 0 })).digest('hex').slice(0, 12);
-  const getSite = () => read('site', DEFAULT_SITE);
+  const getSite = () => { const s = read('site', DEFAULT_SITE); s.place = upPlace(s.place); return s; };
   const getRules = () => read('rules', DEFAULT_RULES);
   const getFollow = () => read('follow', DEFAULT_FOLLOW);
   const getMail = () => read('mail', DEFAULT_MAIL);
@@ -153,7 +183,8 @@ export function createSettings(db, posts) {
         return { id: uniq(x.id, '板块'), type: x.type, on: x.on === true, title: text(x.title, '板块标题', 30), bg: image(x.bg, '背景图'), bgx: Number.isInteger(x.bgx) && x.bgx >= 0 && x.bgx <= 100 ? x.bgx : 50, ...BLOCKS[x.type](x) };
       }),
     };
-    s.place = parsePlace(b.place, ids);
+    s.extras = parseExtras(b.extras ?? getSite().extras, ids); // 更新前就开着的旧页面不带这一项：留着原来的
+    s.place = parsePlace(b.place, ids, s.extras);
     write('site', s);
     return s;
   }

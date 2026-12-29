@@ -4,6 +4,7 @@ import { busy, toast } from '/js/lib/ui.js';
 import { BACK, poster } from '/js/lib/qr.js';
 import { fail, sw } from '/admin/js/core.js';
 import { pickImages } from '/admin/js/pics.js';
+import { finish, grabAll, typed } from '/admin/js/typed.js';
 
 const NAMES = { qr: '二维码', name: '社名', tag: '展会和摊位号', bg: '背景' }, ZERO = { x: 0, y: 0, s: 100 };
 const PART = [['x', '左右', -100, 100], ['y', '上下', -100, 100], ['s', '大小', 40, 200]], BG = [['z', '放大', 100, 400], ['bx', '左右', 0, 100], ['by', '上下', 0, 100]];
@@ -43,7 +44,7 @@ export function openPoster({ url, face, save }) {
   function undo() { const s = back.pop(); if (!s) return; now = JSON.parse(s); $('[data-k=undo]', d).disabled = !back.length; form(); draw(); }
   function form() {
     put($('.lay-list', d), Object.entries(NAMES).filter(([id]) => id === 'bg' || id !== 'tag' || face.event || face.booth || face.when).map(([id, n]) => html`<button data-pick="${id}" aria-pressed="${String(id === pick)}">${n}</button>`));
-    const p = get(pick); put($('.lay-form', d), html`${fields().map(([n, t, lo, hi]) => html`<label class="lay-f"><span>${t}</span><input type="range" min="${lo}" max="${hi}" step=".5" data-n="${n}" value="${p[n]}" aria-label="${t}"><input type="number" min="${lo}" max="${hi}" step=".5" data-n="${n}" value="${p[n]}" aria-label="${t}数值"><i>%</i></label>`)}${pick === 'bg' && html`<small>左右或上下挪不动，是图刚好铺满，放大一点就能挪</small>`}`);
+    const p = get(pick); put($('.lay-form', d), html`${fields().map(([n, t, lo, hi]) => html`<label class="lay-f"><span>${t}</span><input type="range" min="${lo}" max="${hi}" step=".5" data-n="${n}" value="${p[n]}" aria-label="${t}"><input inputmode="decimal" maxlength="6" data-n="${n}" value="${p[n]}" aria-label="${t}数值"><i>%</i></label>`)}${pick === 'bg' && html`<small>左右或上下挪不动，是图刚好铺满，放大一点就能挪</small>`}`);
     $('[name=veil]', d).checked = now.veil; $('[data-k=home]', d).hidden = !now.art;
   }
   function values(skip = null) { const p = get(pick); $$('.lay-form [data-n]', d).forEach((i) => { if (i !== skip) i.value = p[i.dataset.n]; }); }
@@ -66,12 +67,13 @@ export function openPoster({ url, face, save }) {
   });
 
   /* ---------- 点、填、键盘 ---------- */
+  grabAll(d);
   let hold = 0;
   d.addEventListener('input', (e) => {
     if (e.target.name === 'veil') { remember(); now = { ...now, veil: e.target.checked }; return draw(); }
-    const n = e.target.dataset.n; if (!n || e.target.value === '') return; if (!hold) remember(); clearTimeout(hold); hold = setTimeout(() => { hold = 0; }, 600); set(pick, { [n]: Number(e.target.value) }, e.target);
+    const n = e.target.dataset.n; if (!n) return; const v = e.target.type === 'range' ? Number(e.target.value) : typed(e.target.value, ...fields().find((f) => f[0] === n).slice(2)); if (v === null) return; if (!hold) remember(); clearTimeout(hold); hold = setTimeout(() => { hold = 0; }, 600); set(pick, { [n]: v }, e.target);
   });
-  d.addEventListener('change', (e) => { if (e.target.dataset.n) values(); });
+  d.addEventListener('change', (e) => { const t = e.target, n = t.dataset.n; if (!n) return; if (t.type !== 'range') finish(t, fields().find((f) => f[0] === n), get(pick)[n], (v) => { remember(); set(pick, { [n]: v }); }); values(); });
   d.addEventListener('click', async (e) => {
     const b = e.target.closest('button'); if (!b) return; const t = b.dataset;
     if (t.pick) { pick = t.pick; form(); if (view) boxes(); over.focus({ preventScroll: true }); } else if (t.k === 'undo') undo(); else if (t.k === 'x') d.close();

@@ -11,6 +11,7 @@ import { data, focusPage, renderPages } from '/js/home/blocks.js';
 import { createDeck } from '/js/home/deck.js';
 
 const root = $('#deck'), foot = $('#foot'), preview = new URLSearchParams(location.search).has('preview');
+if (new URLSearchParams(location.search).has('layout')) document.documentElement.classList.add('laying'); // 在编辑器里：不放进场动画，量位置才准
 let deck = null;
 function render() {
   const id = deck?.id;

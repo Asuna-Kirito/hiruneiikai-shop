@@ -5,6 +5,7 @@ import { ask, busy, toast } from '/js/lib/ui.js';
 import { api, save, ctx, fail, field, input, loadEvents, route, sw, view } from '/admin/js/core.js';
 import { pickImages, pics } from '/admin/js/pics.js';
 import { openLayout } from '/admin/js/layout.js';
+import { upgrade } from '/js/lib/place.js';
 import { sortable } from '/admin/js/sortable.js';
 
 const TYPES = { news: '公告', goods: '商店', follow: '关注', gallery: '图集', text: '图文', banner: '横幅' };
@@ -17,16 +18,16 @@ function touch() { store.set('draft:site3', doc); preview(); $('.savebar')?.remo
 addEventListener('message', (e) => { if (e.origin === location.origin && e.data?.type === 'preview-ready') preview(); });
 
 export async function pageHome() {
-  try { const [r, pub] = await Promise.all([api('GET', '/api/admin/settings'), api('GET', '/api/admin/posts'), loadEvents()]); posts = pub.posts.filter((p) => p.status === 'on').map((p) => ({ id: p.id, date: p.date, tag: p.tag, text: p.title, image: p.cover, url: p.url, pin: p.pin, more: true })); site = { ...r.site, seen: r.seen.site }; policy = r.privacy; } catch (e) { return fail(e); }
+  try { const [r, pub] = await Promise.all([api('GET', '/api/admin/settings'), api('GET', '/api/admin/posts'), loadEvents()]); posts = pub.posts.filter((p) => p.status === 'on').map((p) => ({ id: p.id, date: p.date, tag: p.tag, text: p.title, image: p.cover, url: p.url, pin: p.pin, more: true })); site = { ...r.site, extras: r.site.extras || [], place: upgrade(r.site.place), seen: r.seen.site }; policy = r.privacy; } catch (e) { return fail(e); }
   if (route().a !== 'home') return;
   const saved = store.get('draft:site3');
-  doc = saved?.blocks && saved.name ? { statusUrl: site.statusUrl, ...saved, acceptingOrders: site.acceptingOrders } : structuredClone(site);
+  doc = saved?.blocks && saved.name ? { statusUrl: site.statusUrl, extras: site.extras || [], ...saved, place: upgrade(saved.place), acceptingOrders: site.acceptingOrders } : structuredClone(site);
   const changed = JSON.stringify(doc) !== JSON.stringify(site);
   put(view, html`<div class="head"><h1>主页</h1><a class="ico" href="/" target="_blank" aria-label="打开主页" title="打开主页">${icon('eye')}</a></div>
     <div class="stage on"><div><section class="box"><h2>每一页的图</h2><p class="hint">往下滑一页换一张，翻页时旧图碎成粒子，再拼出下一张。第一张最要紧，后面没传的会用它的不同位置；一张都不传就是默认夜空。横图、宽 2560 左右最清楚。</p><div id="bgs"></div><button class="btn soft sm" data-act="bg-all">${icon('up')}一次选几张，按顺序放到每一页</button>
         <details class="more-slides" ${raw(doc.slides.length > 1 ? 'open' : '')}><summary>让首屏自己轮流换几张（选填）</summary><div id="slides" class="fit"></div><div id="slx"></div><small>这里的图只在第一页上每 9 秒换一张，和往下滑没有关系。只想每页一张的，这里留一张就行</small></details></section>
       <section class="box"><h2>首屏文字</h2><div class="two">${field('中文名', input('name', doc.name, 'maxlength="16"'))}${field('英文名', input('circleName', doc.circleName, 'maxlength="24"'))}</div>${field('白色条里的字', input('tagline', doc.tagline, 'maxlength="40"'))}
-        ${field('社团介绍', html`<textarea name="intro" maxlength="300">${doc.intro}</textarea>`)}<button class="btn soft" data-act="lay">${icon('move')}调整文字位置</button><p class="hint">字太多、太少，或者压到脸了，点这里直接拖。</p>${sw('watermark', doc.watermark, '以后上传的图自动加水印')}<p class="hint">默认只上传压缩过的版本，要不要留原图在「图片」里选；别的网站引用、直接打开图片地址都会被拒绝。截图拦不住，介意就打开水印。</p>${field('顶部横条', input('notice', doc.notice, 'maxlength="60" placeholder="显示在每页最上面，留空就不显示"'))}</section>
+        ${field('社团介绍', html`<textarea name="intro" maxlength="300">${doc.intro}</textarea>`)}<button class="btn soft" data-act="lay">${icon('move')}编辑主页</button><p class="hint">直接在主页上拖位置、改字、加图片和按钮。电脑、平板、手机各调各的。</p>${sw('watermark', doc.watermark, '以后上传的图自动加水印')}<p class="hint">默认只上传压缩过的版本，要不要留原图在「图片」里选；别的网站引用、直接打开图片地址都会被拒绝。截图拦不住，介意就打开水印。</p>${field('顶部横条', input('notice', doc.notice, 'maxlength="60" placeholder="显示在每页最上面，留空就不显示"'))}</section>
       <h2 class="sec">往下的每一页<small>按住左边拖动换顺序，没有内容的不显示</small></h2><div id="blks"></div><div class="add">${Object.entries(TYPES).map(([k, v]) => html`<button class="btn soft sm" data-act="b-add" data-t="${k}">${icon('plus')}${v}</button>`)}</div>
       <h2 class="sec">说明页<small>页脚里的小字链接</small></h2><div id="pgs"></div><div class="add"><button class="btn soft sm" data-act="pg-add">${icon('plus')}说明页</button></div>
       <section class="box foot-set"><h2>页脚</h2>${field('版权声明', html`<textarea name="copyright" maxlength="600">${doc.copyright}</textarea>`)}<div class="two">${field('ICP 备案号', input('icp', doc.icp, 'maxlength="50"'))}${field('公安备案号', input('police', doc.police, 'maxlength="50"'))}</div><div class="f">其他链接<div id="lnk"></div><button class="btn soft sm" data-act="ln-add">${icon('plus')}链接</button><small>例如 B 站、微博、BOOTH 店铺，会显示在页脚「关注」下面</small></div>${field('运行状态页链接', input('statusUrl', doc.statusUrl, 'inputmode="url" placeholder="https://status.你的域名"'), '选填。填了，页脚会多一个「运行状态」，点开是新标签页')}</section>
@@ -81,10 +82,20 @@ function drawLinks() {
   put($('#lnk'), doc.links.map((l, i) => html`<div class="ln" data-i="${i}"><input data-l="name" maxlength="12" placeholder="名字" aria-label="名字" value="${l.name}"><input data-l="url" placeholder="网址" aria-label="网址" value="${l.url}"><button class="ico" data-act="ln-del" data-i="${i}" aria-label="删除">${icon('x')}</button></div>`));
   $('#lnk').oninput = (e) => { const k = e.target.dataset.l; if (!k) return; doc.links[e.target.closest('[data-i]').dataset.i][k] = e.target.value; touch(); };
 }
+/** 去掉只给预览用的、空着的，剩下的才发给网站 */
+const bare = (x) => ({ ...x, links: x.links.filter((l) => l.name.trim() || l.url.trim()), blocks: x.blocks.map(({ items, ...b }) => b) });
+/** 编辑器里存：只把那边改过的合进去马上发布。这个页面上没发布的别的改动原样留着，不会被顺带发出去 */
+async function saveLayout({ blocks, ...change }) {
+  const into = (x) => { Object.assign(x, structuredClone(change)); for (const { id, ...c } of blocks) Object.assign(x.blocks.find((b) => b.id === id) || {}, c); return x; }, draft = JSON.stringify(doc) !== JSON.stringify(site), fresh = doc.blocks.some((b) => !site.blocks.some((o) => o.id === b.id));
+  const r = await save('/api/admin/site', bare(into(structuredClone(site)))); site = { ...r.site, seen: r.seen }; Object.assign(ctx.site, r.site);
+  if (draft) { into(doc); doc.seen = r.seen; store.set('draft:site3', doc); if (fresh) toast('新加的页还没发布，那一页上的要回去点「发布」才生效'); } else { doc = structuredClone(site); store.del('draft:site3'); }
+}
 const blk = (b) => doc.blocks.find((x) => x.id === b.dataset.id);
 const drop = (list, i, draw) => { const [x] = list.splice(i, 1); draw(); touch(); toast('已删除', false, { label: '撤销', run: () => { list.splice(i, 0, x); draw(); touch(); } }); };
 export const homeActs = {
-  lay() { openLayout({ site: () => ({ ...doc, blocks: doc.blocks.filter((b) => b.on).map((b) => (b.type === 'news' ? { ...b, items: posts } : b)) }), place: doc.place, pages: [['hero', '首屏'], ...doc.blocks.filter((b) => b.on && b.type === 'text' && (b.body || b.image)).map((b) => [b.id, b.title || '图文'])], done(place) { doc.place = place; touch(); toast('位置放好了，点「发布」生效'); } }); },
+  lay() {
+    openLayout({ doc, look: (x) => ({ ...x, blocks: x.blocks.filter((b) => b.on).map((b) => (b.type === 'news' ? { ...b, items: posts } : b)) }), pages: sheets().filter((x) => !x.off).map((x) => [x.id || 'hero', x.name]), save: saveLayout, closed(done) { if (done) pageHome(); } });
+  },
   async 'bg-one'(b) { const i = Number(b.dataset.i), [u] = await pickImages(1, 'wide'); if (u) { sheets()[i].set(u); bgsDone(); preview(sheets()[i].id || 'hero'); } },
   'bg-del'(b) { const s = sheets()[Number(b.dataset.i)], old = s.get(); s.set(''); bgsDone(); toast('已移除', false, { label: '撤销', run() { s.set(old); bgsDone(); } }); },
   async 'bg-all'() { const on = sheets().filter((s) => !s.off), l = await pickImages(on.length, 'wide'); if (!l.length) return; l.forEach((u, k) => on[k].set(u)); bgsDone(); toast(`${l.length} 张已按顺序放好，点「发布」生效`); },
@@ -106,8 +117,7 @@ export const homeActs = {
   'ln-del': (b) => drop(doc.links, Number(b.dataset.i), drawLinks),
   's-save': (b) => busy(b, async () => {
     // 空的动态、空的链接直接忽略，不拿报错烦人
-    const body = { ...doc, links: doc.links.filter((l) => l.name.trim() || l.url.trim()), blocks: doc.blocks.map(({ items, ...x }) => x) };
-    try { const r = await save('/api/admin/site', body); site = { ...r.site, seen: r.seen }; Object.assign(ctx.site, r.site); doc = structuredClone(site); store.del('draft:site3'); drawBlocks(); drawPages(); drawLinks(); toast('已发布'); $('.savebar').hidden = true; ctx.menu(); } catch (e) { fail(e); if (e.stale) { store.del('draft:site3'); pageHome(); } }
+    try { const r = await save('/api/admin/site', bare(doc)); site = { ...r.site, seen: r.seen }; Object.assign(ctx.site, r.site); doc = structuredClone(site); store.del('draft:site3'); drawBlocks(); drawPages(); drawLinks(); toast('已发布'); $('.savebar').hidden = true; ctx.menu(); } catch (e) { fail(e); if (e.stale) { store.del('draft:site3'); pageHome(); } }
   }),
   async 's-reset'() { if (await ask({ title: '放弃修改？', ok: '放弃', cancel: '继续编辑', danger: true })) { store.del('draft:site3'); pageHome(); } },
 };

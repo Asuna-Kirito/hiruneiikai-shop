@@ -1,104 +1,216 @@
-/* 调整主页文字的位置：左边是真的主页，拖哪行就动哪行；右边能填数。电脑和手机各调各的。
-   没动过的跟着默认排版走，字多字少会自己让位；动过的记下挪了多少 */
-import { $, $$, html, icon, put, raw } from '/js/lib/dom.js';
-import { toast } from '/js/lib/ui.js';
+/* 编辑主页：左边是真的主页，拖哪样动哪样，双击直接改字，右边能把新组件拖进去。
+   六种设备各存各的：在哪个设备上调，只影响哪个设备。字、图、组件本身是共用的，摆在哪、多大、显不显示各管各的 */
+import { $, $$, html, icon, patch, put, raw } from '/js/lib/dom.js';
+import { uid } from '/js/lib/store.js';
+import { ask, busy, toast } from '/js/lib/ui.js';
 import { apply, BLANK, get, keepIn } from '/js/lib/place.js';
+import { api, fail, opts } from '/admin/js/core.js';
+import { pickImages } from '/admin/js/pics.js';
+import { dropzone, uploadAll } from '/admin/js/upload.js';
+import { COLORS, ICONS, KITS, WIDGETS } from '/admin/js/widgets.js';
+import { finish, grabAll, typed } from '/admin/js/typed.js';
 
-const SCREENS = [['pc', '电脑', 1920, 1080], ['pc', '小笔记本', 1366, 768], ['phone', '手机', 390, 844], ['phone', '小手机', 360, 640], ['phone', '平板竖着', 820, 1180]];
+/** 尺寸要落在 home.css 里各设备的分界线内 */
+const SCREENS = [['pc', '电脑', 1920, 1080], ['laptop', '小笔记本', 1366, 768], ['tablet', '平板', 820, 1180], ['phone', '手机', 390, 844], ['small', '小手机', 360, 640], ['land', '手机横着', 844, 390]];
 const NAMES = { name: '中文名', en: '英文名', tagline: '白色条', intro: '社团介绍', next: '下一场', title: '标题', say: '正文' }, WIDE = ['intro', 'say'];
-const FIELDS = [['x', '左右', -100, 100, '%'], ['y', '上下', -100, 100, '%'], ['s', '大小', 40, 250, '%'], ['w', '一行几个字', 0, 60, '']];
-const round = (n) => Math.round(n * 10) / 10, clone = (x) => JSON.parse(JSON.stringify(x || {}));
+const FIELDS = [['x', '左右', -100, 100, '%'], ['y', '上下', -100, 100, '%'], ['s', '大小', 5, 500, '%'], ['r', '旋转', -180, 180, '°'], ['w', '一行几个字', 0, 60, '']];
+/** 能直接改的字：存在哪一项、最多多少字、能不能换行 */
+const TEXTS = { 'hero.name': ['name', 16], 'hero.en': ['circleName', 24], 'hero.tagline': ['tagline', 40], 'hero.intro': ['intro', 300, true] };
+const SHARED = ['name', 'circleName', 'tagline', 'intro', 'slides', 'extras'], round = (n) => Math.round(n * 10) / 10, clone = (x) => JSON.parse(JSON.stringify(x ?? null)), same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
-/** site() 给出正在编辑的整份主页；pages 是能调的页 [[编号, 名字]]；done(place) 点「完成」时交回 */
-export function openLayout({ site, pages, place, done }) {
-  let now = clone(place), at = innerWidth < 760 ? 2 : 0, page = 'hero', pick = '', k = 1, raf = 0, dead = false, ready = false; const back = [];
-  const d = Object.assign(document.createElement('dialog'), { className: 'lay' }), mode = () => SCREENS[at][0], first = JSON.stringify(now);
-  put(d, html`<header><h2>调整文字位置</h2><div class="lay-scr" role="group" aria-label="屏幕">${SCREENS.map(([, n, w, h], i) => html`<button data-s="${i}" aria-pressed="false" title="${w} × ${h}">${n}</button>`)}</div><button class="ico" data-k="undo" aria-label="撤销" title="撤销（Ctrl Z）" disabled>${icon('back')}</button><button class="btn soft sm" data-k="x">不改了</button><button class="btn sm" data-k="ok">完成</button></header>
-    <div class="lay-in"><div class="lay-stage"><div class="lay-frame"><iframe title="主页" src="/?preview&layout" tabindex="-1"></iframe><div class="lay-over" tabindex="0" aria-label="拖动文字，或用方向键微调"></div></div></div>
-    <aside><p class="hint">按住文字拖到想要的位置，方向键微调。电脑和手机分开调，换个屏幕看看合不合适。</p>${pages.length > 1 && html`<div class="seg" role="group" aria-label="哪一页">${pages.map(([id, n]) => html`<button data-g="${id}" aria-pressed="false">${n}</button>`)}</div>`}<div class="lay-list"></div><div class="lay-form"></div><p class="lay-warn" role="status"></p><button class="lost" data-k="all">这个屏幕全部复位</button></aside></div>`);
+/** doc 是主页现在的内容；look(内容) 补上公告这些只读的；save(改了什么) 存到网站，存好返回；closed(存过没有) */
+export function openLayout({ doc: from, look, pages, save, closed }) {
+  const take = (x) => clone({ place: x.place, ...Object.fromEntries(SHARED.map((k) => [k, x[k] ?? (k === 'extras' ? [] : '')])), blocks: x.blocks.map(({ id, title, body, bg, bgx }) => ({ id, title, body, bg, bgx })) });
+  let now = take(from), base = clone(now), at = innerWidth < 760 ? 3 : 0, page = 'hero', pick = '', k = 1, raf = 0, dead = false, ready = false, saved = false, typing = null, goods = [], shows = false; const back = [];
+  const dev = () => SCREENS[at][0], devName = () => SCREENS[at][1];
+  const d = Object.assign(document.createElement('dialog'), { className: 'lay' });
+  put(d, html`<header><h2>编辑主页</h2><div class="lay-scr" role="group" aria-label="设备">${SCREENS.map(([, n, w, h], i) => html`<button data-s="${i}" aria-pressed="false" title="${w} × ${h}">${n}</button>`)}</div><button class="ico" data-k="undo" aria-label="撤销" title="撤销（Ctrl Z）" disabled>${icon('back')}</button><button class="btn soft sm" data-k="x">关闭</button><button class="btn soft sm" data-k="all-save" hidden>全部保存</button><button class="btn sm" data-k="save"></button></header>
+    <div class="lay-in"><div class="lay-stage"><div class="lay-frame"><iframe title="主页" src="/?preview&layout" tabindex="-1"></iframe><div class="lay-over" tabindex="0" aria-label="拖动，双击改字，方向键微调"></div><textarea class="lay-edit" hidden aria-label="改字"></textarea></div></div>
+    <aside data-tab="set"><div class="seg lay-tabs" role="group" aria-label="右边显示什么"><button data-tab="set" aria-pressed="true">调整</button><button data-tab="new" aria-pressed="false">加组件</button></div>${pages.length > 1 && html`<label class="f lay-page">正在编辑<select data-page aria-label="哪一页">${opts(pages, 'hero')}</select></label>`}
+      <div class="lay-set"><div class="lay-list"></div><div class="lay-form"></div><p class="lay-warn" role="status"></p><p class="hint">拖动换位置，双击改字，圆点旋转，方块拉大小。每种设备各调各的。</p>
+        <details class="lay-box0"><summary>整页</summary><label class="f">照搬别的设备的摆法<select data-copy aria-label="照搬哪个设备"></select></label><div class="add"><button class="btn soft sm" data-k="bg">${icon('image')}换这一页的背景</button><button class="btn soft sm" data-k="reset">这一页全部复位</button></div></details></div>
+      <div class="lay-add"><p class="hint">拖到主页上，或者点一下放在正中。只在现在这个设备上显示，别的设备要用，切过去打开「显示」。</p><div class="lay-new">${Object.entries(WIDGETS).map(([id, [n, i]]) => html`<button data-new="${id}">${icon(i)}${n}</button>`)}</div><h3>现成模板</h3><div class="lay-new kits">${Object.entries(KITS).map(([id, [n, l]]) => html`<button data-new="kit:${id}"><b>${n}</b>${l.map(([w]) => WIDGETS[w][0]).join('、')}</button>`)}</div></div></aside></div>`);
   document.body.append(d); d.showModal();
-  const frame = $('iframe', d), wrap = $('.lay-frame', d), over = $('.lay-over', d), win = () => frame.contentWindow, doc = () => frame.contentDocument;
-  const pageEl = () => doc()?.getElementById(page), pieces = () => $$('[data-p]', pageEl() || document.createElement('i')).filter((el) => el.getClientRects().length && el.textContent.trim()), short = (key) => key.split('.')[1], el = (key) => pieces().find((x) => x.dataset.p === key);
+  const frame = $('iframe', d), wrap = $('.lay-frame', d), over = $('.lay-over', d), pen = $('.lay-edit', d), win = () => frame.contentWindow, doc = () => frame.contentDocument;
+  const pageEl = () => doc()?.getElementById(page), els = () => $$('[data-p]', pageEl() || document.createElement('i')), key2 = (key) => key.slice(key.indexOf('.') + 1), extra = (key) => now.extras.find((x) => `${x.at}.${x.id}` === key), block = (id = page) => now.blocks.find((b) => b.id === id);
+  const seen = (el) => el.getClientRects().length > 0 && win().getComputedStyle(el).visibility !== 'hidden' && (el.matches('.x') || !!el.textContent.trim()), pieces = () => els().filter(seen), el = (key) => els().find((x) => x.dataset.p === key);
+  const label = (key) => { const x = extra(key); return x ? ([...(x.text || '').replace(/\s+/g, ' ')].slice(0, 8).join('') || kindOf(x)) : NAMES[key2(key)]; }, kindOf = (x) => ({ image: '图片', icon: '图标', line: '分隔线', goods: goods.find((p) => p.id === x.pid)?.name || '商品卡', event: '下一场', qr: '二维码', count: '倒计时' })[x.type] || '组件';
 
   /* ---------- 屏幕大小 ---------- */
   function fit() {
     const [, , W, H] = SCREENS[at], s = $('.lay-stage', d), w = s.clientWidth - 34, h = s.clientHeight - 30; k = Math.max(.1, Math.min(w / W, h / H));
     frame.style.cssText = `width:${W}px;height:${H}px;transform:scale(${k})`; wrap.style.width = W * k + 'px'; wrap.style.height = H * k + 'px';
-    $$('[data-s]', d).forEach((b) => b.setAttribute('aria-pressed', String(Number(b.dataset.s) === at)));
   }
-  const send = () => win()?.postMessage({ type: 'preview', site: { ...site(), place: now }, at: page }, location.origin);
-  const onMsg = (e) => { if (e.source === win() && e.origin === location.origin && e.data?.type === 'preview-ready') { ready = true; send(); setTimeout(form, 700); } };
+  /** 页面上要显示的整份主页 */
+  const whole = () => look({ ...from, ...Object.fromEntries(SHARED.map((n) => [n, now[n]])), place: now.place, blocks: from.blocks.map((b) => ({ ...b, ...Object.fromEntries(Object.entries(block(b.id)).filter(([, v]) => v !== undefined && v !== null)) })) });
+  const send = () => win()?.postMessage({ type: 'preview', site: whole(), at: page }, location.origin);
+  const later = (ms = 120) => setTimeout(() => { if (!dead) { show(); form(); } }, ms);
+  const onMsg = (e) => { if (e.source === win() && e.origin === location.origin && e.data?.type === 'preview-ready') { ready = true; send(); later(700); } };
   const eye = new ResizeObserver(() => { if (!dead) fit(); }); // 窗口、右边（手机上是下面）那块的高矮一变，就重新摆好
 
   /* ---------- 改 ---------- */
   function remember() { const s = JSON.stringify(now); if (back.at(-1) !== s) back.push(s); if (back.length > 100) back.shift(); $('[data-k=undo]', d).disabled = false; }
-  function set(key, part, lazy = false) {
-    const m = mode(), p = { ...get(now, m, key), ...part };
+  function set(key, part, lazy = false, skip = null) {
+    const m = dev(), p = { ...get(now.place, m, key), ...part };
     for (const [n, , lo, hi] of FIELDS) p[n] = round(Math.max(lo, Math.min(hi, Number.isFinite(p[n]) ? p[n] : BLANK[n])));
-    (now[m] ??= {})[key] = p; if (Object.keys(BLANK).every((n) => p[n] === BLANK[n])) delete now[m][key];
-    show(); if (!lazy) form(); else values();
+    (now.place[m] ??= {})[key] = p; if (Object.keys(BLANK).every((n) => p[n] === BLANK[n])) delete now.place[m][key]; if (!Object.keys(now.place[m]).length) delete now.place[m];
+    show(); if (!lazy) form(); else values(skip); marks();
   }
   /** 把现在的位置画到主页上 */
-  function show() { const p = pageEl(); if (!p) return; for (const x of $$('[data-p]', p)) apply(x, now); keepIn(p); }
-  function undo() { const s = back.pop(); if (!s) return; now = JSON.parse(s); $('[data-k=undo]', d).disabled = !back.length; show(); form(); }
+  function show() { const p = pageEl(); if (!p) return; for (const x of els()) apply(x, now.place); keepIn(p); }
+  function undo() { if (typing) write(false); const s = back.pop(); if (!s) return; now = JSON.parse(s); $('[data-k=undo]', d).disabled = !back.length; send(); show(); form(); later(); }
+
+  /* ---------- 哪些还没存 ---------- */
+  const moved = (m) => !same(now.place[m], base.place[m]), shared = () => SHARED.some((n) => !same(now[n], base[n])) || !same(now.blocks, base.blocks), dirty = () => shared() || SCREENS.some(([m]) => moved(m));
+  function marks() {
+    SCREENS.forEach(([m], i) => { const b = $(`[data-s="${i}"]`, d); b.setAttribute('aria-pressed', String(i === at)); b.classList.toggle('dirty', moved(m)); });
+    const s = $('[data-k=save]', d), others = SCREENS.some(([m]) => m !== dev() && moved(m)); s.textContent = `保存「${devName()}」`; s.disabled = !moved(dev()) && !shared(); $('[data-k=all-save]', d).hidden = !others;
+  }
+  /** 存到网站，马上生效。all 不为真就只存眼前这个设备的摆法；字、图、组件是共用的，一起存 */
+  async function store(all) {
+    if (typing) write(true);
+    const place = all ? clone(now.place) : clone(base.place); if (!all) { if (now.place[dev()]) place[dev()] = clone(now.place[dev()]); else delete place[dev()]; } place.v = 2;
+    const change = { place, blocks: [] }; for (const n of SHARED) if (!same(now[n], base[n])) change[n] = clone(now[n]);
+    for (const b of now.blocks) { const o = base.blocks.find((x) => x.id === b.id), c = Object.fromEntries(Object.keys(b).filter((n) => !same(b[n], o[n])).map((n) => [n, b[n]])); if (Object.keys(c).length) change.blocks.push({ id: b.id, ...c }); }
+    const mine = clone(now); await save(change); saved = true; base = { ...mine, place }; marks(); toast(all ? '全部保存了，顾客那边已经是新的' : `「${devName()}」保存了，顾客那边已经是新的`);
+  }
 
   /* ---------- 右边 ---------- */
   function form() {
-    if (dead) return; const l = pieces(); if (!l.some((x) => x.dataset.p === pick)) pick = l[0]?.dataset.p || '';
-    put($('.lay-list', d), l.map((x) => { const key = x.dataset.p, moved = !!now[mode()]?.[key]; return html`<button data-pick="${key}" aria-pressed="${String(key === pick)}">${NAMES[short(key)]}${moved && html`<i title="调过"></i>`}</button>`; }));
-    const p = pick && get(now, mode(), pick);
-    put($('.lay-form', d), p ? html`${FIELDS.filter(([n]) => n !== 'w' || WIDE.includes(short(pick))).map(([n, t, lo, hi, u]) => html`<label class="lay-f"><span>${t}</span><input type="range" min="${n === 's' ? 40 : lo}" max="${hi}" step="${n === 'w' ? 1 : .5}" data-n="${n}" value="${p[n]}" aria-label="${t}"><input type="number" min="${lo}" max="${hi}" step="${n === 'w' ? 1 : .5}" data-n="${n}" value="${p[n]}" aria-label="${t}数值"><i>${u}</i></label>`)}${WIDE.includes(short(pick)) && html`<small>一行几个字填 0，就按默认的宽度</small>`}<button class="btn soft sm" data-k="one" ${raw(now[mode()]?.[pick] ? '' : 'disabled')}>「${NAMES[short(pick)]}」复位</button>` : html`<p class="hint">这一页现在没有能调的文字</p>`);
-    $$('[data-g]', d).forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.g === page)));
+    if (dead) return; const l = els(), on = pieces(); if (!l.some((x) => x.dataset.p === pick)) pick = on[0]?.dataset.p || l[0]?.dataset.p || '';
+    put($('.lay-list', d), l.length ? l.map((x) => { const key = x.dataset.p; return html`<button data-pick="${key}" class="${on.includes(x) ? '' : 'off'}" aria-pressed="${String(key === pick)}" title="${on.includes(x) ? '' : '这个设备上没显示'}">${label(key)}${now.place[dev()]?.[key] && !extra(key) && html`<i title="调过"></i>`}</button>`; }) : html`<p class="hint">这一页还没有能调的，从上面拖一个进来</p>`);
+    const p = pick && get(now.place, dev(), pick), x = extra(pick), t = text(pick), vis = on.some((o) => o.dataset.p === pick);
+    put($('.lay-form', d), p ? html`${t ? html`<label class="f">文字${t[1] ? html`<textarea data-t maxlength="${t[0]}">${read(pick)}</textarea>` : html`<input data-t maxlength="${t[0]}" value="${read(pick)}">`}</label>` : key2(pick) === 'next' && html`<p class="hint">内容来自「展会」，在那边改。</p>`}
+      ${x && 'url' in x && html`<label class="f">${x.type === 'qr' ? '扫了去哪' : '点了去哪'}<input data-e="url" maxlength="600" value="${x.url}" placeholder="https:// 或 /shop"><small>站内写 /shop、/news，别的网站写完整网址</small></label>`}
+      ${x?.type === 'count' && html`<label class="f">倒数到（北京时间）<input type="datetime-local" data-e="to" value="${x.to}"></label><label class="f">到点以后显示<input data-e="done" maxlength="40" value="${x.done}"></label>`}
+      ${x?.type === 'goods' && html`<label class="f">哪件商品<select data-e="pid">${opts(goods.map((p) => [p.id, p.name]), x.pid)}</select></label>`}${x?.type === 'event' && html`<p class="hint">自动显示最近的一场展会，没有就不出现。</p>`}
+      ${x?.type === 'icon' && html`<div class="lay-c icons" role="group" aria-label="图标">${ICONS.map(([c, n]) => html`<button data-i="${c}" aria-label="${n}" title="${n}" aria-pressed="${String(c === x.icon)}">${icon(c)}</button>`)}</div>`}${x?.type === 'button' && html`<div class="lay-c" role="group" aria-label="样子">${[['main', '彩色'], ['dark', '深色'], ['soft', '浅色']].map(([c, n]) => html`<button data-l="${c}" aria-pressed="${String(c === (x.look || 'main'))}">${n}</button>`)}</div>`}
+      ${x && (x.type === 'icon' || x.type === 'line' || (x.type === 'text' && x.look !== 'rib')) && html`<div class="lay-c" role="group" aria-label="颜色">${COLORS.map(([c, n]) => html`<button data-c="${c}" aria-pressed="${String(c === x.color)}">${n}</button>`)}</div>`}
+      <label class="sw"><input type="checkbox" role="switch" data-vis ${raw(vis ? 'checked' : '')}>在「${devName()}」上显示</label>
+      ${vis && FIELDS.filter(([n]) => n !== 'w' || WIDE.includes(key2(pick)) || (x?.type === 'text' && ['text', 'card'].includes(x.look))).map(([n, nm, lo, hi, u]) => html`<label class="lay-f"><span>${nm}</span><input type="range" min="${lo}" max="${hi}" step="${n === 'w' ? 1 : .5}" data-n="${n}" value="${p[n]}" aria-label="${nm}"><input inputmode="decimal" maxlength="6" data-n="${n}" value="${p[n]}" aria-label="${nm}数值"><i>${u}</i></label>`)}
+      <div class="add">${x?.type === 'image' && html`<button class="btn soft sm" data-k="pic">换图</button>`}${x ? html`<button class="btn soft sm" data-k="del">${icon('trash')}删掉</button>` : html`<button class="btn soft sm" data-k="one" ${raw(now.place[dev()]?.[pick] ? '' : 'disabled')}>复位</button>`}</div>` : '');
+    put($('[data-copy]', d), opts([['', '选一个'], ...SCREENS.filter(([m]) => m !== dev()).map(([m, n]) => [m, n])], '')); marks();
   }
   /** 拖的时候只改数字，不重画表单 */
-  function values(skip = null) { const p = get(now, mode(), pick); $$('.lay-form [data-n]', d).forEach((i) => { if (i !== skip) i.value = p[i.dataset.n]; }); const b = $('[data-k=one]', d); if (b) b.disabled = !now[mode()]?.[pick]; }
+  function values(skip = null) { const p = get(now.place, dev(), pick); $$('.lay-form [data-n]', d).forEach((i) => { if (i !== skip) i.value = p[i.dataset.n]; }); const b = $('[data-k=one]', d); if (b) b.disabled = !now.place[dev()]?.[pick]; }
+
+  function tab(n) { $('aside', d).dataset.tab = n; $$('.lay-tabs button', d).forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.tab === n))); $('aside', d).scrollTop = 0; }
+
+  /* ---------- 改字 ---------- */
+  /** [最多几个字, 能不能换行]，不能改的给 null */
+  function text(key) { if (!key) return null; const x = extra(key); if (x) return { image: x.look === 'photo' ? [30] : null, icon: null, line: null, goods: null, event: null, button: [20], count: [40], qr: [30] }[x.type] ?? (x.type === 'text' ? [['rib', 'badge'].includes(x.look) ? 60 : 300, !['rib', 'badge'].includes(x.look)] : null); if (TEXTS[key]) return TEXTS[key].slice(1); return key2(key) === 'title' ? [30] : key2(key) === 'say' ? [3000, true] : null; }
+  const read = (key) => extra(key)?.text ?? (TEXTS[key] ? now[TEXTS[key][0]] : block(key.split('.')[0])?.[key2(key) === 'say' ? 'body' : 'title']) ?? '';
+  /** 这些不能空着，空了就等于没有这个东西 */
+  const must = (key) => key === 'hero.name' || ['text', 'button'].includes(extra(key)?.type);
+  function wording(key, v) { const x = extra(key); if (x) x.text = v; else if (TEXTS[key]) now[TEXTS[key][0]] = v; else block(key.split('.')[0])[key2(key) === 'say' ? 'body' : 'title'] = v; send(); marks(); }
+  function type(key) { const t = text(key); if (!t) return toast(key2(key) === 'next' ? '内容来自「展会」，在那边改' : '这个没有字，在右边改'); if (typing) write(true); remember(); typing = { key, was: read(key), many: !!t[1] }; pen.maxLength = t[0]; pen.value = typing.was; pen.hidden = false; over.dataset.key = ''; pen.focus(); pen.select(); }
+  /** 写完了。ok 为假是不要了；名字不能空着 */
+  function write(ok) { if (!typing) return; const { key, was } = typing; typing = null; pen.hidden = true; if (!ok) wording(key, was); else if (!read(key).trim() && must(key)) { wording(key, was); toast('不能空着，不要了就点「删掉」或关掉「显示」', true); } if (read(key) === was) { back.pop(); $('[data-k=undo]', d).disabled = !back.length; } form(); later(); }
+  pen.addEventListener('input', () => { if (!typing.many) pen.value = pen.value.replace(/\n/g, ''); wording(typing.key, pen.value); });
+  pen.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.isComposing) return; if (e.key === 'Escape') { e.preventDefault(); write(false); } else if (e.key === 'Enter' && (!typing.many || e.ctrlKey || e.metaKey)) { e.preventDefault(); write(true); } });
+  pen.addEventListener('blur', () => write(true));
+
+  /* ---------- 拖进新组件 ---------- */
+  /** px py 是预览里的坐标；不给就放正中。只在眼前这个设备上显示，别的设备要用再去打开。l 是 [组件, 横向纵向偏多少, 内容, 位置] */
+  function add(l, px, py) {
+    const r = pageEl()?.getBoundingClientRect(), [, , W, H] = SCREENS[at]; if (!r) return; if (now.extras.length + l.length > 60) return toast('最多 60 个组件', true);
+    const here = Object.entries(now.place[dev()] || {}).filter(([key]) => key.startsWith(page + '.x-')).map(([, p]) => p); let shift = 0; while (px === undefined && shift < 40 && here.some((p) => Math.abs(p.x - shift) < 1 && Math.abs(p.y - shift) < 1)) shift += 4; // 点一下放正中：那儿已经有了就错开一点
+    const x0 = px === undefined ? shift : (px - r.left - r.width / 2) / W * 100, y0 = py === undefined ? shift : (py - r.top - r.height / 2) / H * 100, near = (v) => round(Math.max(-60, Math.min(60, v))); remember();
+    for (const [kind, dx = 0, dy = 0, more, pos] of l) { const x = { id: 'x-' + uid().slice(0, 8), at: page, text: '', color: 'white', ...WIDGETS[kind][2](), ...more }; now.extras.push(x); pick = `${page}.${x.id}`; (now.place[dev()] ??= {})[pick] = { ...BLANK, ...pos, d: 1, x: near(x0 + dx), y: near(y0 + dy) }; }
+    tab('set'); send(); marks(); later(); setTimeout(() => { if (!dead) over.focus({ preventScroll: true }); }, 150);
+  }
+  async function place(kind, px, py) {
+    if (kind.startsWith('kit:')) { add(KITS[kind.slice(4)][1], px, py); return toast('放好了，双击改字', false, { label: '撤销', run: undo }); }
+    let more; const w = WIDGETS[kind][2](); if (w.type === 'image') { const [u] = await pickImages(1, true); if (!u || dead) return; more = { image: u }; }
+    if (w.type === 'goods') { if (!goods.length) return toast('还没有上架的商品', true); more = { pid: goods[0].id }; } if (w.type === 'event' && !shows) return toast('现在没有填了日期、正在接单的展会', true); add([[kind, 0, 0, more]], px, py);
+  }
+  d.addEventListener('pointerdown', (e) => {
+    const b = e.target.closest('[data-new]'); if (!b || e.button) return; e.preventDefault(); const kind = b.dataset.new, ghost = Object.assign(document.createElement('div'), { className: 'lay-ghost', textContent: (kind.startsWith('kit:') ? KITS[kind.slice(4)] : WIDGETS[kind])[0] }), x0 = e.clientX, y0 = e.clientY; let on = false; try { b.setPointerCapture(e.pointerId); } catch { /* 已经抬起来了 */ }
+    const inside = (m) => { const r = over.getBoundingClientRect(); return m.clientX > r.left && m.clientX < r.right && m.clientY > r.top && m.clientY < r.bottom ? [(m.clientX - r.left) / k, (m.clientY - r.top) / k] : null; };
+    const move = (m) => { if (!on) { if (Math.hypot(m.clientX - x0, m.clientY - y0) < 5) return; on = true; d.append(ghost); } ghost.style.translate = `${m.clientX}px ${m.clientY}px`; over.classList.toggle('drop', !!inside(m)); };
+    const end = (m) => { b.removeEventListener('pointermove', move); b.removeEventListener('pointerup', end); b.removeEventListener('pointercancel', end); ghost.remove(); over.classList.remove('drop'); if (m.type === 'pointercancel') return; const p = inside(m); if (on ? p : true) place(kind, ...(on ? p : [])); };
+    b.addEventListener('pointermove', move); b.addEventListener('pointerup', end); b.addEventListener('pointercancel', end);
+  });
+  let drop = [0, 0]; over.addEventListener('dragover', (e) => { const r = over.getBoundingClientRect(); drop = [(e.clientX - r.left) / k, (e.clientY - r.top) / k]; });
+  dropzone(over, async (f) => { const at0 = drop, l = await uploadAll(f, true); if (!dead && l.length) add(l.map((x, i) => ['image', i * 3, i * 3, { image: x.url }]), ...at0); }); // 电脑里的图直接拖进来
 
   /* ---------- 左边的框 ---------- */
   let snap = [];
   function tick() {
     if (dead) return; raf = requestAnimationFrame(tick); if (!ready) return;
-    const l = pieces(), r = l.map((x) => x.getBoundingClientRect()), key = JSON.stringify([k, pick, snap, r.map((b) => [b.left, b.top, b.width, b.height].map(Math.round))]); if (over.dataset.key === key) return; over.dataset.key = key;
+    const l = pieces(), r = l.map((x) => x.getBoundingClientRect()), key = JSON.stringify([k, at, pick, snap, l.map((x) => x.dataset.p), r.map((b) => [b.left, b.top, b.width, b.height].map(Math.round))]); if (over.dataset.key === key) return; over.dataset.key = key;
     const [, , W, H] = SCREENS[at];
-    put(over, html`${[10, 20, 30, 40, 50, 60, 70, 80, 90].map((n) => html`<i class="ax v ${n === 50 ? 'mid' : ''}" style="left:${n}%"><b>${n}</b></i><i class="ax h ${n === 50 ? 'mid' : ''}" style="top:${n}%"><b>${n}</b></i>`)}${snap.map(([v, n]) => html`<i class="guide ${v}" style="${v === 'v' ? 'left' : 'top'}:${n * k}px"></i>`)}${l.map((x, i) => html`<div class="lay-box ${x.dataset.p === pick ? 'on' : ''}" data-box="${x.dataset.p}" style="left:${r[i].left * k}px;top:${r[i].top * k}px;width:${r[i].width * k}px;height:${r[i].height * k}px"><span>${NAMES[short(x.dataset.p)]}${x.dataset.p === pick && html`　${Math.round((r[i].left + r[i].width / 2) / W * 100)}, ${Math.round((r[i].top + r[i].height / 2) / H * 100)}`}</span></div>`)}`);
-    const hit = []; for (let i = 0; i < l.length; i++) for (let j = i + 1; j < l.length; j++) { const a = r[i], b = r[j], ox = Math.min(a.right, b.right) - Math.max(a.left, b.left), oy = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top); if (ox > 6 && oy > Math.min(a.height, b.height) * .25) hit.push(`「${NAMES[short(l[i].dataset.p)]}」和「${NAMES[short(l[j].dataset.p)]}」叠在一起了`); }
+    patch(over, html`${[10, 20, 30, 40, 50, 60, 70, 80, 90].map((n) => html`<i class="ax v ${n === 50 ? 'mid' : ''}" style="left:${n}%"><b>${n}</b></i><i class="ax h ${n === 50 ? 'mid' : ''}" style="top:${n}%"><b>${n}</b></i>`)}${snap.map(([v, n]) => html`<i class="guide ${v}" style="${v === 'v' ? 'left' : 'top'}:${n * k}px"></i>`)}${l.map((x, i) => html`<div class="lay-box ${x.dataset.p === pick ? 'on' : ''}" data-box="${x.dataset.p}" style="left:${r[i].left * k}px;top:${r[i].top * k}px;width:${r[i].width * k}px;height:${r[i].height * k}px"><span>${label(x.dataset.p)}${x.dataset.p === pick && html`　${Math.round((r[i].left + r[i].width / 2) / W * 100)}, ${Math.round((r[i].top + r[i].height / 2) / H * 100)}`}</span>${x.dataset.p === pick && html`<b class="turn" data-h="r" title="按住转"></b><b class="pull" data-h="s" title="按住拉大小"></b>`}</div>`)}`);
+    if (typing) { const i = l.findIndex((x) => x.dataset.p === typing.key), b = i < 0 ? { left: W / 2 - 100, top: H / 2, width: 200, height: 60 } : r[i], w = Math.max(200, b.width * k + 24), h = Math.max(typing.many ? 90 : 44, b.height * k + 10); pen.style.cssText = `left:${Math.max(0, Math.min(W * k - w, b.left * k - 12))}px;top:${Math.max(0, Math.min(H * k - h, b.top * k - 5))}px;width:${w}px;height:${h}px`; }
+    const hit = []; for (let i = 0; i < l.length; i++) for (let j = i + 1; j < l.length; j++) { const a = r[i], b = r[j], ox = Math.min(a.right, b.right) - Math.max(a.left, b.left), oy = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top); if (ox > 6 && oy > Math.min(a.height, b.height) * .25 && ![l[i], l[j]].some((x) => x.matches('.x-img, .x-icon, .x-line, .card, .badge'))) hit.push(`「${label(l[i].dataset.p)}」和「${label(l[j].dataset.p)}」叠在一起了`); }
     const w = $('.lay-warn', d), s = hit.join('；'); if (w.textContent !== s) w.textContent = s;
   }
+  /** 上面的圆点是转，右下角的方块是拉大小。都绕着自己的中心 */
   over.addEventListener('pointerdown', (e) => {
-    const b = e.target.closest('[data-box]'); over.focus({ preventScroll: true }); if (!b || e.button) return;
-    e.preventDefault(); if (pick !== b.dataset.box) { pick = b.dataset.box; form(); }
-    const key = pick, p0 = get(now, mode(), key), r0 = el(key).getBoundingClientRect(), [, , W, H] = SCREENS[at], x0 = e.clientX, y0 = e.clientY, others = pieces().filter((x) => x.dataset.p !== key).map((x) => x.getBoundingClientRect()); let on = false;
+    const h = e.target.dataset.h; if (!h || e.button) return; e.preventDefault(); e.stopImmediatePropagation(); if (typing) write(true); over.focus({ preventScroll: true });
+    const key = pick, p0 = get(now.place, dev(), key), b = el(key).getBoundingClientRect(), o = over.getBoundingClientRect(), cx = o.left + (b.left + b.width / 2) * k, cy = o.top + (b.top + b.height / 2) * k, ang = (m) => Math.atan2(m.clientY - cy, m.clientX - cx) * 180 / Math.PI, len = (m) => Math.max(4, Math.hypot(m.clientX - cx, m.clientY - cy)), a0 = ang(e), l0 = len(e); let on = false;
+    try { over.setPointerCapture(e.pointerId); } catch { /* 已经抬起来了 */ }
+    const move = (m) => { if (m.pointerId !== e.pointerId) return; if (!on) { on = true; remember(); over.classList.add('moving'); } if (h === 's') return set(key, { s: p0.s * len(m) / l0 }, true); let r = p0.r + ang(m) - a0; r = ((r + 540) % 360) - 180; const to = Math.round(r / 15) * 15; if (m.shiftKey || (!m.altKey && Math.abs(r - to) < 3)) r = to; set(key, { r: r === -180 ? 180 : r }, true); }; // 接近 15 度的整倍数时吸过去，按住 Alt 不吸
+    const end = (m) => { if (m.pointerId !== e.pointerId) return; for (const n of ['pointerup', 'pointercancel']) over.removeEventListener(n, end); over.removeEventListener('pointermove', move); over.classList.remove('moving'); form(); };
+    over.addEventListener('pointermove', move); for (const n of ['pointerup', 'pointercancel']) over.addEventListener(n, end);
+  });
+  let tap = [0, ''];
+  over.addEventListener('pointerdown', (e) => {
+    const b = e.target.closest('[data-box]'); if (typing) write(true); over.focus({ preventScroll: true }); if (!b || e.button) return;
+    e.preventDefault(); const key = b.dataset.box; if (pick !== key) { pick = key; form(); }
+    const twice = e.timeStamp - tap[0] < 400 && tap[1] === key; tap = [e.timeStamp, key];
+    const p0 = get(now.place, dev(), key), r0 = el(key).getBoundingClientRect(), [, , W, H] = SCREENS[at], x0 = e.clientX, y0 = e.clientY, others = pieces().filter((x) => x.dataset.p !== key).map((x) => x.getBoundingClientRect()); let on = false;
     try { over.setPointerCapture(e.pointerId); } catch { /* 已经抬起来了 */ }
     const move = (m) => {
-      if (!on) { if (Math.hypot(m.clientX - x0, m.clientY - y0) < 3) return; on = true; remember(); over.classList.add('moving'); }
+      if (m.pointerId !== e.pointerId) return; if (!on) { if (Math.hypot(m.clientX - x0, m.clientY - y0) < 3) return; on = true; remember(); over.classList.add('moving'); }
       let dx = (m.clientX - x0) / k, dy = (m.clientY - y0) / k; snap = [];
-      if (!m.altKey) { // 靠近屏幕中线、别的字的边或中线时吸过去。按住 Alt 不吸
-        const near = (list, mine, axis) => { let best = null; for (const [t, own] of list) { const off = t - own; if (Math.abs(off) * k < 6 && (!best || Math.abs(off) < Math.abs(best[0]))) best = [off, t]; } if (best) snap.push([axis, best[1]]); return best ? best[0] : 0; };
-        const cx = r0.left + dx + r0.width / 2, cy = r0.top + dy + r0.height / 2; dx += near([[W / 2, cx], ...others.flatMap((o) => [[o.left, r0.left + dx], [o.left + o.width / 2, cx], [o.right, r0.right + dx]])], 0, 'v'); dy += near([[H / 2, cy], ...others.flatMap((o) => [[o.top + o.height / 2, cy]])], 0, 'h');
+      if (!m.altKey) { // 靠近屏幕中线、别的东西的边或中线时吸过去。按住 Alt 不吸
+        const near = (list, axis) => { let best = null; for (const [t, own] of list) { const off = t - own; if (Math.abs(off) * k < 6 && (!best || Math.abs(off) < Math.abs(best[0]))) best = [off, t]; } if (best) snap.push([axis, best[1]]); return best ? best[0] : 0; };
+        const cx = r0.left + dx + r0.width / 2, cy = r0.top + dy + r0.height / 2; dx += near([[W / 2, cx], ...others.flatMap((o) => [[o.left, r0.left + dx], [o.left + o.width / 2, cx], [o.right, r0.right + dx]])], 'v'); dy += near([[H / 2, cy], ...others.flatMap((o) => [[o.top + o.height / 2, cy]])], 'h');
       }
       set(key, { x: p0.x + dx / W * 100, y: p0.y + dy / H * 100 }, true);
     };
-    const end = () => { over.removeEventListener('pointermove', move); over.removeEventListener('pointerup', end); over.removeEventListener('pointercancel', end); over.classList.remove('moving'); snap = []; if (on) { settle(key, r0, p0, W, H); form(); } };
+    const end = (m) => { if (m.pointerId !== e.pointerId) return; over.removeEventListener('pointermove', move); over.removeEventListener('pointerup', end); over.removeEventListener('pointercancel', end); over.classList.remove('moving'); snap = []; if (on) { tap = [0, '']; settle(key, r0, p0, W, H); form(); } else if (twice && m.type === 'pointerup') { tap = [0, '']; type(key); } };
     over.addEventListener('pointermove', move); over.addEventListener('pointerup', end); over.addEventListener('pointercancel', end);
   });
   /** 拖出屏幕时页面会把它拉回来：数字也改成拉回来以后的，不然下次要拖很远才动 */
-  function settle(key, r0, p0, W, H) { const x = el(key); if (!x || !(x.style.getPropertyValue('--ax') || x.style.getPropertyValue('--ay'))) return; const r = x.getBoundingClientRect(), p = get(now, mode(), key); set(key, { x: x.style.getPropertyValue('--ax') ? p0.x + (r.left - r0.left) / W * 100 : p.x, y: x.style.getPropertyValue('--ay') ? p0.y + (r.top - r0.top) / H * 100 : p.y }, true); }
+  function settle(key, r0, p0, W, H) { const x = el(key); if (!x || !(x.style.getPropertyValue('--ax') || x.style.getPropertyValue('--ay'))) return; const r = x.getBoundingClientRect(), p = get(now.place, dev(), key); set(key, { x: x.style.getPropertyValue('--ax') ? p0.x + (r.left - r0.left) / W * 100 : p.x, y: x.style.getPropertyValue('--ay') ? p0.y + (r.top - r0.top) / H * 100 : p.y }, true); }
 
-  /* ---------- 点 ---------- */
-  let hold = 0;
-  d.addEventListener('input', (e) => { const n = e.target.dataset.n; if (!n || e.target.value === '') return; if (!hold) remember(); clearTimeout(hold); hold = setTimeout(() => { hold = 0; }, 600); const m = mode(), v = Number(e.target.value); set(pick, { [n]: v }, true); values(e.target); if (!now[m]) now[m] = {}; });
-  d.addEventListener('change', (e) => { if (e.target.dataset.n) form(); });
-  d.addEventListener('click', (e) => {
-    const b = e.target.closest('button'); if (!b) return; const t = b.dataset;
-    if (t.s) { at = Number(t.s); fit(); setTimeout(() => { if (!dead) { show(); form(); } }, 260); } else if (t.g) { page = t.g; pick = ''; send(); setTimeout(() => { if (!dead) form(); }, 120); } else if (t.pick) { pick = t.pick; form(); over.focus({ preventScroll: true }); }
-    else if (t.k === 'undo') undo(); else if (t.k === 'one') { remember(); set(pick, BLANK); } else if (t.k === 'all') { if (!Object.keys(now[mode()] || {}).length) return toast('这个屏幕没调过'); remember(); delete now[mode()]; show(); form(); toast('已复位', false, { label: '撤销', run: undo }); }
-    else if (t.k === 'x') d.close(); else if (t.k === 'ok') { for (const m of Object.keys(now)) if (!Object.keys(now[m]).length) delete now[m]; d.close(); if (JSON.stringify(now) !== first) done(now); }
+  /* ---------- 点、填 ---------- */
+  grabAll(d);
+  let hold = 0; const once = () => { if (!hold) remember(); clearTimeout(hold); hold = setTimeout(() => { hold = 0; }, 700); }; // 连着改算一步
+  function remove() { const x = extra(pick); if (!x) return; remember(); now.extras = now.extras.filter((o) => o !== x); for (const [m] of SCREENS) if (now.place[m]) { delete now.place[m][pick]; if (!Object.keys(now.place[m]).length) delete now.place[m]; } pick = ''; send(); later(); toast('已删掉，所有设备上都没有了', false, { label: '撤销', run: undo }); }
+  d.addEventListener('input', (e) => {
+    const t = e.target; if (t === pen) return;
+    if (t.dataset.t !== undefined) { once(); return wording(pick, t.value); } if (t.dataset.e) { if (t.dataset.e === 'to' && !t.value) return; once(); extra(pick)[t.dataset.e] = t.dataset.e === 'pid' ? Number(t.value) : t.value.trim(); send(); return marks(); }
+    const n = t.dataset.n; if (!n) return; const v = t.type === 'range' ? Number(t.value) : typed(t.value, ...FIELDS.find((f) => f[0] === n).slice(2, 4)); if (v === null) return; once(); set(pick, { [n]: v }, true, t); // 没打完、超出范围时先不动，离开输入框再说
+  });
+  d.addEventListener('change', (e) => {
+    const t = e.target; if (t.dataset.n) { if (t.type !== 'range') finish(t, FIELDS.find((f) => f[0] === t.dataset.n), get(now.place, dev(), pick)[t.dataset.n], (v) => { remember(); set(pick, { [t.dataset.n]: v }, true); }); return values(); } if (t.dataset.t !== undefined) { if (!t.value.trim() && must(pick)) { undo(); toast('不能空着，不要了就点「删掉」或关掉「显示」', true); } else form(); return; }
+    if (t.dataset.vis !== undefined) { remember(); set(pick, { d: t.checked ? (extra(pick) || get(now.place, dev(), pick).d === 0 ? 1 : 0) : extra(pick) ? 0 : -1 }); if (t.checked && !seen(el(pick))) set(pick, { d: 1 }); return form(); }
+    if (t.dataset.page !== undefined) { if (typing) write(true); page = t.value; pick = ''; send(); return later(200); }
+    if (t.dataset.copy !== undefined && t.value) { const m = t.value, mine = (o) => Object.fromEntries(Object.entries(o || {}).filter(([key]) => key.startsWith(page + '.'))); remember(); const rest = Object.fromEntries(Object.entries(now.place[dev()] || {}).filter(([key]) => !key.startsWith(page + '.'))), all = { ...rest, ...clone(mine(now.place[m])) }; if (Object.keys(all).length) now.place[dev()] = all; else delete now.place[dev()]; show(); form(); toast(`这一页照「${SCREENS.find((s) => s[0] === m)[1]}」摆好了`, false, { label: '撤销', run: undo }); }
+  });
+  const guard = async () => !dirty() || ask({ title: '还没保存', body: '关掉的话，没保存的改动就没有了', ok: '不要了', cancel: '接着改', danger: true });
+  d.addEventListener('click', async (e) => {
+    const b = e.target.closest('button'); if (!b || !d.contains(b) || b.dataset.new) return; const t = b.dataset;
+    if (t.s) { if (typing) write(true); at = Number(t.s); over.dataset.key = ''; fit(); marks(); later(260); } else if (t.tab) tab(t.tab); else if (t.pick) { pick = t.pick; form(); over.focus({ preventScroll: true }); }
+    else if (t.c || t.i || t.l) { remember(); Object.assign(extra(pick), t.c ? { color: t.c } : t.i ? { icon: t.i } : { look: t.l }); send(); form(); later(); } else if (t.k === 'undo') undo(); else if (t.k === 'one') { remember(); set(pick, BLANK); } else if (t.k === 'del') remove();
+    else if (t.k === 'pic') { const x = extra(pick), [u] = await pickImages(1, true); if (u && !dead) { remember(); extra(`${x.at}.${x.id}`).image = u; send(); marks(); later(); } }
+    else if (t.k === 'bg') { const [u] = await pickImages(1, 'wide'); if (!u || dead) return; remember(); if (page === 'hero') now.slides = [{ image: u, x: 55 }, ...(now.slides || []).slice(1)]; else Object.assign(block(), { bg: u, bgx: 50 }); send(); marks(); }
+    else if (t.k === 'reset') { const p = now.place[dev()], keys = Object.keys(p || {}).filter((key) => key.startsWith(page + '.')); if (!keys.length) return toast('这一页在这个设备上没调过'); remember(); for (const key of keys) { if (extra(key)) p[key] = { ...BLANK, d: p[key].d }; else delete p[key]; } show(); form(); toast(`「${devName()}」的这一页复位了`, false, { label: '撤销', run: undo }); }
+    else if (t.k === 'x') { if (typing) write(true); if (await guard()) d.close(); } else if (t.k === 'save' || t.k === 'all-save') busy(b, () => store(t.k === 'all-save').catch(fail)).then?.(marks);
   });
   d.addEventListener('keydown', (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); return $('[data-k=save]', d).click(); }
+    if (e.target.matches('input:not([type=range], [type=checkbox]), textarea, select')) return;
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); return undo(); }
-    const v = { ArrowLeft: ['x', -1], ArrowRight: ['x', 1], ArrowUp: ['y', -1], ArrowDown: ['y', 1] }[e.key]; if (!v || !pick || e.target.matches('input')) return;
-    e.preventDefault(); if (!e.repeat) remember(); set(pick, { [v[0]]: get(now, mode(), pick)[v[0]] + v[1] * (e.shiftKey ? 2 : .5) }, true);
+    if (!pick || e.target.matches('input')) return; if ((e.key === 'Delete' || e.key === 'Backspace') && extra(pick)) { e.preventDefault(); return remove(); } if (e.key === 'Enter' && e.target === over) { e.preventDefault(); return type(pick); }
+    const v = { ArrowLeft: ['x', -1], ArrowRight: ['x', 1], ArrowUp: ['y', -1], ArrowDown: ['y', 1] }[e.key]; if (!v) return;
+    e.preventDefault(); if (!e.repeat) remember(); set(pick, { [v[0]]: get(now.place, dev(), pick)[v[0]] + v[1] * (e.shiftKey ? 2 : .5) }, true);
   });
-  d.addEventListener('cancel', (e) => { if (JSON.stringify(now) !== first) { e.preventDefault(); toast('点「完成」保存，或点「不改了」放弃', true); } });
-  d.addEventListener('close', () => { dead = true; cancelAnimationFrame(raf); clearTimeout(hold); removeEventListener('message', onMsg); eye.disconnect(); d.remove(); });
-  addEventListener('message', onMsg); eye.observe($('.lay-stage', d)); fit(); tick();
+  d.addEventListener('cancel', async (e) => { if (e.target !== d) return; e.preventDefault(); if (await guard()) d.close(); });
+  d.addEventListener('close', (e) => { if (e.target !== d) return; dead = true; typing = null; cancelAnimationFrame(raf); clearTimeout(hold); removeEventListener('message', onMsg); eye.disconnect(); d.remove(); closed(saved); });
+  api('GET', '/api/catalog').then((c) => { goods = c.products; shows = c.events.some((e) => e.startsOn && e.accepting !== false); if (!dead) form(); }, () => {});
+  addEventListener('message', onMsg); eye.observe($('.lay-stage', d)); fit(); marks(); tick();
 }
