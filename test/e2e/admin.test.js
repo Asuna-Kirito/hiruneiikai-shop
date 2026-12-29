@@ -1,5 +1,8 @@
 /* 后台 */
 import test from 'node:test';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import assert from 'node:assert/strict';
 import { PASS, PHONE, SAFARI, boot, day, nap } from './helpers.js';
 
@@ -105,4 +108,12 @@ test('暂停接单：菜单里一点就能停，写一句话、定几点恢复�
   await c.waitForSelector('#notice:has-text("暂停接单")'); assert.match(await c.textContent('#notice'), /正在补货.*\d\d-\d\d \d\d:\d\d 恢复/); await c.waitForSelector('.cart .btn:has-text("暂停接单")'); if (process.env.SHOTS) await c.screenshot({ path: process.env.SHOTS + '/pause-2.png' }); await p.click('#maintbar [data-act=pause-edit]'); assert.equal(await p.inputValue('dialog.panel [name=text]'), '正在补货'); await p.click('dialog.panel [data-at=""]'); await p.click('dialog.panel [data-k=save]'); await p.waitForSelector('#maintbar:has-text("自己来恢复")');
   await p.click('#menu a[href="#/orders"]'); await p.waitForSelector('[name=open]'); assert.equal(await p.isChecked('[name=open]'), false); await p.click('.sw:has([name=open])'); await p.waitForSelector('#maintbar p', { state: 'detached' }); assert.equal(await p.isChecked('[name=open]'), true); await c.waitForFunction(() => document.querySelector('#notice').hidden); await p.click('.sw:has([name=open])'); await p.waitForSelector('dialog.panel'); await p.click('dialog.panel [data-k=x]'); await p.waitForSelector('dialog.panel', { state: 'detached' }); assert.equal(await p.isChecked('[name=open]'), true, '没确定就不算停');
   const m = await s.adminPage('', PHONE); await m.click('[data-act=more]'); await m.click('.menu [data-act=pause]'); await m.waitForSelector('dialog.panel [name=text]'); assert.ok(await m.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+});
+
+test('设置 → 更新：看得到新版和改了什么；要密码才开始；输出实时出来；失败、成功都说清楚；没装好的给命令', async (t) => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'upd-')); t.after(() => rmSync(dir, { recursive: true, force: true })); const put = (n, x) => writeFileSync(path.join(dir, n), x), st = (state, to = '') => put('state', JSON.stringify({ state, at: Date.now() + 1000, from: '2026.12.29-aaaaaaa', to }));
+  const s = await boot(t, { app: { updateDir: dir, fetcher: async () => ({ ok: true, json: async () => ({ tag_name: 'v2099.01.01-abc1234', body: '- **磁吸对齐** <b>原样</b>\n  - 细节' }) }) } }), p = await s.adminPage('#/settings/update'), shot = async (n) => { if (process.env.SHOTS) await p.screenshot({ path: `${process.env.SHOTS}/${n}.png` }); }; await p.waitForSelector('#upd:has-text("sudo shop-update")'); assert.equal(await p.locator('[data-act=up-go]').count(), 0); put('ready', ''); await p.reload();
+  await p.waitForSelector('[data-act=up-go]:not([disabled]):has-text("2099.01.01-abc1234")'); assert.match(await p.textContent('.upd-notes'), /磁吸对齐 <b>原样<\/b>/); await p.click('[data-act=up-go]'); await p.waitForSelector('dialog.panel'); await p.fill('dialog.panel [name=password]', '不对'); await p.click('dialog.panel [data-k=save]'); await p.waitForSelector('.toast'); assert.ok(await p.isVisible('dialog.panel'), '密码不对不开始'); await p.fill('dialog.panel [name=password]', PASS); await p.click('dialog.panel [data-k=save]'); await p.waitForSelector('.upd-say:has-text("正在叫系统开始")');
+  st('running'); put('log', '==> 下载新版\n'); await p.waitForSelector('.upd-log:has-text("下载新版")'); put('log', '==> 下载新版\n==> 更新前先备份数据\n'); await p.waitForSelector('.upd-log:has-text("先备份")'); assert.ok(await p.isDisabled('[data-act=up-go]')); await shot('upd-1'); await s.stop(); await p.waitForSelector('.upd-say:has-text("正在重启")', { timeout: 9000 }); await s.start(); st('fail'); put('log', '[x] 新版没起来，已退回'); await p.waitForSelector('.upd-say.bad:has-text("没更新成")', { timeout: 15000 }); assert.match(await p.textContent('.upd-log'), /已退回/); await shot('upd-2');
+  st('ok', '2099.01.01-abc1234'); await p.reload(); await p.waitForSelector('.upd-say.good:has-text("更新成功")'); const m = await s.adminPage('#/settings/update', PHONE); await m.waitForSelector('.upd-log'); assert.ok(await m.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 });

@@ -38,6 +38,7 @@ import { adminGoodsRoutes } from './routes/admin-goods.js';
 import { adminPostRoutes } from './routes/admin-posts.js';
 import { adminSiteRoutes } from './routes/admin-site.js';
 import { adminBackupRoutes } from './routes/admin-backup.js';
+import { adminUpdateRoutes } from './routes/admin-update.js';
 import { olds } from './backup/swap.js';
 import { work } from './backup/job.js';
 import { CDN_PATH, createPages } from './routes/pages.js';
@@ -63,7 +64,7 @@ export function createApp(opts) {
   const dbFile = path.join(dataDir, 'shop.db'), db = openDb(dbFile, opts.dbUrl); // 给了 dbUrl 就用 MariaDB，没给用这个 SQLite 文件
   try { return assemble(opts, db, dbFile); } catch (e) { db.close(); throw e; }
 }
-function assemble({ dataDir, adminUser = 'admin', adminPassword, trustProxy = false, withSeed = true, orderOptions, mailOptions, imgHost = '', fetcher, forceChange = true, backupDir = path.join(root, 'backups'), autoBackup = false, onSwap = null, dbUrl = '', artFile = '', guard: guardOn = true }, db, dbFile) {
+function assemble({ dataDir, adminUser = 'admin', adminPassword, trustProxy = false, withSeed = true, orderOptions, mailOptions, imgHost = '', fetcher, forceChange = true, backupDir = path.join(root, 'backups'), autoBackup = false, onSwap = null, dbUrl = '', artFile = '', guard: guardOn = true, updateDir = '/var/lib/shop-update' }, db, dbFile) {
   db.run('INSERT OR IGNORE INTO meta(k,v) VALUES(?,?)', 'salt', randomBytes(16).toString('hex'));
   const salt = db.get("SELECT v FROM meta WHERE k='salt'").v; // 盐只在本机数据库里
 
@@ -98,6 +99,7 @@ function assemble({ dataDir, adminUser = 'admin', adminPassword, trustProxy = fa
   const r = new Router();
   const ctx = { r, db, dataDir, root, limiter, pub, adm, settings, events, catalog, posts, orders, users, media, folders, feedback, notify, mailer, reader, live, secure, ipTag, audit, faults, vitals, health, about: createAbout(root, db), imgHost, peeking, backupDir, onSwap, dbUrl, guard };
   for (const routes of [publicRoutes, accountRoutes, adminOrderRoutes, adminGoodsRoutes, adminPostRoutes, adminSiteRoutes]) routes(ctx);
+  adminUpdateRoutes({ ...ctx, updateDir, fetcher });
   const backups = adminBackupRoutes(ctx);
   const servePage = createPages(ctx);
 

@@ -6,16 +6,17 @@ import { store } from '/js/lib/store.js';
 import { pics } from '/admin/js/pics.js';
 import { artQr, isWide, poster, toPdf } from '/js/lib/qr.js';
 import { openPoster } from '/admin/js/poster.js';
+import { pageUpdate } from '/admin/js/update.js';
 import { eventDays } from '/js/lib/goods.js';
 
-const TABS = { rules: '下单规则', booth: '摊位码', follow: '关注', mail: '邮箱服务', translator: '翻译接口' }, TOP = ['mail', 'translator'];
+const TABS = { rules: '下单规则', booth: '摊位码', follow: '关注', mail: '邮箱服务', translator: '翻译接口', update: '更新' }, TOP = ['mail', 'translator', 'update'];
 let set = null;
 export async function pageSettings(b) {
   const at = Object.hasOwn(TABS, b) && (!TOP.includes(b) || can('super')) ? b : 'rules';
   try { [set] = await Promise.all([api('GET', '/api/admin/settings'), loadEvents()]); } catch (e) { return fail(e); }
   if (route().a !== 'settings') return;
   put(view, html`<div class="head"><h1>设置</h1></div><div class="seg tabs-in">${Object.entries(TABS).filter(([k]) => !TOP.includes(k) || can('super')).map(([k, n]) => html`<a href="#/settings/${k}" ${raw(k === at ? 'aria-current="page"' : '')}>${n}</a>`)}</div><div id="st"></div>`);
-  ({ follow, rules, booth, mail, translator })[at]($('#st'));
+  ({ follow, rules, booth, mail, translator, update: pageUpdate })[at]($('#st'));
 }
 /** 表单通用：收集 name → 值，提交时存 */
 const form = (el, h, save) => { put(el, html`<form>${h}<button class="btn save">保存</button></form>`); const f = $('form', el); f.onsubmit = (e) => { e.preventDefault(); busy($('.save', f), () => save(f).then((ok) => { if (ok !== false) toast('已保存'); }).catch(fail)); }; return f; };

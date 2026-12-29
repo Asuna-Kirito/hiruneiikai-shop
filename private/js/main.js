@@ -11,6 +11,7 @@ import { drawProducts, editProduct, goods, loadProducts, pageProducts, productAc
 import { eventActs, pageEvents } from '/admin/js/events.js';
 import { dirty, homeActs, pageHome } from '/admin/js/home.js';
 import { leaveMedia, pageMedia } from '/admin/js/media.js';
+import { updateActs } from '/admin/js/update.js';
 import { pagePosts, postActs, writing } from '/admin/js/posts.js';
 import { feedbackActs, pageFeedback, refreshFeedback } from '/admin/js/feedback.js';
 import { pageUsers, userActs } from '/admin/js/users.js';
@@ -28,7 +29,7 @@ const PAGES = {
 /** 按用途分组：天天用的卖货在最上，其次是顾客看到的内容，最后是偶尔才动的管理 */
 const GROUPS = { 卖货: ['orders', 'products', 'events', 'stats'], 内容: ['posts', 'home', 'media', 'translate'], 管理: ['feedback', 'users', 'settings', 'backup', 'me'] };
 const acts = {
-  ...statActs, ...orderActs, ...productActs, ...eventActs, ...homeActs, ...postActs, maint, pause: () => pause(), 'pause-edit': () => pause(true), ...feedbackActs, ...userActs, ...meActs, ...trActs, ...backupActs,
+  ...statActs, ...orderActs, ...productActs, ...eventActs, ...homeActs, ...postActs, maint, pause: () => pause(), 'pause-edit': () => pause(true), ...feedbackActs, ...userActs, ...meActs, ...trActs, ...backupActs, ...updateActs,
   async logout() {
     if ((dirty() || writing() || trDirty()) && !(await ask({ title: '还有没保存的内容', body: '现在退出，这些修改只留在这台设备上。', ok: '仍然退出', danger: true }))) return;
     if (read().queue.length && !(await ask({ title: `还有 ${read().queue.length} 笔取货没同步`, body: '现在退出会丢掉这些记录。等网络恢复、同步完再退。', ok: '仍然退出', danger: true }))) return; try { await api('POST', '/api/admin/logout', {}); } catch {} forget(); leaving = true; location.reload(); },

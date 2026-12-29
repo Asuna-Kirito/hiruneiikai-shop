@@ -30,6 +30,7 @@ curl -sSI "${r[@]}" $B/ | grep -i strict-transport; [ "$(curl -s "${r[@]}" -o /d
 curl -fsS "${r[@]}" $B/healthz; echo; [ "$(curl -s "${r[@]}" -o /dev/null -w '%{http_code} %{content_type}' https://$I/img/health.webp)" = "200 image/webp" ]; [ "$(curl -s "${r[@]}" -o /dev/null -w '%{http_code}' https://$I/)" = 404 ]
 sudo systemctl is-active shop nginx shop-guard.path shop-health.timer shop-backup.timer; sudo journalctl -u shop --since -3min --no-pager -o cat | grep -iE 'error|错' && exit 1 || true
 echo "### 再跑一次：已经最新；强制重装：Nginx 不动"; sudo shop-update | grep 已经是最新版; N="$(pgrep -f 'nginx: worker' | sort | tr '\n' ' ')"; sudo shop-update --force >3.txt 2>&1; grep 不用重载 3.txt; [ "$N" = "$(pgrep -f 'nginx: worker' | sort | tr '\n' ' ')" ]; login; sudo grep '=====' /var/log/shop-update.log
+echo "### 在后台点更新"; . ./web.sh; web_update_test live-pass-55 "$V"
 echo "✓ 和线上一样的环境，更新没问题"
 I
-scp "${o[@]}" -q -P 2222 "$W/in.sh" me@127.0.0.1:; ssh "${o[@]}" -p 2222 me@127.0.0.1 "bash in.sh $OLD"
+scp "${o[@]}" -q -P 2222 "$W/in.sh" test/linux/web.sh me@127.0.0.1:; ssh "${o[@]}" -p 2222 me@127.0.0.1 "bash in.sh $OLD"

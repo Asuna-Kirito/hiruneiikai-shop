@@ -230,7 +230,7 @@ sudo bash deploy.sh --domain 你的域名 --email 你的邮箱
 
 **更新**：在服务器上运行 `sudo shop-update`，自动取最新版换上，数据和密码保留，新版起不来会自动退回。早先装的还没有这个命令，第一次运行 `curl -fsSL https://raw.githubusercontent.com/Asuna-Kirito/hiruneiikai-shop/main/deploy/update.sh | sudo bash`。发布新版：提交、推送后 `npm run release`。
 
-SSH 断了、窗口关了，更新照样在后台做完。重连后运行 `sudo tail -n 40 /var/log/shop-update.log`，最后一行写着成没成功、从哪版到哪版。刚开始下载时按 Ctrl+C 可以取消，开始换程序后就不会停在一半。现在跑的是哪一版，看后台「数据 → 服务器」最上面。
+SSH 断了、窗口关了，更新照样在后台做完。重连后运行 `sudo tail -n 40 /var/log/shop-update.log`，最后一行写着成没成功、从哪版到哪版。刚开始下载时按 Ctrl+C 可以取消，开始换程序后就不会停在一半。现在跑的是哪一版，看后台「数据 → 服务器」最上面。直接安装的还能在后台「设置 → 更新」里点，效果和命令一样。
 
 ```
 sudo bash deploy.sh status     # 看状态

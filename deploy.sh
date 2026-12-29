@@ -88,9 +88,9 @@ case "$CMD" in
   uninstall)
     read -r -p "停用服务，数据保留在 $DIR。输入 yes 确认：" a; [ "$a" = yes ] || exit 1
     if [ "$NOW" = docker ]; then dc down || true; fi
-    for u in "$APP" "$APP-backup.timer" "$APP-health.timer" "$APP-guard.path" "$APP-cert.timer"; do systemctl disable --now "$u" 2>/dev/null || true; done
+    for u in "$APP" "$APP-backup.timer" "$APP-health.timer" "$APP-guard.path" "$APP-web-update.path" "$APP-cert.timer"; do systemctl disable --now "$u" 2>/dev/null || true; done
     bash "$DIR/deploy/guard.sh" x "$APP" off 2>/dev/null || true
-    rm -f "/etc/systemd/system/$APP-guard.service" "/etc/systemd/system/$APP-guard.path" "/etc/systemd/system/$APP.service" "/etc/systemd/system/$APP-backup.service" "/etc/systemd/system/$APP-backup.timer" "/etc/systemd/system/$APP-health.service" "/etc/systemd/system/$APP-health.timer" "/etc/systemd/system/$APP-cert.service" "/etc/systemd/system/$APP-cert.timer"
+    rm -rf /var/lib/shop-update; rm -f "/etc/systemd/system/$APP-web-update.path" "/etc/systemd/system/$APP-web-update.service" "/etc/systemd/system/$APP-guard.service" "/etc/systemd/system/$APP-guard.path" "/etc/systemd/system/$APP.service" "/etc/systemd/system/$APP-backup.service" "/etc/systemd/system/$APP-backup.timer" "/etc/systemd/system/$APP-health.service" "/etc/systemd/system/$APP-health.timer" "/etc/systemd/system/$APP-cert.service" "/etc/systemd/system/$APP-cert.timer"
     rm -f "/etc/nginx/conf.d/$APP.conf" /usr/local/bin/shop-update; systemctl daemon-reload; systemctl reload nginx 2>/dev/null || true
     say "已停用。数据还在 $DIR/data"; exit 0 ;;
 esac
@@ -470,6 +470,27 @@ PathChanged=$DIR/data/ban.txt
 [Install]
 WantedBy=multi-user.target
 U
+# 后台里的「更新」按钮：网站只能放一个标记，真正动手的是这个服务，跑的命令写死在 deploy/web-update.sh 里
+if [ "$MODE" = host ]; then
+cat > "/etc/systemd/system/$APP-web-update.service" <<U
+[Unit]
+Description=Update the shop when asked from the admin page
+StartLimitIntervalSec=0
+[Service]
+Type=oneshot
+TimeoutStartSec=30min
+ExecStart=/bin/bash $DIR/deploy/web-update.sh $DIR
+U
+cat > "/etc/systemd/system/$APP-web-update.path" <<U
+[Unit]
+Description=Watch for update requests
+StartLimitIntervalSec=0
+[Path]
+PathChanged=$DIR/data/update.req
+[Install]
+WantedBy=multi-user.target
+U
+fi
 # SELinux 系统上，从 /root 拷来的文件带着错误标签，服务会读不了
 if have restorecon; then restorecon -RF /opt/node "$DIR" >/dev/null 2>&1 || true; fi
 systemctl daemon-reload
@@ -503,6 +524,9 @@ fi
 systemctl start "$APP-health.timer"; if [ "$MODE" = host ]; then systemctl start "$APP-backup.timer"; fi
 if have nft && systemctl start "$APP-guard.service"; then systemctl enable -q "$APP-guard.path"; systemctl restart "$APP-guard.path"; fi
 echo "$MODE" > "$DIR/.mode"
+mkdir -p /var/lib/shop-update; chmod 755 /var/lib/shop-update
+if [ "$MODE" = host ]; then rm -f "$DIR/data/update.req"; systemctl enable -q "$APP-web-update.path"; systemctl is-active --quiet "$APP-web-update.path" || systemctl start "$APP-web-update.path"; : > /var/lib/shop-update/ready
+else systemctl disable -q --now "$APP-web-update.path" 2>/dev/null || true; rm -f /var/lib/shop-update/ready "/etc/systemd/system/$APP-web-update.path" "/etc/systemd/system/$APP-web-update.service"; systemctl daemon-reload; fi
 [ -f "$SRC/VERSION" ] || rm -f "$DIR/VERSION"
 if [ -f "$DIR/deploy/update.sh" ]; then printf '#!/bin/sh\nexec bash %s/deploy/update.sh "$@"\n' "$DIR" > /usr/local/bin/shop-update; chmod 755 /usr/local/bin/shop-update; fi
 if [ "$MODE" = docker ]; then rm -f "/etc/systemd/system/$APP.service" "/etc/systemd/system/$APP-backup.service" "/etc/systemd/system/$APP-backup.timer"; systemctl daemon-reload; docker image prune -f >/dev/null 2>&1 || true; fi   # 旧镜像不清，磁盘会越占越多

@@ -1,7 +1,7 @@
 /* 版本信息、邮件先后、图片域名的误报、缩略图、邮箱登录 */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createAbout } from '../src/domain/about.js';
@@ -53,4 +53,12 @@ test('暂停接单：能写原因、定时自己恢复；顾客看得到话；�
   for (const b of [{ on: 'x' }, { on: false, until: 5 }, { on: false, until: real() + 200 * 864e5 }, { on: false, until: 'a' }]) assert.equal((await put(b)).status, 400, JSON.stringify(b)); const until = real() + 36e5, r = await put({ on: false, text: '忙不过来了', until }); assert.deepEqual([r.status, r.json.on, r.json.pause], [200, false, { text: '忙不过来了', until }]);
   const v = await pub(); assert.deepEqual([v.site.acceptingOrders, v.pause], [false, { text: '忙不过来了', until }]); assert.equal((await s.order(items)).status, 403); const st = (await s.admin('GET', '/api/admin/settings')).json; await s.admin('PUT', '/api/admin/site', { ...st.site, acceptingOrders: true }); assert.equal((await pub()).site.acceptingOrders, false);
   Date.now = () => real() + 36e5 + 1000; assert.equal((await s.order(items)).status, 201, '到点了自己恢复，不用等'); assert.equal((await pub()).pause, undefined); await put({ on: false, text: '休息' }); s.app.beat(); assert.equal((await pub()).site.acceptingOrders, false, '没定时间就一直停着'); await put({ on: false, text: '休息', until: Date.now() + 60000 }); const at = Date.now(); Date.now = () => at + 61000; s.app.beat(); assert.equal((await pub()).site.acceptingOrders, true); assert.match(JSON.stringify((await s.admin('GET', '/api/admin/audit')).json), /到点自动恢复/);
+});
+test('在网页上更新：只有超级管理员；要密码；没装好时说清楚；正在跑不能再点；输出去掉颜色码；系统没反应也看得出', async (t) => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'up-')); t.after(() => rmSync(dir, { recursive: true, force: true })); const put = (n, x) => writeFileSync(path.join(dir, n), x); let hits = 0, reply = { ok: true, json: async () => ({ tag_name: 'v2099.01.01-abc1234', body: '- **新东西**' }) };
+  const s = await boot(t, { updateDir: dir, fetcher: async (u) => { hits++; assert.match(u, /^https:\/\/api\.github\.com\/repos\//); return reply; } }), get = async () => (await s.admin('GET', '/api/admin/update')).json, go = (password) => s.admin('POST', '/api/admin/update', { password }), req = path.join(s.dataDir, 'update.req'), real = Date.now; t.after(() => { Date.now = real; });
+  assert.equal((await s.guest('GET', '/api/admin/update')).status, 401); const { link } = (await s.admin('POST', '/api/admin/users', { username: 'boss2', role: 'admin' })).json; await s.guest('POST', '/api/admin/reset', { token: link.path.split('#')[1], password: PASS + 'x' }); const low = await s.login('boss2', PASS + 'x'); assert.equal((await low('GET', '/api/admin/update')).status, 403); assert.equal((await low('POST', '/api/admin/update', { password: PASS + 'x' })).status, 403);
+  assert.deepEqual([(await get()).able, (await go(PASS)).status, existsSync(req)], [false, 501, false]); put('ready', ''); const c = (await s.admin('POST', '/api/admin/update/check', {})).json; assert.equal(c.latest.version, '2099.01.01-abc1234'); await s.admin('POST', '/api/admin/update/check', {}); assert.equal(hits, 1, '十分钟内不重复问');
+  assert.notEqual((await go('错的')).status, 200); assert.equal(existsSync(req), false); assert.equal((await go(PASS)).json.state, 'waiting'); assert.equal(existsSync(req), true); assert.equal((await go(PASS)).status, 409); put('state', JSON.stringify({ state: 'running', at: real() + 5, from: '1.0', to: '' })); put('log', '\x1b[1;36m==>\x1b[0m 下载\n'); let v = await get(); assert.deepEqual([v.state, v.log], ['running', '==> 下载']); assert.equal((await go(PASS)).status, 409);
+  put('state', JSON.stringify({ state: 'fail', at: real() + 9, from: '1.0', to: '1.0<script>' })); v = await get(); assert.deepEqual([v.state, v.to], ['fail', '']); put('state', '{坏的'); assert.equal((await get()).state, ''); assert.equal((await go(PASS)).status, 200); Date.now = () => real() + 21000; assert.equal((await get()).state, 'silent'); put('state', JSON.stringify({ state: 'running', at: real() - 40 * 60000 })); Date.now = () => real() + 3600e3; assert.notEqual((await get()).state, 'running', '半路断电的不会一直显示正在更新');
 });
