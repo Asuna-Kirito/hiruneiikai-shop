@@ -45,6 +45,17 @@ jobs:
       - run: bash test/linux/docker.sh
       - if: always()
         run: docker compose ps; docker compose logs --tail 50
+  from-live:
+    if: ${{ inputs.only == '' || inputs.only == 'from-live' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 26.15.1 }
+      - run: npm ci && npm run pack
+      - run: bash test/linux/from-live.sh
   docker-deploy:
     if: ${{ inputs.only == '' || inputs.only == 'docker-deploy' }}
     runs-on: ubuntu-24.04
