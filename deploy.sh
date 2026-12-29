@@ -657,7 +657,7 @@ fi
 
 if [ "$BOX" = 1 ] && [ -n "$DOMAIN" ] && [ -f "$cert/fullchain.pem" ]; then renew_timer; fi
 if [ "$WEB" = nginx ] && [ -n "$IMG" ] && [ -f "$cert/fullchain.pem" ] && ! in_cert "$IMG"; then warn "图片域名 $IMG 没拿到证书，图片先走主域名。确认它已解析到这台服务器，再运行一次同样的命令"
-elif [ -n "$IMG" ] && [ -f "/etc/letsencrypt/live/$DOMAIN/fullchain.pem" ] && [ "$(env_get IMG_HOST)" != "https://$IMG" ]; then env_set IMG_HOST "https://$IMG"; app_restart; say "图片改走 https://$IMG"; fi
+elif [ -n "$IMG" ] && [ -f "/etc/letsencrypt/live/$DOMAIN/fullchain.pem" ] && [ "$(env_get IMG_HOST)" != "https://$IMG" ]; then env_set IMG_HOST "https://$IMG"; app_restart; wait_up || warn "设好图片域名后网站还没起来，看 sudo bash deploy.sh logs"; say "图片改走 https://$IMG"; fi
 IP=""; if [ "$WEB" = none ] || [ -z "$DOMAIN" ]; then IP="$(my_ip)"; [ -n "$IP" ] || IP="$(hostname -I | awk '{print $1}')"; fi   # 有域名就用不着
 if [ "$WEB" = none ]; then BASE="http://$IP:$PORT"; elif [ -n "$DOMAIN" ] && [ -f "$cert/fullchain.pem" ]; then BASE="https://$DOMAIN"; else BASE="http://${DOMAIN:-$IP}"; fi
 # ---------- 装完再验一遍 ----------
