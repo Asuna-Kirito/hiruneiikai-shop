@@ -6,6 +6,7 @@ import { lean } from '/js/lib/net.js';
 import { settled } from '/js/lib/load.js';
 import { chrome, conf, openFromUrl, refreshSite, takeSite } from '/js/lib/site.js';
 import { keepIn } from '/js/lib/place.js';
+import { watchDevice } from '/js/lib/fmt.js';
 import { boot, tx } from '/js/lib/i18n.js';
 import { data, focusPage, renderPages } from '/js/home/blocks.js';
 import { createDeck } from '/js/home/deck.js';
@@ -26,10 +27,10 @@ function render() {
 }
 /** 挪过位置的文字，屏幕小了、字多了也不会跑出去 */
 const tidy = () => { for (const p of root.children) keepIn(p); };
-let sized = 0; addEventListener('resize', () => { cancelAnimationFrame(sized); sized = requestAnimationFrame(tidy); }); document.fonts?.ready.then(tidy);
+let sized = 0; addEventListener('resize', () => { cancelAnimationFrame(sized); sized = requestAnimationFrame(tidy); }); document.fonts?.ready.then(tidy); document.fonts?.addEventListener?.('loadingdone', tidy); addEventListener('load', tidy); // 字体是一批一批来的，每来一批字的宽窄高矮都会变，都要重新对准
 async function goods() { try { Object.assign(data, await api('GET', '/api/catalog')); render(); } catch { /* 拿不到商品时主页照常显示 */ } }
 
-Object.assign(data, boot.catalog); decorate(); root.classList.add('flow'); if (lean()) root.classList.add('lean'); render(); openFromUrl();
+watchDevice(); Object.assign(data, boot.catalog); decorate(); root.classList.add('flow'); if (lean()) root.classList.add('lean'); render(); openFromUrl();
 let moved = false; // 人自己滚过。/#follow 这种链接会让浏览器自动滚，不算
 const mark = (e) => { if (e.isTrusted) moved = true; };
 for (const ev of ['wheel', 'touchmove']) addEventListener(ev, mark, { passive: true, once: true });

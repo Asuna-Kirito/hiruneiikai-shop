@@ -240,3 +240,4 @@ dd { margin: 0; } .f select { display: block; width: 100%; min-height: 46px; pad
 .banbar { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; } .banbar input { flex: 1 1 200px; min-width: 0; } .banbar select { flex: 0 0 auto; width: auto; }
 .bans li { align-items: center; } .bans li > span:first-child { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; color: inherit; } .bans li > span:nth-child(2) { flex: none; font-size: 13px; } #bl h3 { margin: 14px 0 0; font-size: 13px; } #bl > .btn { margin: 10px 0; }
 @media (max-width: 640px) { .bans li { flex-wrap: wrap; } .bans li > span:first-child { flex-basis: 100%; } }
+.menu .maint.two { margin-top: 0; } #maintbar .soft { background: #fff3d6; color: #6b4a00; }

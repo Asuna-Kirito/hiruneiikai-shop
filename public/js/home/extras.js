@@ -3,12 +3,13 @@ import { $$, html, cost, icon, raw } from '/js/lib/dom.js';
 import { far } from '/js/lib/far.js';
 import { eventDays } from '/js/lib/goods.js';
 import { t, tx } from '/js/lib/i18n.js';
+import { rich } from '/js/lib/fmt.js';
 import { spot } from '/js/lib/place.js';
 import { small } from '/js/lib/ui.js';
 
 const go = (url) => raw(url.startsWith('/') ? '' : 'target="_blank" rel="noopener noreferrer"');
 const SHAPE = {
-  text: (x) => (x.look === 'rib' ? ['p', 'rib', tx(x.text)] : ['p', 'x-text ' + x.look, tx(x.text)]),
+  text: (x) => (x.look === 'rib' ? ['p', 'rib', tx(x.text)] : ['p', 'x-text ' + x.look, x.look === 'badge' ? tx(x.text) : rich(tx(x.text))]),
   image: (x) => ['div', 'x-img ' + x.look, html`<img src="${far(x.image)}" alt="${tx(x.text)}" decoding="async" draggable="false">${x.look === 'photo' && x.text && html`<span>${tx(x.text)}</span>`}`],
   button: (x) => ['a', 'btn ' + (x.look === 'dark' ? 'dark' : x.look === 'soft' ? 'soft' : ''), html`${tx(x.text)}`, raw(`href="${x.url}" ${go(x.url)}`)],
   icon: (x) => ['span', 'x-icon', icon(x.icon)],

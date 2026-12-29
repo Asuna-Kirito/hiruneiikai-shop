@@ -6,6 +6,7 @@ import { eventDays } from '/js/lib/goods.js';
 import { t, tx } from '/js/lib/i18n.js';
 import { choose, grab } from '/js/lib/pic.js';
 import { spot } from '/js/lib/place.js';
+import { rich } from '/js/lib/fmt.js';
 
 /** 能在后台挪位置的 */
 const at = (key) => spot(conf.site.place, key);
@@ -16,7 +17,7 @@ const nextShow = (e) => e && html`<a class="soonest" ${at('hero.next')} href="/s
 export function heroPage(events = []) {
   const s = conf.site;
   return html`<section class="page hero" id="hero" data-name="${tx(s.name)}"><div class="page-in">
-    <div class="who"><h1>${lockup('', at)}</h1>${s.tagline && html`<p class="rib" ${at('hero.tagline')}>${tx(s.tagline)}</p>`}${s.intro && html`<p class="intro pre" ${at('hero.intro')}>${tx(s.intro)}</p>`}</div>${nextShow(events.find((e) => e.startsOn && e.accepting !== false))}</div>
+    <div class="who"><h1>${lockup('', at)}</h1>${s.tagline && html`<p class="rib" ${at('hero.tagline')}>${tx(s.tagline)}</p>`}${s.intro && html`<p class="intro pre" ${at('hero.intro')}>${rich(tx(s.intro))}</p>`}</div>${nextShow(events.find((e) => e.startsOn && e.accepting !== false))}</div>
     <button class="next" data-next aria-label="${t('往下看')}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 9l7 7 7-7"/></svg></button></section>`;
 }
 let pic = '';

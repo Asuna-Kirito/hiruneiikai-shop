@@ -88,6 +88,7 @@
  "主页": "Home",
  "商店": "Shop",
  "语言": "Language",
+ "{t} 恢复": "Back {t}",
  "暂停接单": "Orders paused",
  "页脚": "Footer",
  "反馈问题": "Report a problem",

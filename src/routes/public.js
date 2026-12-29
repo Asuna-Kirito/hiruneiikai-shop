@@ -49,6 +49,7 @@ export function publicRoutes({ r, faults, orders, settings, users, feedback, lim
     const body = await readJson(req);
     const again = orders.replay(body);
     if (again) return again;
+    if (settings.resumeDue()) live.siteChanged();
     if (!settings.getSite().acceptingOrders) throw new HttpError(403, 'NOT_ACCEPTING', '暂停接单了，请稍后再试');
     const rules = settings.getRules();
     if (rules.boothOn && !timingSafeEqual(sha(body.boothKey), sha(rules.boothKey))) {

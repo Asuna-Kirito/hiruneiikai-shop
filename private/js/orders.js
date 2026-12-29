@@ -32,10 +32,7 @@ export async function pageOrders() {
   if (matchMedia('(pointer: fine)').matches) $('#q').focus();
   if ($('#csv')) $('#csv').onclick = (e) => { e.currentTarget.href = '/api/admin/orders.csv?' + query(true); };
   $('#filters').onchange = (e) => { const k = e.target.dataset.r; if (!k) return; filter[k] = e.target.value; filter.page = 1; sel.clear(); if (k === 'range') drawFilters(); loadOrders(); };
-  if ($('[name=open]')) $('[name=open]').onchange = async (e) => {
-    const on = e.target.checked;
-    try { await api('PUT', '/api/admin/accepting', { on }); ctx.site.acceptingOrders = on; toast(on ? '开始接单' : '全部展会已暂停接单'); } catch (x) { e.target.checked = !on; fail(x); }
-  };
+  if ($('[name=open]')) $('[name=open]').onchange = () => ctx.askPause(); // 关：问一句话、几点恢复；开：马上恢复
   drawFilters(); loadOuts();
   Promise.all([loadEvents(), can('admin') && !goods.list.length && loadProducts()]).then(drawFilters).catch(() => {});
   loadOrders();

@@ -14,6 +14,7 @@ export const DEFAULT_SITE = {
   slides: [],
   place: {}, // 挪了多少，见 parsePlace
   extras: [], // 拖进主页的组件，见 parseExtras
+  fmt: {}, // 文字格式，见 parseFmt
   watermark: false,
   notice: '',
   acceptingOrders: true,
@@ -35,7 +36,7 @@ export const DEFAULT_SITE = {
 };
 
 /* 主页上每样东西的位置，六种设备各存各的：{ v: 2, pc: { 'hero.name': { x, y, s, r, w, d } }, laptop: {…}, tablet, phone, small, land }。
-   x、y 是往右、往下挪了屏幕宽高的百分之几，s 是放大到百分之几，r 是转了几度，w 是一行最多几个字，d 是 1 显示、-1 不显示。没动过的不存，跟着默认排版走。含义见 public/js/lib/place.js */
+   x、y 是往右、往下挪了屏幕宽高的百分之几，s 是放大到百分之几，r 是转了几度，w 是一行最多几个字，d 是 1 显示、-1 不显示。at 是在画面的哪里，有它就不看 x y。没动过的不存，跟着默认排版走。含义见 public/js/lib/place.js */
 export const DEVICES = ['pc', 'laptop', 'tablet', 'phone', 'small', 'land'];
 /** 早先只有 pc、phone 两套：抄给同类的设备 */
 export function upPlace(p) {
@@ -49,7 +50,8 @@ export function parsePlace(v, ids, extras = []) {
     if (!at || !(at[1] === 'hero' || ids.has(at[1])) || (at[2].startsWith('x-') && !mine.has(id)) || !p || typeof p !== 'object') continue; // 板块、组件删掉了，它的位置也不留
     const num = (x, lo, hi, d) => { if (x === undefined || x === null) return d; if (typeof x !== 'number' || !Number.isFinite(x) || x < lo || x > hi) throw bad('位置不正确'); return Math.round(x * 10) / 10; };
     const o = { x: num(p.x, -100, 100, 0), y: num(p.y, -100, 100, 0), s: num(p.s, 5, 500, 100), r: num(p.r, -180, 180, 0), w: num(p.w, 0, 60, 0), d: Math.sign(num(p.d, -1, 1, 0)) };
-    if (o.x || o.y || o.s !== 100 || o.r || o.w || o.d) (out[k] ??= {})[id] = o;
+    if (p.at !== undefined && p.at !== null) { const lim = [[-50, 150], [-50, 150], [100, 20000], [100, 20000], [0, 2000], [0, 20000]]; if (!Array.isArray(p.at) || p.at.length !== 6 || p.at.some((x, i) => typeof x !== 'number' || !Number.isFinite(x) || x < lim[i][0] || x > lim[i][1])) throw bad('位置不正确'); o.at = p.at.map((x) => Math.round(x * 100) / 100); if (p.z === 1) o.z = 1; }
+    if (o.at || o.x || o.y || o.s !== 100 || o.r || o.w || o.d) (out[k] ??= {})[id] = o;
   }
   return out;
 }
@@ -75,6 +77,19 @@ function parseExtras(v, ids) {
     if (!Object.hasOwn(EXTRA, x.type)) throw bad('组件类型不正确');
     return { id: x.id, at: x.at, type: x.type, text: text(x.text, '组件的文字', 300), color: one(x.color, ['white', 'ink', 'pink', 'blue', 'gold']), ...EXTRA[x.type](x) };
   }).filter((x) => (x.type === 'image' ? x.image : !['text', 'button'].includes(x.type) || x.text));
+}
+/* 文字的格式：{ 'hero.intro': { all: {…}, phone: {…} } }。all 是所有设备都用的，单独给某种设备设的盖在上面。含义和取值见 public/js/lib/fmt.js */
+const RGB = (v) => { if (typeof v !== 'string' || !/^#[0-9a-f]{6}$/i.test(v)) throw bad('颜色不正确'); return v.toLowerCase(); };
+const within = (lo, hi) => (v) => { if (typeof v !== 'number' || !Number.isFinite(v) || v < lo || v > hi) throw bad('文字格式不正确'); return Math.round(v * 100) / 100; };
+const among = (...l) => (v) => { if (!l.includes(v)) throw bad('文字格式不正确'); return v; };
+const FMT = { f: among('art', 'hei', 'song', 'kai', 'yuan', 'mono', 'num'), a: among('left', 'center', 'right', 'justify'), b: among(300, 400, 500, 600, 700, 900), i: among(0, 1), u: among(0, 1), k: among(0, 1), v: among(0, 1), c: RGB, sp: within(-0.2, 2), lh: within(0.8, 5), pg: within(0, 5), ti: within(0, 8), fx: among('none', 'soft', 'white', 'dark', 'glow'), bg: RGB, bo: within(0, 100), pd: within(0, 4), rd: within(0, 60), op: within(5, 100) };
+export function parseFmt(v, ids, extras = []) {
+  const out = {}, mine = new Set(extras.map((x) => `${x.at}.${x.id}`)); if (v !== undefined && v !== null && (typeof v !== 'object' || Array.isArray(v))) throw bad('文字格式不正确');
+  for (const [id, one] of Object.entries(v || {}).slice(0, 300)) {
+    const at = /^([\w-]{1,40})\.(name|en|tagline|intro|next|title|say|x-[a-z0-9]{8})$/.exec(id); if (!at || !(at[1] === 'hero' || ids.has(at[1])) || (at[2].startsWith('x-') && !mine.has(id)) || !one || typeof one !== 'object') continue;
+    for (const d of ['all', ...DEVICES]) { if (!one[d] || typeof one[d] !== 'object') continue; const o = {}; for (const [k, check] of Object.entries(FMT)) if (Object.hasOwn(one[d], k) && one[d][k] !== null) o[k] = check(one[d][k]); if (Object.keys(o).length) (out[id] ??= {})[d] = o; }
+  }
+  return out;
 }
 /* 摊位海报。横版 wide、竖版 tall 分开存：art 背景图（空的用主页第一张），bx by 露出图的哪一块（%），z 放大到百分之几，veil 要不要压一层深色；
    qr 二维码、name 社名、tag 展会和摊位号：x y 是挪了纸宽纸高的百分之几，s 是放大到百分之几。没调过的不存 */
@@ -124,6 +139,8 @@ export function createSettings(db, posts) {
   /** 单份配置的版本：两个人同时改时，后保存的能发现 */
   const rev = (k) => createHash('sha1').update(JSON.stringify({ ...read(k, null), acceptingOrders: 0 })).digest('hex').slice(0, 12);
   const getSite = () => { const s = read('site', DEFAULT_SITE); s.place = upPlace(s.place); return s; };
+  /** 暂停接单时告诉顾客的话，和几点自己恢复（0 是手动恢复） */
+  const getPause = () => read('pause', { text: '', until: 0 });
   const getRules = () => read('rules', DEFAULT_RULES);
   const getFollow = () => read('follow', DEFAULT_FOLLOW);
   const getMail = () => read('mail', DEFAULT_MAIL);
@@ -165,6 +182,7 @@ export function createSettings(db, posts) {
       rules: { booth: boothOn, expireHours, maxPending, maxQty, mailDays, keepDays },
       follow: { taobao: f.taobao, pdd: f.pdd, qq: { on: !!(f.qq.no || f.qq.url || f.qq.qr), question: f.qq.question, kind: f.qq.kind || '' } },
       mail: getMail().on && getMail().orders,
+      ...(!site.acceptingOrders && { pause: getPause() }),
     };
   }
   function saveSite(b) {
@@ -185,6 +203,7 @@ export function createSettings(db, posts) {
     };
     s.extras = parseExtras(b.extras ?? getSite().extras, ids); // 更新前就开着的旧页面不带这一项：留着原来的
     s.place = parsePlace(b.place, ids, s.extras);
+    s.fmt = parseFmt(b.fmt ?? getSite().fmt, ids, s.extras);
     write('site', s);
     return s;
   }
@@ -288,6 +307,12 @@ export function createSettings(db, posts) {
     getPoster, savePoster, getPostTpl, savePostTpl, dropPostTpl, getBackup, saveBackup,
     getMaint, setMaint, getImg, saveImg, getTpl, saveTpl, getAuto, saveAuto,
     rev, getSite, getRules, getFollow, getMail, getTr, saveTr, mergeTr, autoTr, getPublic, saveSite, saveRules, saveFollow, saveMail, openQq,
-    setAccepting(on) { if (typeof on !== 'boolean') throw bad('接单开关不正确'); write('site', { ...getSite(), acceptingOrders: on }); },
+getPause,
+    setAccepting({ on, text: said, until = 0 }) {
+      if (typeof on !== 'boolean') throw bad('接单开关不正确'); const t = int(until, '恢复时间', 0, Number.MAX_SAFE_INTEGER); if (!on && t && (t < Date.now() + 30000 || t > Date.now() + 90 * 864e5)) throw bad('恢复时间要在以后，最多 90 天');
+      const said1 = text(said ?? getPause().text, '告诉顾客的话', 60); db.tx(() => { write('pause', { text: said1, until: on ? 0 : t }); write('site', { ...getSite(), acceptingOrders: on }); });
+    },
+    /** 到点了就自己恢复。返回 true 表示刚恢复 */
+    resumeDue() { const p = getPause(); if (!p.until || p.until > Date.now() || getSite().acceptingOrders) return false; this.setAccepting({ on: true }); return true; },
   };
 }

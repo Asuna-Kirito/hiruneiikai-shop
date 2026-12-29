@@ -8,7 +8,7 @@ const han = (s) => typeof s === 'string' && /\p{Script=Han}/u.test(s);
 export function collect(settings, products, events, posts) {
   const out = new Set(), add = (...l) => { for (const s of l) if (han(s)) out.add(s.trim()); };
   const s = settings.getSite();
-  add(s.name, s.tagline, s.intro, s.notice, s.copyright, settings.getFollow().qq.question, settings.getMaint().text);
+  add(s.name, s.tagline, s.intro, s.notice, s.copyright, settings.getFollow().qq.question, settings.getPause().text, settings.getMaint().text);
   for (const b of s.blocks) { add(b.title, b.body); for (const g of b.images || []) add(g.title); }
   for (const x of s.extras || []) add(x.text, x.done);
   for (const p of s.pages) add(p.title); // 正文很长，点开才取，见 live.page

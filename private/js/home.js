@@ -18,10 +18,10 @@ function touch() { store.set('draft:site3', doc); preview(); $('.savebar')?.remo
 addEventListener('message', (e) => { if (e.origin === location.origin && e.data?.type === 'preview-ready') preview(); });
 
 export async function pageHome() {
-  try { const [r, pub] = await Promise.all([api('GET', '/api/admin/settings'), api('GET', '/api/admin/posts'), loadEvents()]); posts = pub.posts.filter((p) => p.status === 'on').map((p) => ({ id: p.id, date: p.date, tag: p.tag, text: p.title, image: p.cover, url: p.url, pin: p.pin, more: true })); site = { ...r.site, extras: r.site.extras || [], place: upgrade(r.site.place), seen: r.seen.site }; policy = r.privacy; } catch (e) { return fail(e); }
+  try { const [r, pub] = await Promise.all([api('GET', '/api/admin/settings'), api('GET', '/api/admin/posts'), loadEvents()]); posts = pub.posts.filter((p) => p.status === 'on').map((p) => ({ id: p.id, date: p.date, tag: p.tag, text: p.title, image: p.cover, url: p.url, pin: p.pin, more: true })); site = { ...r.site, extras: r.site.extras || [], fmt: r.site.fmt || {}, place: upgrade(r.site.place), seen: r.seen.site }; policy = r.privacy; } catch (e) { return fail(e); }
   if (route().a !== 'home') return;
   const saved = store.get('draft:site3');
-  doc = saved?.blocks && saved.name ? { statusUrl: site.statusUrl, extras: site.extras || [], ...saved, place: upgrade(saved.place), acceptingOrders: site.acceptingOrders } : structuredClone(site);
+  doc = saved?.blocks && saved.name ? { statusUrl: site.statusUrl, extras: site.extras || [], fmt: site.fmt || {}, ...saved, place: upgrade(saved.place), acceptingOrders: site.acceptingOrders } : structuredClone(site);
   const changed = JSON.stringify(doc) !== JSON.stringify(site);
   put(view, html`<div class="head"><h1>主页</h1><a class="ico" href="/" target="_blank" aria-label="打开主页" title="打开主页">${icon('eye')}</a></div>
     <div class="stage on"><div><section class="box"><h2>每一页的图</h2><p class="hint">往下滑一页换一张，翻页时旧图碎成粒子，再拼出下一张。第一张最要紧，后面没传的会用它的不同位置；一张都不传就是默认夜空。横图、宽 2560 左右最清楚。</p><div id="bgs"></div><button class="btn soft sm" data-act="bg-all">${icon('up')}一次选几张，按顺序放到每一页</button>

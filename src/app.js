@@ -163,7 +163,7 @@ function assemble({ dataDir, adminUser = 'admin', adminPassword, trustProxy = fa
   /** 真的写一次库：磁盘满、文件只读、数据库损坏都会在这里暴露，/healthz 随之变 503 */
   const beat = () => {
     try { const d = freeSpace(dataDir); health.low = d < LOW; } catch { /* 看不到剩多少，不当成故障 */ }
-    try { db.run("INSERT INTO meta(k,v) VALUES('beat',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", String(Date.now())); health.ok = true; faults.flush(); guard.flush(); plan(); /* 服务器校过时间，定时上架也跟着重新算 */ } catch (e) {
+    try { db.run("INSERT INTO meta(k,v) VALUES('beat',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", String(Date.now())); health.ok = true; if (settings.resumeDue()) { live.siteChanged(); audit({}, '开始接单', '到点自动恢复'); } faults.flush(); guard.flush(); plan(); /* 服务器校过时间，定时上架也跟着重新算 */ } catch (e) {
       if (health.ok) { console.error('自检失败', e); faults.add('数据库写不进去', e.message); }
       health.ok = false;
     }
