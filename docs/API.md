@@ -28,7 +28,7 @@
 | POST | `/api/feedback` | `{kind: bug/idea/other, body, contact?, page?, errors?}` |
 | POST | `/api/oops` `{text, page}` | 页面脚本报错，记进异常。同一来源每小时 20 条 |
 | | 维护期间，除 `/healthz` 外的访客接口都返回 `503 MAINTENANCE` | |
-| GET | `/healthz` | 正常 200，数据库写不进去 503 |
+| GET | `/healthz` | `{ok, code, maint, checks:{db, disk, mail}}`。正常、维护中 200；`db_write`、`db_corrupt`、`disk_low` 503。不缓存，每分钟 60 次以内不计入限流 |
 
 ```json
 POST /api/orders        请求头 X-Visitor-Id：浏览器生成的随机 ID（可选）。email 选填

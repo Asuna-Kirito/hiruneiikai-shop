@@ -5,7 +5,7 @@ import { testMail } from './templates.js';
 const RETRY = [60000, 300000, 1800000], HOUR = 3600e3;
 
 export function createMailer(db, settings, { send = sendMail, onFault = () => {} } = {}) {
-  let timer = null, running = null, closed = false, lastError = '', lastOk = 0;
+  let timer = null, running = null, closed = false, lastError = '', lastOk = 0, bad = 0, badAt = 0;
   const ready = () => settings.getMail().on;
   /** 写在标题和落款里的 */
   const who = (tx = (s) => s) => { const s = settings.getSite(); return { name: tx(s.name), en: s.circleName, url: settings.getMail().siteUrl }; };
@@ -48,8 +48,8 @@ export function createMailer(db, settings, { send = sendMail, onFault = () => {}
       let err = null;
       try { await send(settings.getMail(), wire(m)); } catch (e) { err = e; }
       if (closed) return;
-      if (!err) { lastOk = Date.now(); lastError = ''; done(m, 'sent'); count(0); continue; }
-      lastError = err.message;
+      if (!err) { lastOk = Date.now(); lastError = ''; bad = 0; done(m, 'sent'); count(0); continue; }
+      lastError = err.message; bad++; badAt = Date.now();
       if (err.permanent || m.tries >= RETRY.length) { done(m, 'fail'); onFault(err.message); }
       else db.run('UPDATE outbox SET tries=tries+1, next_at=? WHERE id=?', Date.now() + RETRY[m.tries], m.id);
     }
@@ -60,8 +60,10 @@ export function createMailer(db, settings, { send = sendMail, onFault = () => {}
   return {
     ready, queue, queueOrder, kick, who,
     /** 不进发件箱，马上发：试发一封，或者数据库写不进时报警 */
-    async now(to, { subject, text }, from = '') { await send(settings.getMail(), wire({ mail_to: to, subject, body: text, sender: from })); count(0); },
+    async now(to, { subject, text }, from = '') { await send(settings.getMail(), wire({ mail_to: to, subject, body: text, sender: from })); bad = 0; count(0); },
     test(to, from) { return this.now(to, testMail(who()), from); },
+    /** 最近一天里连着 3 次没发出去，中间一封都没成功：多半是账号、额度或网络的问题，不是某个顾客填错邮箱 */
+    failing: () => bad >= 3 && Date.now() - badAt < 864e5,
     status: () => { const [all, orders] = tally(); return { waiting: db.get('SELECT COUNT(*) n FROM outbox').n, lastError, lastOk, sent: all, orders }; },
     async close() { closed = true; clearTimeout(timer); await Promise.race([running, new Promise((r) => { setTimeout(r, 300).unref(); })]); },
   };

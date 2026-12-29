@@ -20,7 +20,7 @@ export async function pageHome() {
   try { const [r, pub] = await Promise.all([api('GET', '/api/admin/settings'), api('GET', '/api/admin/posts'), loadEvents()]); posts = pub.posts.filter((p) => p.status === 'on').map((p) => ({ id: p.id, date: p.date, tag: p.tag, text: p.title, image: p.cover, url: p.url, pin: p.pin, more: true })); site = { ...r.site, seen: r.seen.site }; policy = r.privacy; } catch (e) { return fail(e); }
   if (route().a !== 'home') return;
   const saved = store.get('draft:site3');
-  doc = saved?.blocks && saved.name ? { ...saved, acceptingOrders: site.acceptingOrders } : structuredClone(site);
+  doc = saved?.blocks && saved.name ? { statusUrl: site.statusUrl, ...saved, acceptingOrders: site.acceptingOrders } : structuredClone(site);
   const changed = JSON.stringify(doc) !== JSON.stringify(site);
   put(view, html`<div class="head"><h1>主页</h1><a class="ico" href="/" target="_blank" aria-label="打开主页" title="打开主页">${icon('eye')}</a></div>
     <div class="stage on"><div><section class="box"><h2>每一页的图</h2><p class="hint">往下滑一页换一张，翻页时旧图碎成粒子，再拼出下一张。第一张最要紧，后面没传的会用它的不同位置；一张都不传就是默认夜空。横图、宽 2560 左右最清楚。</p><div id="bgs"></div><button class="btn soft sm" data-act="bg-all">${icon('up')}一次选几张，按顺序放到每一页</button>
@@ -29,7 +29,7 @@ export async function pageHome() {
         ${field('社团介绍', html`<textarea name="intro" maxlength="300">${doc.intro}</textarea>`)}<button class="btn soft" data-act="lay">${icon('move')}调整文字位置</button><p class="hint">字太多、太少，或者压到脸了，点这里直接拖。</p>${sw('watermark', doc.watermark, '以后上传的图自动加水印')}<p class="hint">默认只上传压缩过的版本，要不要留原图在「图片」里选；别的网站引用、直接打开图片地址都会被拒绝。截图拦不住，介意就打开水印。</p>${field('顶部横条', input('notice', doc.notice, 'maxlength="60" placeholder="显示在每页最上面，留空就不显示"'))}</section>
       <h2 class="sec">往下的每一页<small>按住左边拖动换顺序，没有内容的不显示</small></h2><div id="blks"></div><div class="add">${Object.entries(TYPES).map(([k, v]) => html`<button class="btn soft sm" data-act="b-add" data-t="${k}">${icon('plus')}${v}</button>`)}</div>
       <h2 class="sec">说明页<small>页脚里的小字链接</small></h2><div id="pgs"></div><div class="add"><button class="btn soft sm" data-act="pg-add">${icon('plus')}说明页</button></div>
-      <section class="box foot-set"><h2>页脚</h2>${field('版权声明', html`<textarea name="copyright" maxlength="600">${doc.copyright}</textarea>`)}<div class="two">${field('ICP 备案号', input('icp', doc.icp, 'maxlength="50"'))}${field('公安备案号', input('police', doc.police, 'maxlength="50"'))}</div><div class="f">其他链接<div id="lnk"></div><button class="btn soft sm" data-act="ln-add">${icon('plus')}链接</button><small>例如 B 站、微博、BOOTH 店铺，会显示在页脚「关注」下面</small></div></section>
+      <section class="box foot-set"><h2>页脚</h2>${field('版权声明', html`<textarea name="copyright" maxlength="600">${doc.copyright}</textarea>`)}<div class="two">${field('ICP 备案号', input('icp', doc.icp, 'maxlength="50"'))}${field('公安备案号', input('police', doc.police, 'maxlength="50"'))}</div><div class="f">其他链接<div id="lnk"></div><button class="btn soft sm" data-act="ln-add">${icon('plus')}链接</button><small>例如 B 站、微博、BOOTH 店铺，会显示在页脚「关注」下面</small></div>${field('运行状态页链接', input('statusUrl', doc.statusUrl, 'inputmode="url" placeholder="https://status.你的域名"'), '选填。填了，页脚会多一个「运行状态」，点开是新标签页')}</section>
       <div class="savebar" ${raw(changed ? '' : 'hidden')}><button class="btn soft" data-act="s-reset">放弃</button><button class="btn" data-act="s-save">发布</button></div></div>
     <div class="phone">${matchMedia('(min-width: 1160px)').matches && html`<iframe id="pv" src="/?preview" title="主页预览"></iframe>`}</div></div>`);
   drawBgs();

@@ -92,3 +92,11 @@ test('画不会重复、不留空：宽屏窄屏、网快网慢、特效开关�
 test('首屏的字不靠动画才显示：动画停在起点时也看得见', async (t) => {
   const s = await boot(t, { context: DESK }), p = s.page; await s.product(); await s.event({ name: '春季展', startsOn: day(5) }); await open(s); const bad = await p.evaluate(() => { const l = [...document.querySelectorAll('.who, .who *, .intro, .soonest')]; l.forEach((e) => e.getAnimations().forEach((a) => { a.pause(); a.currentTime = 0; })); return l.filter((e) => { const c = getComputedStyle(e); return c.opacity === '0' || c.visibility === 'hidden' || !e.getBoundingClientRect().width; }).map((e) => e.className || e.tagName); }); assert.deepEqual(bad, []);
 });
+
+test('页脚的「运行状态」：后台填了才有，新标签打开，商店页也有；清空就没了', async (t) => {
+  const s = await boot(t, { context: DESK }), p = s.page, link = '#foot a:has-text("运行状态")'; await s.product(); await p.goto(s.base + '/shop'); await p.waitForSelector('#foot nav'); assert.equal(await p.locator(link).count(), 0);
+  const a = await s.adminPage('#/home'), save = async (v) => { await a.fill('[name=statusUrl]', v); await a.click('[data-act=s-save]'); await a.waitForFunction(() => document.querySelector('.savebar')?.hidden); }; await save('https://status.example.com');
+  for (const u of ['/', '/shop']) { await p.goto(s.base + u); await p.waitForSelector(link, { state: 'attached' }); assert.deepEqual(await p.locator(link).evaluate((a) => [a.href, a.target, a.rel]), ['https://status.example.com/', '_blank', 'noopener noreferrer']); }
+  assert.doesNotMatch(await p.locator(link).evaluate((a) => getComputedStyle(a).fontFamily), /Slant|ArtTW|ArtJA/, '艺术字体里没收这几个字');
+  await a.reload(); await a.waitForFunction(() => document.querySelector('[name=statusUrl]')?.value === 'https://status.example.com/'); await save(''); await p.goto(s.base + '/shop'); await p.waitForSelector('#foot nav'); assert.equal(await p.locator(link).count(), 0);
+});

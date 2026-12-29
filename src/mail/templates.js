@@ -58,6 +58,5 @@ export const testMail = (who) => ({ subject: head(who, '邮件服务测试'), te
 const KIND = { bug: '出错', idea: '建议', other: '其他' };
 export const feedbackMail = (f, who, last) => ({ subject: head(who, `新反馈（${KIND[f.kind]}）：${[...f.body.replace(/\s+/g, ' ')].slice(0, 24).join('')}`), text: letter(who, [`网站收到一条新的反馈。`, [`类型：${KIND[f.kind]}`, `时间：${when(f.at)}`, `联系方式：${f.contact || '未填写'}`, `页面：${f.page || '未知'}`].join('\n'), '内容：\n' + f.body, f.errors && '页面报错：\n' + f.errors,
   `查看和答复：${who.url}/admin#/feedback\n请在后台答复。直接回复本邮件，顾客收不到。`, last && '本小时的反馈通知已达上限，之后一小时内的反馈请直接在后台查看。']) });
-export const faultMail = (kind, detail, who, last) => ({ subject: head(who, `网站异常：${kind}`), text: letter(who, ['网站记录到一条需要留意的异常。', [`类型：${kind}`, `时间：${when(Date.now())}`, `详情：${detail || '无'}`].join('\n'), `查看记录：${who.url}/admin#/stats`, '同样的异常 24 小时内只通知一次。' + (last ? '\n本小时的异常通知已达上限，之后的请直接在后台查看。' : '')]) });
 /** 后台写的回信，发给提反馈的人。conf 里填了接收邮箱，对方就能接着回 */
 export const replyMail = (f, body, who, lang, canReply) => { const t = of(lang); return { subject: head(who, t.reply, t), text: letter(who, [t.thanks, body, t.yours.replace('{at}', when(f.at)) + '\n' + f.body.split('\n').map((l) => '> ' + l).join('\n'), canReply ? t.more : t.auto], t) }; };

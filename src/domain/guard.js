@@ -15,6 +15,8 @@ const MIN = 60000, HOUR = 60 * MIN, DAY = 24 * HOUR;
 const FREE = 4000, EACH = 150, SLOW = 5000;
 /** 恶意行为，十分钟里攒到 100 分就封；每个开着的网页多给 10 分 */
 const EVIL = 100, EVIL_EACH = 10, SPAN = 10 * MIN;
+/** /healthz 每分钟这么多次以内不计数、不拦：外部监控一两分钟才来一次，和别人共用 IP 也不能被连累 */
+const PROBES = 60, HEALTH = /^\/healthz(\?|$)/;
 const ROOM = 600, STEPS = [10 * MIN, 30 * MIN, 2 * HOUR], HARD = 500, MAX = 50000;
 export const FOREVER = 253402300799000;
 const STATIC = /^\/(uploads|img|fonts|a)\//, PROBE = /\.(php|env|git|aspx?|jsp|cgi|sql|bak|ya?ml)\b|\/(wp-|phpmyadmin|cgi-bin|\.)/i;
@@ -33,7 +35,7 @@ export function ipKey(raw) {
 export const ipText = (key) => (key.includes(':') ? key + '::/64' : key);
 
 export function createGuard(db, { dataDir, streams, faults, on = true, trustProxy = false }) {
-  const never = new BlockList(), cdn = new BlockList(), seen = new Map(), evil = new Map(), rooms = new Map(), staff = new Map(), banned = new Map();
+  const never = new BlockList(), cdn = new BlockList(), seen = new Map(), evil = new Map(), probes = new Map(), rooms = new Map(), staff = new Map(), banned = new Map();
   const put = (list, x) => { const [ip, n] = x.split('/'), v = isIP(ip); if (!v) return false; try { list.addSubnet(ip, n === undefined ? (v === 4 ? 32 : 128) : Number(n), 'ipv' + v); return true; } catch { return false; } };
   for (const x of LOCAL) put(never, x);
   for (const x of CDN) { put(never, x); put(cdn, x); }
@@ -110,6 +112,7 @@ export function createGuard(db, { dataDir, streams, faults, on = true, trustProx
   return {
     /** 每个请求先过这里，只查内存。返回还要等多少秒，0 是放行 */
     enter(key, req) {
+      if (HEALTH.test(req.url) && (req.method === 'GET' || req.method === 'HEAD') && ++entry(probes, key, MIN).n <= PROBES) return 0;
       const b = banned.size ? live(key) : null;
       if (b) { if (++b.hits === HARD && !b.hard) { b.hard = true; soon(); } return Math.ceil((b.until - Date.now()) / 1000); }
       if (!trustProxy && req.headers['x-forwarded-for']) return 0; // 前面有反向代理却没告诉网站：看到的 IP 是代理的，封了等于关站
@@ -169,7 +172,7 @@ export function createGuard(db, { dataDir, streams, faults, on = true, trustProx
     find: (id) => db.get('SELECT ip FROM bans WHERE id=?', id)?.ip,
     /** 这一分钟请求最多的几个，方便手动封 */
     busy() { const now = Date.now(); return [...seen].filter(([, s]) => now - s.at < MIN && s.reqs >= 200).sort((a, b) => b[1].reqs - a[1].reqs).slice(0, 5).map(([k, s]) => ({ ip: ipText(k), reqs: s.reqs, open: room(k), safe: safe(k) || isStaff(k) })); },
-    flush() { for (const [k, b] of banned) { save(b); live(k); } const now = Date.now(); for (const [m, span] of [[seen, MIN], [evil, SPAN], [rooms, SPAN]]) for (const [k, s] of m) if (now - s.at > span) m.delete(k); for (const [k, at] of past) if (now - at > 7 * DAY) past.delete(k); },
+    flush() { for (const [k, b] of banned) { save(b); live(k); } const now = Date.now(); for (const [m, span] of [[seen, MIN], [probes, MIN], [evil, SPAN], [rooms, SPAN]]) for (const [k, s] of m) if (now - s.at > span) m.delete(k); for (const [k, at] of past) if (now - at > 7 * DAY) past.delete(k); },
     purge(before) { db.run('DELETE FROM bans WHERE at<? AND (lifted_at>0 OR until<?)', before, Date.now()); },
     close() { closed = true; clearTimeout(timer); try { for (const b of banned.values()) save(b); } catch { /* 数据库已经不在了 */ } write(); },
   };

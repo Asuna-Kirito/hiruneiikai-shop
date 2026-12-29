@@ -110,7 +110,7 @@ export function createPages({ root, users, settings, media, health, live, imgHos
       return void res.end(req.method === 'HEAD' ? undefined : body);
     }
     if (p === '/sw.js') return send(req, res, 200, 'text/javascript; charset=utf-8', sw(), { 'Cache-Control': 'no-cache' });
-    if (p === '/healthz') return sendJson(req, res, health.ok ? 200 : 503, { ok: health.ok });
+    if (p === '/healthz') { const h = health.report(); return sendJson(req, res, h.ok ? 200 : 503, h, { 'Cache-Control': 'no-store' }); }
     if (p === '/robots.txt') return send(req, res, 200, 'text/plain; charset=utf-8', 'User-agent: *\nDisallow: /admin\nDisallow: /api/\n', { 'Cache-Control': 'public, max-age=86400' });
     if (p === '/admin') return inner(req, res, users.check(req) ? 'admin' : 'login');
     if (p === '/admin/reset') return inner(req, res, 'reset');

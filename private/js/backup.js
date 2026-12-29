@@ -62,7 +62,7 @@ function apply(undo) {
     async save(p) {
       await rawApi('POST', '/api/admin/restore/apply', { password: p.password, undo });
       d.restore = { step: 'swap' }; drawIn(); dispatchEvent(new Event('leaving'));
-      await wait(1500); for (let i = 0; i < 60; i++) { if ((await fetch('/healthz', { cache: 'no-store' }).catch(() => null))?.ok) break; await wait(1000); }
+      await wait(1500); for (let i = 0; i < 60; i++) { if (await fetch('/healthz', { cache: 'no-store' }).then((r) => r.json()).then((h) => h.ok || ['disk_low', 'db_corrupt'].includes(h.code), () => false)) break; await wait(1000); }
       location.href = '/admin';
     } });
 }

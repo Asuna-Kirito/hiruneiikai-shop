@@ -74,6 +74,7 @@ function ready(dir) {
     const up = openDb(file); // 旧版本的数据在这一步升级，失败了不影响正在用的
     for (const t of ['sessions', 'tokens', 'outbox']) up.run(`DELETE FROM ${t}`);
     for (const k of ['imported', 'alive']) up.run('INSERT INTO meta(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v', k, k === 'imported' ? '1' : '0');
+    up.run("DELETE FROM meta WHERE k IN ('checked','check')"); // 体检结果说的是原来那个库
     const site = JSON.stringify(up.all('SELECT data FROM config')) + JSON.stringify(up.all('SELECT images FROM products')) + JSON.stringify(up.all('SELECT cover, body FROM posts'));
     const lost = [...new Set(site.match(/[a-f0-9]{32}\.(?:jpg|png|webp|gif)/g) || [])].filter((f) => !existsSync(path.join(dir, 'uploads', f))).length;
     const mail = JSON.parse(up.get("SELECT data FROM config WHERE k='mail'")?.data || '{}'); up.close();

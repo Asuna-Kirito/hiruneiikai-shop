@@ -20,6 +20,7 @@ export const DEFAULT_SITE = {
   police: '',
   copyright: '站内制品图版权完全归本社团所有，请勿转载或用于商业用途。',
   links: [],
+  statusUrl: '', // 运行状态页，例如 https://status.example.com
   pages: [
     { id: 'privacy', title: '隐私政策', body: PRIVACY },
   ],
@@ -62,8 +63,8 @@ export const DEFAULT_RULES = { boothOn: false, boothKey: '', expireHours: 168, m
 const DEFAULT_FOLLOW = { taobao: { url: '', qr: '' }, pdd: { url: '', qr: '' }, qq: { no: '', url: '', qr: '', kind: 'date', question: '星野的生日是几月几号？', answers: ['1-2'] } };
 const DEFAULT_MAINT = { on: false, text: '', since: 0 };
 export const DEFAULT_AUTO = { kind: '', url: '', model: '', key: '', auto: true };
-/** orders 下单改单时发确认信，orderMax 24 小时内最多发几封（0 不限）；notify 反馈和报错发到哪，replyFrom 给顾客回信用的地址 */
-export const DEFAULT_MAIL = { on: false, host: '', port: 465, user: '', pass: '', from: '', siteUrl: '', orders: true, orderMax: 250, notify: '', onFeedback: true, onFault: true, replyFrom: '' };
+/** orders 下单改单时发确认信，orderMax 24 小时内最多发几封（0 不限）；notify 新反馈发到哪，replyFrom 给顾客回信用的地址 */
+export const DEFAULT_MAIL = { on: false, host: '', port: 465, user: '', pass: '', from: '', siteUrl: '', orders: true, orderMax: 250, notify: '', onFeedback: true, replyFrom: '' };
 const newKey = () => Array.from({ length: 8 }, () => 'abcdefghjkmnpqrstuvwxyz23456789'[randomInt(31)]).join('');
 /** 答案不计较大小写、全半角、空格 */
 const plain = (s) => String(s ?? '').normalize('NFKC').toLowerCase().replace(/\s+/g, '');
@@ -133,6 +134,7 @@ export function createSettings(db, posts) {
       slides: list(b.slides ?? [], '设定图', 8).map((x) => ({ image: image(x.image, '首屏大图'), x: Number.isInteger(x.x) && x.x >= 0 && x.x <= 100 ? x.x : 55 })).filter((x) => x.image),
       notice: text(b.notice, '公告', 60), acceptingOrders, icp: text(b.icp, 'ICP 备案号', 50), police: text(b.police, '公安备案号', 50), copyright: text(b.copyright, '版权声明', 600),
       links: list(b.links ?? [], '友情链接', 12).map((x) => ({ name: text(x.name, '链接名称', 12, { required: true }), url: link(x.url, '链接') })).filter((x) => x.url),
+      statusUrl: link(b.statusUrl, '运行状态页链接', '', true),
       pages: list(b.pages ?? [], '说明页', 12).map((x) => ({ id: uniq(x.id, '说明页'), title: text(x.title, '说明页标题', 20, { required: true }), body: text(x.body, '说明页内容', 12000) })),
       blocks: list(b.blocks, '板块', 30).map((x) => {
         if (!Object.hasOwn(BLOCKS, x.type)) throw bad('板块类型不正确');
@@ -179,9 +181,9 @@ export function createSettings(db, posts) {
     const m = {
       on: b.on, host: text(b.host, '服务器地址', 100), port: int(b.port, '端口', 1, 65535), user: text(b.user, '账号', 100), pass: b.pass ? text(b.pass, '密码', 200) : old.pass,
       from: text(b.from, '发件地址', 100), siteUrl: link(b.siteUrl, '网站地址').replace(/\/+$/, ''),
-      orders: b.orders ?? old.orders, orderMax: int(b.orderMax ?? old.orderMax, '确认信上限', 0, 100000), notify: email(b.notify ?? old.notify, { required: false }), replyFrom: email(b.replyFrom ?? old.replyFrom, { required: false }), onFeedback: b.onFeedback ?? old.onFeedback, onFault: b.onFault ?? old.onFault,
+      orders: b.orders ?? old.orders, orderMax: int(b.orderMax ?? old.orderMax, '确认信上限', 0, 100000), notify: email(b.notify ?? old.notify, { required: false }), replyFrom: email(b.replyFrom ?? old.replyFrom, { required: false }), onFeedback: b.onFeedback ?? old.onFeedback,
     };
-    if ([m.orders, m.onFeedback, m.onFault].some((x) => typeof x !== 'boolean')) throw bad('开关不正确');
+    if ([m.orders, m.onFeedback].some((x) => typeof x !== 'boolean')) throw bad('开关不正确');
     if (m.host && !/^[\w.-]+$/.test(m.host)) throw bad('服务器地址不正确');
     if (m.from && !/^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/.test(m.from)) throw bad('发件地址不正确');
     if (m.on && !(m.host && m.from)) throw bad('开启前要填好服务器地址和发件地址');

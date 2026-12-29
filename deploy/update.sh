@@ -68,7 +68,7 @@ main() {
 compose_update() {
   local at="$1" from="$2" code="server.js package.json package-lock.json src build public private tools Dockerfile .dockerignore deploy docs deploy.sh art VERSION README.md LICENSE NOTICE.md" x port
   cd "$at"; port="$({ sed -n 's/^PORT=//p' .env 2>/dev/null || true; } | tail -n 1)"; port="${port:-3000}"
-  up() { for _ in $(seq 60); do curl -fsS -m 5 -o /dev/null "http://127.0.0.1:$port/healthz" 2>/dev/null && return 0; sleep 2; done; return 1; }
+  up() { for _ in $(seq 60); do curl -sS -m 5 "http://127.0.0.1:$port/healthz" 2>/dev/null | grep -qE '"ok":true|"code":"(disk_low|db_corrupt)"' && return 0; sleep 2; done; return 1; }
   put() { for x in $code; do [ -e "$1/$x" ] || continue; rm -rf "${at:?}/$x"; cp -a "$1/$x" "$at/"; done; }
   say "先备份数据"; docker compose exec -T shop node tools/backup.js >/dev/null 2>&1 || warn "备份没成功，继续更新"
   rm -rf .old; mkdir .old; for x in $code; do if [ -e "$x" ]; then cp -a "$x" .old/; fi; done; if [ -f data/db.json ]; then cp -a data/db.json .old/db.json; fi

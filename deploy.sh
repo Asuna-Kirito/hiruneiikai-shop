@@ -55,7 +55,8 @@ have systemctl && [ -d /run/systemd/system ] || die "这个系统没有 systemd�
 DOMAIN="${DOMAIN,,}"; IMG="${IMG,,}"
 [ -z "$IMG" ] || { [ -n "$DOMAIN" ] || die "--img 要和 --domain 一起用"; [[ "$IMG" =~ ^[a-z0-9]([a-z0-9.-]*[a-z0-9])?\.[a-z]{2,}$ ]] || die "图片域名格式不对：$IMG"; }
 
-health() { curl -fsS -m 5 -o /dev/null "http://127.0.0.1:$PORT/healthz" 2>/dev/null; }
+# 新版起没起来：能答话、能写库就算。磁盘不足、体检没通过虽然也是 503，但和版本无关，不能因此退回旧版
+health() { curl -sS -m 5 "http://127.0.0.1:$PORT/healthz" 2>/dev/null | grep -qE '"ok":true|"code":"(disk_low|db_corrupt)"'; }
 wait_up() { for _ in $(seq 1 30); do health && return 0; sleep 1; done; return 1; }
 env_get() { [ -f "$DIR/.env" ] && sed -n "s/^$1=//p" "$DIR/.env" | tail -n 1 || true; }
 env_set() { touch "$DIR/.env"; sed -i -e "/^$1=/d" -e '$a\' "$DIR/.env"; printf '%s=%s\n' "$1" "$2" >> "$DIR/.env"; }
@@ -112,7 +113,9 @@ say "检查环境"
 good "系统 ${PRETTY_NAME:-未知}，$(uname -m)，内核 $(uname -r)"
 case "$(uname -m)" in x86_64|amd64|aarch64|arm64) ;; *) stop "不支持的 CPU：$(uname -m)" ;; esac
 if ldd --version 2>&1 | grep -qi musl; then stop "Alpine 等 musl 系统不支持，请换 Debian 或 Ubuntu（或者用 Docker 部署）"; fi
-glibc="$(ldd --version 2>/dev/null | head -n 1 | grep -oE '[0-9]+\.[0-9]+$' || echo 0)"
+# 不用 head：它读完一行就关管道，ldd 被打断，pipefail 会当成失败
+glibc="$(ldd --version 2>/dev/null | awk 'NR==1{print $NF}' | grep -oE '^[0-9]+\.[0-9]+' || true)"
+glibc="${glibc:-0}"
 if [ "$(printf '%s\n2.28\n' "$glibc" | sort -V | head -n 1)" != 2.28 ]; then stop "系统太旧（glibc $glibc），请换 Debian 11+ / Ubuntu 20.04+ / Rocky 8+"; fi
 case "${ID:-}:${VERSION_ID:-}" in
   debian:10|debian:11|ubuntu:18.04|ubuntu:20.04|centos:7|centos:8) note "这个系统版本已经或快要停止安全更新，网站能跑，有空时换到 Debian 12 / Ubuntu 24.04" ;;
@@ -622,7 +625,7 @@ say "最后检查"
 try() { if eval "$2" >/dev/null 2>&1; then good "$1"; else note "$1：没通过，$3"; fi; }
 try "网站有响应" health "看 sudo bash deploy.sh logs"
 if [ "$MODE" = docker ]; then try "MariaDB 正常" "dc exec -T db healthcheck.sh --connect --innodb_initialized" "看 cd $DIR && docker compose logs db"; fi
-try "数据库能写" "curl -fsS -m 5 http://127.0.0.1:$PORT/healthz | grep -q '\"ok\":true'" "多半是磁盘满了"
+try "数据库能写" "health" "多半是磁盘满了"
 if [ "$MODE" = docker ]; then try "开机自启" "systemctl is-enabled docker" "运行 systemctl enable docker"; try "每分钟自检" "systemctl is-active $APP-health.timer" "重新运行一次部署"
 else try "开机自启" "systemctl is-enabled $APP" "运行 systemctl enable $APP"; try "每分钟自检、定期备份" "systemctl is-active $APP-health.timer && systemctl is-active $APP-backup.timer" "重新运行一次部署"; fi
 if have nft; then try "自动封 IP 接上了防火墙" "systemctl is-active $APP-guard.path && nft list table inet ${APP}_guard" "网站自己仍会挡，只是没有防火墙省力"; fi

@@ -43,7 +43,7 @@ function footer() {
   const s = conf.site, year = new Date().getFullYear(), el = $('#foot');
   if (!el) return;
   patch(el, html`${el.dataset.kind === 'home' && mark()}<div class="legal"><p>© ${year} ${tx(s.name)} ${s.circleName}</p>${s.copyright && html`<p>${tx(s.copyright)}</p>`}</div>
-    <nav aria-label="${t('页脚')}">${s.pages.map((p) => html`<button data-page="${p.id}">${tx(p.title)}</button>`)}<button data-feedback>${t('反馈问题')}</button>${s.icp && html`<a href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer">${s.icp}</a>`}${s.police && html`<a href="https://beian.mps.gov.cn/" target="_blank" rel="noopener noreferrer">${s.police}</a>`}</nav>`);
+    <nav aria-label="${t('页脚')}">${s.pages.map((p) => html`<button data-page="${p.id}">${tx(p.title)}</button>`)}<button data-feedback>${t('反馈问题')}</button>${s.statusUrl && html`<a href="${s.statusUrl}" target="_blank" rel="noopener noreferrer">${t('运行状态')}</a>`}${s.icp && html`<a href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer">${s.icp}</a>`}${s.police && html`<a href="https://beian.mps.gov.cn/" target="_blank" rel="noopener noreferrer">${s.police}</a>`}</nav>`);
 }
 
 /* ---------- 弹窗：说明页、反馈、关注、公告共用 ---------- */

@@ -40,7 +40,7 @@ if command -v restorecon >/dev/null; then restorecon -RF "$DIR/data" "$DIR/.env"
 PORT="$(sed -n 's/^PORT=//p' "$DIR/.env" | tail -n 1)"; PORT="${PORT:-3000}"
 say "重新启动"
 up
-ok=0; for _ in $(seq 1 30); do if curl -fsS -m 5 -o /dev/null "http://127.0.0.1:$PORT/healthz" 2>/dev/null; then ok=1; break; fi; sleep 1; done
+ok=0; for _ in $(seq 1 30); do if curl -sS -m 5 "http://127.0.0.1:$PORT/healthz" 2>/dev/null | grep -qE '"ok":true|"code":"(disk_low|db_corrupt)"'; then ok=1; break; fi; sleep 1; done
 if [ "$ok" = 0 ]; then
   down || true; rm -rf "$DIR/data"; mv "$TO" "$DIR/data"; up || true
   die "清空后没启动起来，已经把原来的数据放回去。看日志：sudo bash deploy.sh logs"

@@ -3,8 +3,8 @@ import http from 'node:http';
 import path from 'node:path';
 import { createHmac, randomBytes } from 'node:crypto';
 import { monitorEventLoopDelay } from 'node:perf_hooks';
-import { mkdirSync } from 'node:fs';
-import { rm, statfs } from 'node:fs/promises';
+import { mkdirSync, statfsSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { openDb } from './db/index.js';
 import { createReader } from './db/reader.js';
@@ -29,6 +29,7 @@ import { createNotify } from './domain/notify.js';
 import { seed } from './domain/seed.js';
 import { createMailer } from './mail/mailer.js';
 import { createLive } from './live.js';
+import { BROKEN, createHealth, UNDONE } from './domain/health.js';
 import { publicRoutes } from './routes/public.js';
 import { accountRoutes, OPEN_ADMIN } from './routes/account.js';
 import { adminOrderRoutes } from './routes/admin-orders.js';
@@ -39,6 +40,10 @@ import { adminBackupRoutes } from './routes/admin-backup.js';
 import { olds } from './backup/swap.js';
 import { work } from './backup/job.js';
 import { CDN_PATH, createPages } from './routes/pages.js';
+
+/** 剩余空间低于这么多就算快满了 */
+const LOW = 1e9;
+const freeSpace = (dir) => { const d = statfsSync(dir); return d.bavail * d.bsize; };
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const MIN = 60000;
@@ -66,7 +71,7 @@ function assemble({ dataDir, adminUser = 'admin', adminPassword, trustProxy = fa
   const orders = createOrders(db, events, { rules: settings.getRules, ...orderOptions });
   const users = createUsers(db, { envUser: adminUser, envPassword: adminPassword, limiter, salt, forceChange });
   const folders = createFolders(db), media = createMedia(db, path.join(dataDir, 'uploads'), settings, posts, folders), feedback = createFeedback(db), faults = createFaults(db), mailer = createMailer(db, settings, { ...mailOptions, onFault: (m) => faults.add('邮件发不出去', m) });
-  const notify = createNotify({ settings, mailer, limiter }); faults.alert = notify.fault;
+  const notify = createNotify({ settings, mailer, limiter });
   if (withSeed) seed(db, catalog, events);
   const guard = createGuard(db, { dataDir, faults, trustProxy, on: guardOn, streams: (ip) => pub.ips.get(ip) || 0 });
   placeArt(db, settings, dataDir, artFile);
@@ -85,7 +90,7 @@ function assemble({ dataDir, adminUser = 'admin', adminPassword, trustProxy = fa
   const lag = monitorEventLoopDelay({ resolution: 20 });
   lag.enable();
   let closed = false;
-  const health = { ok: true }, vitals = createVitals(db, { lag, online: () => pub.clients.size, faults });
+  const health = createHealth({ db, settings, mailer }), vitals = createVitals(db, { lag, online: () => pub.clients.size, faults });
   if (db.get("SELECT v FROM meta WHERE k='alive'")?.v === '1') faults.add('上次没有正常关闭', '断电、被强行结束，或程序崩溃后自动重启');
   db.run("INSERT INTO meta(k,v) VALUES('alive','1') ON CONFLICT(k) DO UPDATE SET v='1'");
 
@@ -156,6 +161,7 @@ function assemble({ dataDir, adminUser = 'admin', adminPassword, trustProxy = fa
   /* ---------- 自检与维护 ---------- */
   /** 真的写一次库：磁盘满、文件只读、数据库损坏都会在这里暴露，/healthz 随之变 503 */
   const beat = () => {
+    try { const d = freeSpace(dataDir); health.low = d < LOW; } catch { /* 看不到剩多少，不当成故障 */ }
     try { db.run("INSERT INTO meta(k,v) VALUES('beat',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", String(Date.now())); health.ok = true; faults.flush(); guard.flush(); plan(); /* 服务器校过时间，定时上架也跟着重新算 */ } catch (e) {
       if (health.ok) { console.error('自检失败', e); faults.add('数据库写不进去', e.message); }
       health.ok = false;
@@ -180,16 +186,17 @@ function assemble({ dataDir, adminUser = 'admin', adminPassword, trustProxy = fa
       vitals.sample();
       if (autoBackup && !closed) await backups.auto();
       const seen = Number(db.get("SELECT v FROM meta WHERE k='checked'")?.v || 0);
-      if (!closed && Date.now() - seen > 7 * 864e5) { // 每周一次
-        const r = await work('verify', { file: dbFile, url: dbUrl }).catch((e) => ({ result: e.message }));
+      if (!closed && Date.now() - seen > (health.check === 'ok' ? 7 * 864e5 : 36e5)) { // 每周一次；上次没通过、没做完的，每小时再查，修好了 /healthz 才能跟着恢复
+        const r = await work('verify', { file: dbFile, url: dbUrl }).catch((e) => ({ result: (BROKEN.test(e.message) ? '' : UNDONE) + e.message }));
         if (closed) return;
         db.run("INSERT INTO meta(k,v) VALUES('checked',?),('check',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", String(Date.now()), r.result);
-        if (r.result !== 'ok') { console.error('数据库体检没通过', r.result); faults.add('数据库体检没通过', '马上导出一份数据，再从最近的备份恢复。' + r.result); }
+        health.check = r.result;
+        if (r.result.startsWith(UNDONE)) faults.add('数据库体检没做完', r.result);
+        else if (r.result !== 'ok') { console.error('数据库体检没通过', r.result); faults.add('数据库体检没通过', '马上导出一份数据，再从最近的备份恢复。' + r.result); }
       }
       for (const d of olds(dataDir)) if (Date.now() - Number(d.slice(7)) > 30 * 864e5) await rm(path.join(dataDir, d), { recursive: true, force: true }); // 导入前的旧数据，留 30 天
       db.sweep?.(); // 换下来超过 30 天的旧库
-      const disk = await statfs(dataDir).catch(() => null);
-      if (disk && disk.bavail * disk.bsize < 1e9) faults.add('磁盘快满了', '剩余不到 1 GB');
+      if (health.low) faults.add('磁盘快满了', '剩余不到 1 GB');
       db.optimize();
     } catch (e) { if (!closed) { console.error('维护任务失败', e); faults.add('定时整理失败', e.message); } }
   }
@@ -221,7 +228,7 @@ function assemble({ dataDir, adminUser = 'admin', adminPassword, trustProxy = fa
 
   let ending = null; // 关两次也只关一次
   return {
-    server, db, maintain, mailer, faults, note: (action, detail) => audit({}, action, detail),
+    server, db, maintain, beat, mailer, faults, note: (action, detail) => audit({}, action, detail),
     close: () => ending ||= new Promise((ok) => {
       closed = true; timers.forEach(clearInterval); clearTimeout(dueTimer); live.close(); lag.disable(); pub.close(); adm.close(); limiter.close();
       server.close(async () => { await mailer.close(); await reader.close(); guard.close(); db.run("UPDATE meta SET v='0' WHERE k='alive'"); db.close(); ok(); });

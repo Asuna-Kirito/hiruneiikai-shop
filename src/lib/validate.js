@@ -39,13 +39,13 @@ export const HOSTS = {
   qq: [/(^|\.)qq\.com$/],
 };
 const PLATFORM = { taobao: '淘宝', pdd: '拼多多', booth: 'BOOTH', amazon: '亚马逊', qq: 'QQ' };
-/** 可以直接粘贴 App 里“分享”出来的整段文字，自动取出里面的网址 */
-export function link(v, label, platform = '') {
+/** 可以直接粘贴 App 里“分享”出来的整段文字，自动取出里面的网址。http 默认改成 https，keep 为真时照原样留着 */
+export function link(v, label, platform = '', keep = false) {
   v = text(v, label, 2000);
   if (!v) return '';
   const m = /https?:\/\/[^\s"'<>，。、「」【】（）]+/i.exec(v);
   let u;
-  try { u = new URL(m ? m[0].replace(/^http:/i, 'https:') : 'x'); } catch { throw bad(`${label}里没有找到网址`); }
+  try { u = new URL(m ? (keep ? m[0] : m[0].replace(/^http:/i, 'https:')) : 'x'); } catch { throw bad(`${label}里没有找到网址`); }
   if (u.username || u.href.length > 600) throw bad(`${label}不正确`);
   if (platform && !HOSTS[platform].some((re) => re.test(u.hostname))) throw bad(`${label}不是${PLATFORM[platform]}的网址`);
   return u.href;
