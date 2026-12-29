@@ -20,6 +20,7 @@ import { createSettings } from './domain/settings.js';
 import { createUsers, RANK } from './domain/users.js';
 import { createPosts } from './domain/posts.js';
 import { createFeedback } from './domain/feedback.js';
+import { placeArt } from './domain/art.js';
 import { createFaults } from './domain/faults.js';
 import { createVitals } from './domain/vitals.js';
 import { createMedia } from './domain/media.js';
@@ -54,7 +55,7 @@ export function createApp(opts) {
   const dbFile = path.join(dataDir, 'shop.db'), db = openDb(dbFile, opts.dbUrl); // 给了 dbUrl 就用 MariaDB，没给用这个 SQLite 文件
   try { return assemble(opts, db, dbFile); } catch (e) { db.close(); throw e; }
 }
-function assemble({ dataDir, adminUser = 'admin', adminPassword, trustProxy = false, withSeed = true, orderOptions, mailOptions, imgHost = '', fetcher, forceChange = true, backupDir = path.join(root, 'backups'), autoBackup = false, onSwap = null, dbUrl = '' }, db, dbFile) {
+function assemble({ dataDir, adminUser = 'admin', adminPassword, trustProxy = false, withSeed = true, orderOptions, mailOptions, imgHost = '', fetcher, forceChange = true, backupDir = path.join(root, 'backups'), autoBackup = false, onSwap = null, dbUrl = '', artFile = '' }, db, dbFile) {
   db.run('INSERT OR IGNORE INTO meta(k,v) VALUES(?,?)', 'salt', randomBytes(16).toString('hex'));
   const salt = db.get("SELECT v FROM meta WHERE k='salt'").v; // 盐只在本机数据库里
 
@@ -64,6 +65,7 @@ function assemble({ dataDir, adminUser = 'admin', adminPassword, trustProxy = fa
   const users = createUsers(db, { envUser: adminUser, envPassword: adminPassword, limiter, salt, forceChange });
   const media = createMedia(db, path.join(dataDir, 'uploads'), settings, posts), feedback = createFeedback(db), faults = createFaults(db), mailer = createMailer(db, settings, { ...mailOptions, onFault: (m) => faults.add('邮件发不出去', m) });
   if (withSeed) seed(db, catalog, events);
+  placeArt(db, settings, dataDir, artFile);
   const reader = createReader(dbFile, (e) => faults.add('统计出错', e.message), dbUrl); // 后台的重查询都走独立线程
   const live = createLive({ catalog, events, settings, posts, pub, adm, fetcher });
 

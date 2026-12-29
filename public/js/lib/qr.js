@@ -1,6 +1,7 @@
 /* 好看的二维码：圆润的点、粉紫蓝渐变、三个角画成光环、中间放社团标志。
    容错用最高一档，标志只占很小一块；颜色都压得够深，旧手机、打印出来也扫得出 */
 import { qrcode } from '/vendor/qrcode.js';
+import { own } from '/js/lib/pic.js';
 
 const INK = [[0, '#c81e63'], [.5, '#5a3aa8'], [1, '#174a9c']];
 let mark = null;
@@ -45,7 +46,7 @@ export async function poster(text, { name, sub, event, when, booth, tip = '扫�
   const flat = h / w < .9, k = flat ? PH / 1240 : PW / 1748, W = PW / k, H = PH / k; g.scale(k, k); g.lineJoin = 'round';
   const S = flat ? Math.min(860, W * .5) : Math.max(480, Math.min(1300, H - 1050)), X = flat ? W - S - 90 : (W - S) / 2, Y = flat ? (1240 - S - 210) / 2 : H - 350 - S, room = flat ? X - 150 : W - 200; // room：左边文字能用多宽
   g.fillStyle = '#26305f'; g.fillRect(0, 0, W, H);
-  const i = new Image(); i.src = art || '/img/scene/hoshino-2.webp';
+  const i = new Image(); i.src = art || own();
   if (await i.decode().then(() => true, () => false)) {
     const ah = flat ? H : Math.min(H, Y + 350), z = Math.max(W / i.naturalWidth, ah / i.naturalHeight), iw = i.naturalWidth * z, ih = i.naturalHeight * z; g.save(); g.beginPath(); g.rect(0, 0, W, ah); g.clip(); g.drawImage(i, -(iw - W) * .58, -(ih - ah) * .3, iw, ih); g.restore();
     const v = flat ? g.createLinearGradient(0, H * .35, 0, H) : g.createLinearGradient(0, Y - 330, 0, ah); v.addColorStop(0, 'rgb(38 48 95 / 0)'); v.addColorStop(1, flat ? 'rgb(38 48 95 / .8)' : '#26305f'); g.fillStyle = v; g.fillRect(0, 0, W, ah);

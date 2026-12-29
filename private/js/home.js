@@ -22,7 +22,7 @@ export async function pageHome() {
   doc = saved?.blocks && saved.name ? { ...saved, acceptingOrders: site.acceptingOrders } : structuredClone(site);
   const changed = JSON.stringify(doc) !== JSON.stringify(site);
   put(view, html`<div class="head"><h1>主页</h1><a class="ico" href="/" target="_blank" aria-label="打开主页" title="打开主页">${icon('eye')}</a></div>
-    <div class="stage on"><div><section class="box"><h2>每一页的图</h2><p class="hint">往下滑一页换一张，翻页时旧图碎成粒子，再拼出下一张。不传的用内置那幅画。横图、宽 2560 左右最清楚。</p><div id="bgs"></div><button class="btn soft sm" data-act="bg-all">${icon('up')}一次选几张，按顺序放到每一页</button>
+    <div class="stage on"><div><section class="box"><h2>每一页的图</h2><p class="hint">往下滑一页换一张，翻页时旧图碎成粒子，再拼出下一张。第一张最要紧，后面没传的会用它的不同位置；一张都不传就是默认夜空。横图、宽 2560 左右最清楚。</p><div id="bgs"></div><button class="btn soft sm" data-act="bg-all">${icon('up')}一次选几张，按顺序放到每一页</button>
         <details class="more-slides" ${raw(doc.slides.length > 1 ? 'open' : '')}><summary>让首屏自己轮流换几张（选填）</summary><div id="slides" class="fit"></div><div id="slx"></div><small>这里的图只在第一页上每 9 秒换一张，和往下滑没有关系。只想每页一张的，这里留一张就行</small></details></section>
       <section class="box"><h2>首屏文字</h2><div class="two">${field('中文名', input('name', doc.name, 'maxlength="16"'))}${field('英文名', input('circleName', doc.circleName, 'maxlength="24"'))}</div>${field('白色条里的字', input('tagline', doc.tagline, 'maxlength="40"'))}
         ${field('社团介绍', html`<textarea name="intro" maxlength="300">${doc.intro}</textarea>`)}${sw('watermark', doc.watermark, '以后上传的图自动加水印')}<p class="hint">默认只上传压缩过的版本，要不要留原图在「图片」里选；别的网站引用、直接打开图片地址都会被拒绝。截图拦不住，介意就打开水印。</p>${field('顶部横条', input('notice', doc.notice, 'maxlength="60" placeholder="显示在每页最上面，留空就不显示"'))}</section>
@@ -41,7 +41,7 @@ export async function pageHome() {
 /** 会显示出来的每一页，第一个是首屏。get / set 是这一页的图 */
 const sheets = () => [{ id: '', name: '首屏', get: () => doc.slides[0]?.image || '', set(u) { if (u) doc.slides[0] = { image: u, x: 55 }; else doc.slides.shift(); } }, ...doc.blocks.map((b) => ({ id: b.id, name: b.title || TYPES[b.type], off: !b.on || (b.type === 'gallery' ? !b.images.length : b.type === 'text' ? !(b.body || b.image) : b.type === 'banner' ? !b.image : b.type === 'news' && !posts.length && !ctx.events.some((e) => e.startsOn && !e.ended)), get: () => b.bg || '', set(u) { b.bg = u; b.bgx = 50; } }))];
 function drawBgs() {
-  put($('#bgs'), sheets().map((s, i) => html`<figure class="${s.off ? 'off' : ''}"><button data-act="bg-one" data-i="${i}" aria-label="${s.name}：${s.get() ? '换一张' : '选图'}">${s.get() ? html`<img src="${s.get()}" alt="">` : html`<span>${icon('plus')}用的是内置图</span>`}</button><figcaption><b class="num">${i + 1}</b>${s.name}${s.off && html`<small>没内容，不显示</small>`}${s.get() && html`<button class="ico" data-act="bg-del" data-i="${i}" aria-label="移除${s.name}的图">${icon('x')}</button>`}</figcaption></figure>`));
+  put($('#bgs'), sheets().map((s, i) => html`<figure class="${s.off ? 'off' : ''}"><button data-act="bg-one" data-i="${i}" aria-label="${s.name}：${s.get() ? '换一张' : '选图'}">${s.get() ? html`<img src="${s.get()}" alt="">` : html`<span>${icon('plus')}${i ? '跟着首屏' : '默认夜空'}</span>`}</button><figcaption><b class="num">${i + 1}</b>${s.name}${s.off && html`<small>没内容，不显示</small>`}${s.get() && html`<button class="ico" data-act="bg-del" data-i="${i}" aria-label="移除${s.name}的图">${icon('x')}</button>`}</figcaption></figure>`));
 }
 /** 首屏轮流换的那几张 */
 function drawSlides() {

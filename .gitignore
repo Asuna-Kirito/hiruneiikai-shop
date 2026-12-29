@@ -12,3 +12,7 @@ build/
 *.db-shm
 *.bak
 /uploads/
+
+# 本机留的素材和历史备份
+/素材备份/
+/art/

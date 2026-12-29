@@ -5,11 +5,12 @@ import { existsSync, renameSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
+import { dbUrl } from '../src/db/url.js';
 import { connect, dump, pointer } from '../src/db/transfer.js';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 if (existsSync(path.join(root, '.env'))) process.loadEnvFile(path.join(root, '.env'));
-const dir = path.resolve(root, process.env.DATA_DIR || './data'), db = pointer(dir), file = path.join(dir, 'shop.db'), url = process.env.DB_URL;
+const dir = path.resolve(root, process.env.DATA_DIR || './data'), db = pointer(dir), file = path.join(dir, 'shop.db'), url = dbUrl();
 if (process.argv[2] !== 'to-sqlite') { console.error('用法：node tools/db.js to-sqlite'); process.exit(1); }
 if (!db) { console.log('没有在用 MariaDB，不用搬'); process.exit(0); }
 if (!url) { console.error('缺少 DB_URL'); process.exit(1); }

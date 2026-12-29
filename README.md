@@ -127,7 +127,7 @@ npm run backup    # 热备份数据库和图片到 backups/
 | `data/` | 数据库和上传的图片（**要备份的就是它**） |
 | `docs/DEPLOY.md` | 部署方案：域名、CDN、加速、扛流量 |
 | `docs/API.md` | 接口清单 |
-| `deploy.sh`、`deploy/nginx.conf` | 一键部署；想自己配 Nginx 时参考 |
+| `deploy.sh`、`nginx/`、`docker-compose.yml` | 一键部署；Docker 用的 Nginx 配置，自己配 Nginx 时也可以照抄 |
 
 ## 关键逻辑
 

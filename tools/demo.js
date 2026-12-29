@@ -1,21 +1,23 @@
 // 放入示例内容，方便看效果：node tools/demo.js   清掉：node tools/demo.js --remove
 // 名字都带“示例”二字；只加自己的，不动已有的商品、展会、公告和订单。先停掉网站再运行。
 import { createHash, randomUUID } from 'node:crypto';
-import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { crc32, deflateSync } from 'node:zlib';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openDb } from '../src/db/index.js';
+import { dbUrl } from '../src/db/url.js';
 import { createCatalog } from '../src/domain/catalog.js';
 import { createEvents } from '../src/domain/events.js';
 import { createOrders } from '../src/domain/orders.js';
 import { createPosts } from '../src/domain/posts.js';
 import { createSettings } from '../src/domain/settings.js';
 
-const root = fileURLToPath(new URL('..', import.meta.url)), here = path.join(root, 'tools', 'demo');
+const root = fileURLToPath(new URL('..', import.meta.url));
 if (existsSync(path.join(root, '.env'))) process.loadEnvFile(path.join(root, '.env'));
 const dir = path.resolve(root, process.argv.find((a) => a.startsWith('--data='))?.slice(7) || process.env.DATA_DIR || './data');
 mkdirSync(path.join(dir, 'uploads'), { recursive: true });
-const db = openDb(path.join(dir, 'shop.db'), process.env.DB_URL), events = createEvents(db), catalog = createCatalog(db, events), posts = createPosts(db), settings = createSettings(db, posts), orders = createOrders(db, events, { rules: settings.getRules });
+const db = openDb(path.join(dir, 'shop.db'), dbUrl()), events = createEvents(db), catalog = createCatalog(db, events), posts = createPosts(db), settings = createSettings(db, posts), orders = createOrders(db, events, { rules: settings.getRules });
 const DAY = 864e5, day = (n) => new Date(Date.now() + 288e5 + n * DAY).toISOString().slice(0, 10), isDemo = (s) => s.includes('示例');
 
 /* ---------- 先清掉上次放的 ---------- */
@@ -25,17 +27,23 @@ for (const p of catalog.list({ admin: true })) if (isDemo(p.name)) catalog.setSt
 for (const e of events.list()) if (isDemo(e.name)) try { events.remove(e.id); } catch { kept++; }
 for (const p of posts.list()) if (isDemo(p.title)) posts.remove(p.id);
 if (process.argv.includes('--remove')) {
-  for (const { name } of db.all("SELECT name FROM media WHERE original LIKE '示例 _.webp'")) if (!posts.uses('/uploads/' + name) && !db.get("SELECT 1 FROM products WHERE status<>'deleted' AND instr(images, ?)", name)) { db.run('DELETE FROM media WHERE name=?', name); for (const x of ['', '.thumb', '.xs', '.mid']) rmSync(path.join(dir, 'uploads', name + x), { force: true }); }
+  for (const { name } of db.all("SELECT name FROM media WHERE original LIKE '示例 _.%'")) if (!posts.uses('/uploads/' + name) && !db.get("SELECT 1 FROM products WHERE status<>'deleted' AND instr(images, ?)", name)) { db.run('DELETE FROM media WHERE name=?', name); for (const x of ['', '.thumb', '.xs', '.mid']) rmSync(path.join(dir, 'uploads', name + x), { force: true }); }
   db.close();
   console.log('示例已清掉' + (kept ? `；有 ${kept} 场示例展会还有别人下的、没取的订单，先在后台处理那些订单再运行一次` : ''));
   process.exit(0);
 }
 
-/* ---------- 图：站里那幅画的几个局部，三种大小都备好 ---------- */
+/* ---------- 图：现画的色块，不带任何插画 ---------- */
+function png(n, a, b) { // n×n 的渐变，中间一圈光环
+  const row = n * 3 + 1, raw = Buffer.alloc(row * n), mix = (k, i) => Math.round(a[i] + (b[i] - a[i]) * k), out = [Buffer.from('89504e470d0a1a0a', 'hex')], chunk = (t, d) => { const h = Buffer.alloc(8), c = Buffer.alloc(4), x = Buffer.concat([Buffer.from(t), d]); h.writeUInt32BE(d.length); h.write(t, 4); c.writeUInt32BE(crc32(x)); out.push(h, d, c); };
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const r = Math.hypot(x - n / 2, (y - n / 2) * 1.2) / n, on = Math.abs(r - .2) < .035 || Math.abs(r - .31) < .008, k = (x + y) / 2 / n; for (let i = 0; i < 3; i++) raw[y * row + 1 + x * 3 + i] = on ? 255 : mix(k, i); }
+  const h = Buffer.alloc(13); h.writeUInt32BE(n); h.writeUInt32BE(n, 4); h.set([8, 2, 0, 0, 0], 8); chunk('IHDR', h); chunk('IDAT', deflateSync(raw, { level: 9 })); chunk('IEND', Buffer.alloc(0)); return Buffer.concat(out);
+}
+const INK = { a: [[255, 179, 210], [164, 216, 255]], b: [[205, 188, 247], [255, 207, 92]], c: [[164, 216, 255], [205, 188, 247]], d: [[39, 51, 111], [255, 156, 195]], e: [[255, 224, 138], [255, 156, 195]], f: [[124, 199, 255], [255, 255, 255]], g: [[255, 156, 195], [39, 51, 111]] };
 const pic = (k) => {
-  const buf = readFileSync(path.join(here, k + '.webp')), name = createHash('sha256').update(buf).digest('hex').slice(0, 32) + '.webp', to = (x) => path.join(dir, 'uploads', name + x);
-  copyFileSync(path.join(here, k + '.webp'), to('')); copyFileSync(path.join(here, k + '.s.webp'), to('.thumb')); copyFileSync(path.join(here, k + '.xs.webp'), to('.xs'));
-  db.run('INSERT INTO media(name,original,size,created_at) VALUES(?,?,?,?) ON CONFLICT(name) DO NOTHING', name, `示例 ${k}.webp`, buf.length, Date.now());
+  const buf = png(600, ...INK[k]), name = createHash('sha256').update(buf).digest('hex').slice(0, 32) + '.png', to = (x) => path.join(dir, 'uploads', name + x);
+  writeFileSync(to(''), buf); writeFileSync(to('.thumb'), png(300, ...INK[k])); writeFileSync(to('.xs'), png(150, ...INK[k]));
+  db.run('INSERT INTO media(name,original,size,created_at) VALUES(?,?,?,?) ON CONFLICT(name) DO NOTHING', name, `示例 ${k}.png`, buf.length, Date.now());
   return '/uploads/' + name;
 };
 const I = Object.fromEntries([...'abcdefg'].map((k) => [k, pic(k)]));

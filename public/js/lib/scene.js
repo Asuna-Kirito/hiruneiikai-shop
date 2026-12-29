@@ -1,18 +1,18 @@
 /* 背景画：每一页一张，铺满屏幕，平时是清晰的原画，前后景随鼠标轻微错开。
    翻页时旧的一张碎成彩色粒子飞走，粒子再聚拢拼出下一张。画里飘着灯火，会躲开鼠标。
-   每页的图在后台「主页」里换；没换的用内置那幅画的不同位置。
+   每页的图在后台「主页」里换；没换的用首屏那张的不同位置。
    竖屏（手机、平板竖着拿）另有一套构图：画只占屏幕的一段，内容放在别处，互不遮挡。
    全部在显卡里算；没有 WebGL、要求减弱动态时，用样式里的静态图 */
 import { lean } from '/js/lib/net.js';
-import { choose, cropped, held, OWN, tall } from '/js/lib/pic.js';
+import { choose, held, tall } from '/js/lib/pic.js';
 import { far, near } from '/js/lib/far.js';
 
 /* 着色器共用：屏幕上的一点 → 画里的颜色 */
-const ART = `uniform sampler2D A,D;uniform vec4 cam,crop;uniform vec2 r,par,span;uniform float w;uniform vec3 tint,base;
+const ART = `uniform sampler2D A,D;uniform vec4 cam;uniform vec2 r,par,span;uniform float w;uniform vec3 tint,base;
 vec3 art(vec2 px){
   float y=(px.y/r.y-span.x)/(span.y-span.x);vec2 v=cam.xy+(vec2(px.x/r.x,y)-.5)*cam.zw;
   float d=texture2D(D,clamp(v,0.,1.)).r;v+=par*(d-.35);v=clamp(v,.001,.999);
-  vec3 c=mix(texture2D(A,vec2((v.x-crop.x)/crop.z,v.y)).rgb,tint,w);
+  vec3 c=mix(texture2D(A,v).rgb,tint,w);
   if(span.x>0.)c=mix(base,c,smoothstep(-.01,.20,y));if(span.y<1.)c=mix(c,base,smoothstep(.74,1.,y));
   return c;
 }`;
@@ -79,7 +79,7 @@ export function scene(canvas) {
   const LIMIT = gl.getParameter(gl.MAX_TEXTURE_SIZE), art = new Map();
   const upload = (give) => { const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, t); give(); for (const [k, v] of [[gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE], [gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR]]) gl.texParameteri(gl.TEXTURE_2D, k, v); return t; };
   const blank = (v) => upload(() => gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([v, v, v, 255])));
-  const flat = blank(90), dark = blank(40); let depth = flat;
+  const flat = blank(90), dark = blank(40);
   function load(src, second = false) {
     const i = new Image(), mine = !second && held(src); i.crossOrigin = 'anonymous'; i.decoding = 'async';
     return Promise.resolve(mine || (second ? near(src) : far(src))).then((u) => { i.src = u; return i.decode(); }).then(() => {
@@ -88,7 +88,7 @@ export function scene(canvas) {
       return { tex: upload(() => gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, from)), ratio: i.naturalWidth / i.naturalHeight };
     }, () => (second ? null : load(src, true))); // 图片域名连不上，就回本站取
   }
-  const get = (url) => { const src = choose(url, thin); if (!art.has(src)) { const x = { tex: dark, ratio: 2, ok: false }; x.done = load(src).then((r) => { if (r) { Object.assign(x, r, { ok: true, at: performance.now() }); wake(1200); } return x; }); art.set(src, x); trim(src); } return art.get(src); };
+  const get = (url) => { const src = choose(url, thin); if (!art.has(src)) { const x = { tex: dark, ratio: 1600 / 750, ok: false }; x.done = load(src).then((r) => { if (r) { Object.assign(x, r, { ok: true, at: performance.now() }); wake(1200); } return x; }); art.set(src, x); trim(src); } return art.get(src); };
   /** 显卡里最多留 8 张：后台改图时预览开很久，也不会越占越多 */
   function trim(now) { for (const [k, x] of art) { if (art.size <= 8) return; if (k === now || x === cur?.art || x === prev?.art || !x.ok) continue; gl.deleteTexture(x.tex); x.ok = false; art.delete(k); } }
 
@@ -99,21 +99,22 @@ export function scene(canvas) {
   function aim(name, bg) {
     const up = tall(), v = { t: 0, b: 1, base: NIGHT, c: NIGHT, name, bg, ...((up ? TALL : WIDE)[name] || (up ? TALL : WIDE).page) };
     if (bg?.url) Object.assign(v, { x: bg.x, y: .5, z: 1, at: name === 'hero' && !up ? .6 : .5, w: Math.min(v.w, .4) }, name === 'hero' && { t: 0 });
-    v.art = get(bg?.url); v.own = !bg?.url; v.crop = v.own && cropped() ? OWN.crop : [0, 0, 1, 1];
+    // 这一页没单独配图：用首屏那张，换个位置取景；一张都没传，用现画的默认背景
+    v.art = get(bg?.url || canvas.dataset.base || ''); v.own = !bg?.url;
     return v;
   }
   /** 画比框宽时横向只看得到一段，x 决定看哪一段 */
   function camera(c, more) {
-    const ratio = c.own ? 1600 / 750 : c.art.ratio, fr = innerWidth / (innerHeight * (c.b - c.t)), z = c.z * more;
+    const ratio = c.art.ratio, fr = innerWidth / (innerHeight * (c.b - c.t)), z = c.z * more;
     let vw = fr / ratio, vh = 1; if (vw > 1) { vh = 1 / vw; vw = 1; }
     vw /= z; vh /= z;
-    const cx = c.x - ((c.at ?? .5) - .5) * vw, [lo, , wide] = c.crop; // 手机版只截了一段，别取到外面去
-    return [Math.max(lo + vw / 2, Math.min(lo + wide - vw / 2, cx)), Math.max(vh / 2, Math.min(1 - vh / 2, c.y)), vw, vh];
+    const cx = c.x - ((c.at ?? .5) - .5) * vw;
+    return [Math.max(vw / 2, Math.min(1 - vw / 2, cx)), Math.max(vh / 2, Math.min(1 - vh / 2, c.y)), vw, vh];
   }
   function put(X, c, more) {
     const { u } = X;
-    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, c.own ? depth : flat); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, c.art.tex);
-    gl.uniform4fv(u.cam, camera(c, more)); gl.uniform4fv(u.crop, c.crop); gl.uniform2f(u.r, innerWidth, innerHeight); gl.uniform2f(u.par, mouse.px * -.022, mouse.py * -.022); gl.uniform2f(u.span, c.t, c.b); gl.uniform1f(u.w, c.w); gl.uniform3fv(u.tint, c.c); gl.uniform3fv(u.base, c.base);
+    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, flat); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, c.art.tex);
+    gl.uniform4fv(u.cam, camera(c, more)); gl.uniform2f(u.r, innerWidth, innerHeight); gl.uniform2f(u.par, mouse.px * -.022, mouse.py * -.022); gl.uniform2f(u.span, c.t, c.b); gl.uniform1f(u.w, c.w); gl.uniform3fv(u.tint, c.c); gl.uniform3fv(u.base, c.base);
   }
   const attr = (b, n) => { gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, n, gl.FLOAT, false, 0, 0); };
   /** 画一幕。k 从 0 到 1 是从完整碎到飞光；-1 是完整的。拼起来就是倒着放 */
@@ -164,7 +165,7 @@ export function scene(canvas) {
   document.addEventListener('visibilitychange', () => { if (!document.hidden) wake(500); });
   canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); dead = true; canvas.classList.remove('on'); });
   addEventListener('resize', () => { size(); if (cur) cur = aim(cur.name, cur.bg); prev = null; wake(400); });
-  size(); load(OWN.depth).then((r) => { if (r) depth = r.tex; });
+  size();
   return {
     show,
     /** 提前把别的页的图取好，翻过去时不用等 */

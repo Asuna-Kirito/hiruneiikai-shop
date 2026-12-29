@@ -63,7 +63,7 @@ if [ -f "$DIR/.env" ]; then p="$(env_get PORT)"; PORT="${p:-$PORT}"; fi
 # 上次是怎么装的。早先的版本没有记，都是直接装的
 WAS=""; if [ -f "$DIR/server.js" ]; then WAS="$(cat "$DIR/.mode" 2>/dev/null || echo host)"; fi
 NOW="${WAS:-host}"
-dc() { (cd "$DIR" && COMPOSE_PROFILES="$([ -f nginx/conf.d/$APP.conf ] && echo web || true)" docker compose "$@"); }
+dc() { (cd "$DIR" && docker compose "$@"); }
 app_start()   { if [ "$NOW" = docker ]; then dc up -d --no-build shop; else systemctl restart "$APP"; fi; }
 app_stop()    { if [ "$NOW" = docker ]; then dc stop shop; else systemctl stop "$APP"; fi; }
 app_restart() { if [ "$NOW" = docker ]; then dc up -d --no-build --force-recreate shop; else systemctl restart "$APP"; fi; }
@@ -86,7 +86,7 @@ case "$CMD" in
     say "新密码：$pw（旧登录已全部失效）"; exit 0 ;;
   uninstall)
     read -r -p "停用服务，数据保留在 $DIR。输入 yes 确认：" a; [ "$a" = yes ] || exit 1
-    if [ "$NOW" = docker ]; then dc --profile web down || true; fi
+    if [ "$NOW" = docker ]; then dc down || true; fi
     for u in "$APP" "$APP-backup.timer" "$APP-health.timer" "$APP-cert.timer"; do systemctl disable --now "$u" 2>/dev/null || true; done
     rm -f "/etc/systemd/system/$APP.service" "/etc/systemd/system/$APP-backup.service" "/etc/systemd/system/$APP-backup.timer" "/etc/systemd/system/$APP-health.service" "/etc/systemd/system/$APP-health.timer" "/etc/systemd/system/$APP-cert.service" "/etc/systemd/system/$APP-cert.timer"
     rm -f "/etc/nginx/conf.d/$APP.conf"; systemctl daemon-reload; systemctl reload nginx 2>/dev/null || true
@@ -278,20 +278,22 @@ mkdir -p "$DIR/data" "$DIR/backups"
 # 有的机器给 /opt 设了“新文件所有人可写”的继承权限：清掉，密码文件才安全，MariaDB 也才认自己的配置
 if have setfacl; then setfacl -b -k "$DIR" "$DIR/data" "$DIR/backups" 2>/dev/null || true; fi
 FIRST=0; [ -f "$DIR/server.js" ] || FIRST=1
-CODE="server.js package.json package-lock.json src build public private tools Dockerfile docker-compose.yml .dockerignore deploy"
+CODE="server.js package.json package-lock.json src build public private tools Dockerfile docker-compose.yml .dockerignore deploy art"
 if [ "$FIRST" = 0 ]; then
   say "更新前先备份数据"
   app_node tools/backup.js >/dev/null || warn "备份没成功，继续更新"
   if [ "$WAS" = docker ]; then docker tag hiruneiikai-shop hiruneiikai-shop:old 2>/dev/null || true; fi
   if [ "$WAS" != "$MODE" ]; then # 换一种装法：数据、密码、证书都接着用
     say "从${WAS/host/直接安装}换成${MODE/host/直接安装}"
-    if [ "$WAS" = docker ]; then dc stop shop; app_node tools/db.js to-sqlite || die "MariaDB 的数据没搬出来，什么都没改，网站照旧。先运行：sudo bash deploy.sh restart"; dc --profile web down; else for u in "$APP-health.timer" "$APP-backup.timer" "$APP"; do systemctl disable --now "$u" 2>/dev/null || true; done; fi
+    if [ "$WAS" = docker ]; then dc stop shop; app_node tools/db.js to-sqlite || die "MariaDB 的数据没搬出来，什么都没改，网站照旧。先运行：sudo bash deploy.sh restart"; dc down; else for u in "$APP-health.timer" "$APP-backup.timer" "$APP"; do systemctl disable --now "$u" 2>/dev/null || true; done; fi
   fi
   rm -rf "$DIR/.old"; mkdir -p "$DIR/.old"
   for x in $CODE; do if [ -e "$DIR/$x" ]; then cp -a "$DIR/$x" "$DIR/.old/"; fi; done
   if [ -f "$DIR/data/db.json" ]; then cp -a "$DIR/data/db.json" "$DIR/.old/db.json"; fi   # 现在用的是 MariaDB 里的哪个库
 fi
 put_code() { for x in $CODE; do [ -e "$1/$x" ] || continue; rm -rf "${DIR:?}/$x"; cp -a "$1/$x" "$DIR/"; done; }
+# 从 GitHub 下载的源码不带首屏图：旧版自带的那张留下来接着用，网站看起来不变
+if [ ! -f "$SRC/art/home.webp" ] && [ -f "$DIR/public/img/scene/hoshino-2.webp" ]; then mkdir -p "$DIR/art"; cp "$DIR/public/img/scene/hoshino-2.webp" "$DIR/art/home.webp"; fi
 put_code "$SRC"
 NOW="$MODE"
 
@@ -315,7 +317,6 @@ BOX=0; if [ "$MODE" = docker ] && [ "$WEB" = nginx ] && [ -z "$owner" ]; then BO
 if [ "$MODE" = docker ]; then # 容器里固定监听 0.0.0.0，开给谁由 BIND 决定
   if [ "$WEB" = nginx ]; then env_set BIND 127.0.0.1; env_set TRUST_PROXY 1; else [ -n "$(env_get BIND)" ] || env_set BIND 0.0.0.0; [ -n "$(env_get TRUST_PROXY)" ] || env_set TRUST_PROXY 0; fi
   [ -n "$(env_get HOST)" ] || env_set HOST 127.0.0.1
-  [ -n "$(env_get DB_PASSWORD)" ] || env_set DB_PASSWORD "$(head -c 32 /dev/urandom | base64 | tr -d '/+=' | cut -c1-28)"
   env_set SHOP_MEM "$((mem * 45 / 100))m"; env_set DB_MEM "$((mem * 45 / 100))m"; pool=$((mem / 7)); [ "$pool" -ge 96 ] || pool=96; [ "$pool" -le 2048 ] || pool=2048; env_set DB_POOL "${pool}M"
 elif [ "$WEB" = nginx ]; then env_set HOST 127.0.0.1; env_set TRUST_PROXY 1
 else # 已经按提示改成走面板反代的，更新时不要改回去
@@ -437,7 +438,7 @@ if ! wait_up; then
     put_code "$DIR/.old"
     if [ -f "$DIR/.old/db.json" ] && [ "$MODE" = docker ] && [ "$WAS" = docker ]; then cp -a "$DIR/.old/db.json" "$DIR/data/db.json"; fi
     if [ "$WAS" != "$MODE" ]; then # 换装法没成功：回到原来那种，数据也回到原来的地方
-      if [ "$WAS" = host ]; then if [ -f "$DIR/data/shop.db.moved" ] && [ ! -f "$DIR/data/shop.db" ]; then mv "$DIR/data/shop.db.moved" "$DIR/data/shop.db"; fi; rm -f "$DIR/data/db.json"; dc --profile web down >/dev/null 2>&1 || true
+      if [ "$WAS" = host ]; then if [ -f "$DIR/data/shop.db.moved" ] && [ ! -f "$DIR/data/shop.db" ]; then mv "$DIR/data/shop.db.moved" "$DIR/data/shop.db"; fi; rm -f "$DIR/data/db.json"; dc down >/dev/null 2>&1 || true
       elif [ -f "$DIR/data/db.json.moved" ]; then rm -f "$DIR/data/shop.db" "$DIR/data/shop.db-wal" "$DIR/data/shop.db-shm"; mv "$DIR/data/db.json.moved" "$DIR/data/db.json"; fi
       NOW="$WAS"; if [ "$WAS" = host ]; then chown -R "$RUN_USER:$RUN_USER" "$DIR/data" "$DIR/backups"; systemctl enable -q "$APP" "$APP-backup.timer"; systemctl start "$APP-backup.timer"; else chown -R 1000:1000 "$DIR/data" "$DIR/backups"; fi
     elif [ "$MODE" = docker ]; then if docker image inspect hiruneiikai-shop:old >/dev/null 2>&1; then docker tag hiruneiikai-shop:old hiruneiikai-shop; else dc build shop >/dev/null 2>&1 || true; fi; fi
@@ -469,7 +470,7 @@ fi
 if [ "$WEB" = nginx ]; then
   if [ "$BOX" = 1 ]; then
     CONFD="$DIR/nginx/conf.d" ngx="$DIR/nginx/nginx.conf"; mkdir -p "$CONFD" /var/www/html /etc/letsencrypt
-    printf 'worker_processes auto;\nworker_rlimit_nofile 20000;\npid /tmp/nginx.pid;\nevents { worker_connections 8192; }\nhttp {\n    include /etc/nginx/mime.types;\n    default_type application/octet-stream;\n    sendfile on;\n    keepalive_timeout 65;\n    server_tokens off;\n    access_log off;\n    error_log /dev/stderr warn;\n    include /etc/nginx/conf.d/*.conf;\n}\n' > "$ngx"
+    cp "$SRC/nginx/nginx.conf" "$ngx"
     if [ ! -f "$CONFD/$APP.conf" ] && [ -f /etc/nginx/conf.d/$APP.conf ]; then cp /etc/nginx/conf.d/$APP.conf "$CONFD/"; fi   # 从直接安装换过来的，域名设置接着用
   else
   CONFD=/etc/nginx/conf.d
@@ -545,7 +546,7 @@ upstream shop_up { server 127.0.0.1:$PORT; keepalive 64; keepalive_timeout 55s; 
     echo "    $ACME"; if [ -n "$W" ]; then echo "    if (\$host = $W) { return 301 https://$DOMAIN\$request_uri; }"; fi
     echo "    add_header Strict-Transport-Security \"max-age=15552000\" always;"; body; echo "}"; } > "$conf"; }
   prev="$(mktemp)"; if [ -f "$conf" ]; then cp "$conf" "$prev"; fi
-  web_test()  { if [ "$BOX" = 1 ]; then dc run --rm --no-deps -T web nginx -t -c /etc/nginx/nginx.conf; else nginx -t; fi; }
+  web_test()  { if [ "$BOX" = 1 ]; then dc run --rm --no-deps -T --entrypoint nginx web -t -c /etc/nginx/nginx.conf; else nginx -t; fi; }
   web_apply() { if [ "$BOX" = 1 ]; then dc up -d web && sleep 1 && dc exec -T web nginx -s reload; else systemctl enable -q nginx; systemctl reload-or-restart nginx; fi; }
   apply() { web_test >/tmp/$APP-nginx.log 2>&1 || { cat /tmp/$APP-nginx.log; if [ -s "$prev" ]; then cp "$prev" "$conf"; else rm -f "$conf"; fi; die "Nginx 配置没通过，已还原"; }; web_apply; }
   # 没绑域名时要当默认站点，Debian 自带的欢迎页会抢，先停用（只删链接，原文件还在）
@@ -554,7 +555,7 @@ upstream shop_up { server 127.0.0.1:$PORT; keepalive 64; keepalive_timeout 55s; 
   if [ "$BOX" = 0 ] && have getenforce && [ "$(getenforce)" = Enforcing ]; then setsebool -P httpd_can_network_connect 1 || warn "SELinux 设置失败，出现 502 时检查它"; fi
   # Nginx 在容器里时，证书由这个定时任务续
   renew_timer() {
-    printf '[Unit]\nDescription=Renew certificate\n[Service]\nType=oneshot\nWorkingDirectory=%s\nExecStart=%s renew --quiet --webroot -w /var/www/html\nExecStartPost=/bin/sh -c "docker compose --profile web exec -T web nginx -s reload"\n' "$DIR" "$(command -v docker) run --rm -v /etc/letsencrypt:/etc/letsencrypt -v /var/lib/letsencrypt:/var/lib/letsencrypt -v /var/www/html:/var/www/html certbot/certbot" > "/etc/systemd/system/$APP-cert.service"
+    printf '[Unit]\nDescription=Renew certificate\n[Service]\nType=oneshot\nWorkingDirectory=%s\nExecStart=%s renew --quiet --webroot -w /var/www/html\nExecStartPost=/bin/sh -c "docker compose exec -T web nginx -s reload"\n' "$DIR" "$(command -v docker) run --rm -v /etc/letsencrypt:/etc/letsencrypt -v /var/lib/letsencrypt:/var/lib/letsencrypt -v /var/www/html:/var/www/html certbot/certbot" > "/etc/systemd/system/$APP-cert.service"
     printf '[Unit]\nDescription=Renew certificate twice a day\n[Timer]\nOnCalendar=*-*-* 03,15:00:00\nRandomizedDelaySec=3600\nPersistent=true\n[Install]\nWantedBy=timers.target\n' > "/etc/systemd/system/$APP-cert.timer"
     systemctl daemon-reload; systemctl enable -q --now "$APP-cert.timer"
   }

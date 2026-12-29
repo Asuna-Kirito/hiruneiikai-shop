@@ -3,6 +3,7 @@ import { randomBytes } from 'node:crypto';
 import { networkInterfaces } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { dbUrl } from './src/db/url.js';
 import { run } from './src/run.js';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
@@ -15,11 +16,12 @@ if (!process.env.ADMIN_PASSWORD) {
   console.log('首次启动：已生成随机后台密码，写在 .env 的 ADMIN_PASSWORD 里，可自行修改后重启。');
 }
 
-const { PORT = '3000', HOST = '0.0.0.0', DATA_DIR = './data', ADMIN_USER = 'admin', ADMIN_PASSWORD, TRUST_PROXY, IMG_HOST = '', DB_URL = '' } = process.env;
+const { PORT = '3000', HOST = '0.0.0.0', DATA_DIR = './data', ADMIN_USER = 'admin', ADMIN_PASSWORD, TRUST_PROXY, IMG_HOST = '' } = process.env;
 const site = await run({
   port: Number(PORT), host: HOST, dataDir: path.resolve(root, DATA_DIR), adminUser: ADMIN_USER, adminPassword: ADMIN_PASSWORD, trustProxy: TRUST_PROXY === '1', imgHost: IMG_HOST.replace(/\/$/, ''),
   withSeed: false, // 从空的开始。要示例内容运行 node tools/demo.js
-  dbUrl: DB_URL, // 留空用 data/shop.db；mariadb://用户:密码@地址/shop 用 MariaDB
+  artFile: path.join(root, 'art', 'home.webp'),
+  dbUrl: dbUrl(), // 留空用 data/shop.db；mariadb://用户:密码@地址/shop 用 MariaDB
   autoBackup: true, // 隔几天一次、留几份，在后台「备份」里设
 }).catch((e) => {
   console.error(e.code === 'EADDRINUSE' ? `端口 ${PORT} 已被别的程序占用，请在 .env 里把 PORT 改成别的数字（例如 3100）再启动。` : e);

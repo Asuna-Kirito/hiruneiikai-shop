@@ -113,7 +113,7 @@ test('上传校验、暂停接单、标题转义', async (t) => {
 
 test('部署脚本和 Nginx 配置里，实时推送的地址和程序一致；打包清单里的文件都在', async () => {
   const { existsSync, readFileSync } = await import('node:fs'), read = (f) => readFileSync(new URL('../' + f, import.meta.url), 'utf8');
-  for (const f of ['deploy.sh', 'deploy/nginx.conf']) assert.match(read(f), /\/api\/\(admin\/\)\?stream/, f);
+  for (const f of ['deploy.sh', 'nginx/conf.d/shop.conf']) assert.match(read(f), /\/api\/\(admin\/\)\?stream/, f);
   for (const f of /const files = \[(.*?)\]/.exec(read('tools/pack.js'))[1].matchAll(/'([^']+)'/g)) assert.ok(existsSync(new URL('../' + f[1], import.meta.url)), f[1]);
-  for (const f of /^CODE="(.*?)"/m.exec(read('deploy.sh'))[1].split(' ')) assert.ok(existsSync(new URL('../' + f, import.meta.url)), f);
+  for (const f of /^CODE="(.*?)"/m.exec(read('deploy.sh'))[1].split(' ').filter((x) => x !== 'art')) assert.ok(existsSync(new URL('../' + f, import.meta.url)), f);
 });

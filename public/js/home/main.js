@@ -15,6 +15,7 @@ function render() {
   const id = deck?.id;
   document.title = tx(conf.site.name);
   foot.remove(); // 页脚住在最后一页里，重画前先拿出来
+  const cv = $('#paper'); if (cv) cv.dataset.base = conf.site.slides?.[0]?.image || '';
   const moved = renderPages(root);
   root.lastElementChild.querySelector('.page-in').append(foot);
   chrome('home');

@@ -6,6 +6,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { copyFileSync, existsSync, linkSync, mkdirSync, readdirSync, renameSync, rmSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { dbUrl } from '../src/db/url.js';
 import { openReader } from '../src/db/index.js';
 import { connect, dump, pointer } from '../src/db/transfer.js';
 
@@ -17,7 +18,7 @@ try {
   mkdirSync(dir, { recursive: true });
   const all = () => readdirSync(dir).filter((d) => /^\d{4}-\d\d-\d\dT/.test(d)).sort();
   for (const d of readdirSync(dir)) if (d.startsWith('.tmp') && Date.now() - statSync(path.join(dir, d)).mtimeMs > 36e5) rmSync(path.join(dir, d), { recursive: true, force: true }); // 上次断在半路的
-  const url = process.env.DB_URL || '', file = path.join(data, 'shop.db'), db = openReader(file, url);
+  const url = dbUrl(), file = path.join(data, 'shop.db'), db = openReader(file, url);
   let set = {}; try { set = JSON.parse(db.get("SELECT data FROM config WHERE k='backup'")?.data || '{}'); } catch { /* 很老的库没有这张表 */ }
   db.close();
   const { every = 7, keep = 2 } = set, last = all().at(-1), at = last ? Date.parse(last.replace(/T(\d\d)-(\d\d)-(\d\d)-(\d+)Z/, 'T$1:$2:$3.$4Z')) : 0;

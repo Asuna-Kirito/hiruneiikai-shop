@@ -2,6 +2,8 @@
   "name": "circle-stall-shop",
   "version": "1.0.0",
   "private": true,
+  "license": "MIT",
+  "author": "HIRUNEIIKAI (https://github.com/Asuna-Kirito)",
   "type": "module",
   "description": "社团宣传主页 + 摊位扫码下单，零 npm 依赖",
   "engines": {

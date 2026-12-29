@@ -4,6 +4,7 @@ ARG NODE=26.15.1
 FROM node:${NODE}-alpine AS build
 WORKDIR /app
 COPY . .
+RUN mkdir -p art
 RUN if [ -f build/manifest.json ]; then echo "用现成的前端"; else npm ci --no-audit --no-fund && node tools/build.js; fi
 
 FROM node:${NODE}-alpine
@@ -12,6 +13,7 @@ WORKDIR /app
 ENV NODE_ENV=production HOST=0.0.0.0 PORT=3000 DATA_DIR=/data ENV_FILE=/data/.env TZ=Asia/Shanghai
 COPY package.json server.js ./
 COPY --from=build /app/build ./build
+COPY --from=build /app/art ./art
 COPY src ./src
 COPY public ./public
 COPY private ./private

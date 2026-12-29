@@ -3,6 +3,8 @@ import { $, $$, cost, html, icon, patch, patchSelf, put, raw } from '/js/lib/dom
 import { store } from '/js/lib/store.js';
 import { swap } from '/js/lib/motion.js';
 import { conf, hd } from '/js/lib/site.js';
+import { far } from '/js/lib/far.js';
+import { small } from '/js/lib/ui.js';
 import { eventDays, eventPlace, linksOf, soldOut, tile } from '/js/lib/goods.js';
 import { t, tx } from '/js/lib/i18n.js';
 import { changed, countOf, event, FAV, getEditing, getFav, inMode, keepFilter, modeOf, onCart, PATHS, product, S, setEvent } from '/js/shop/state.js';
@@ -16,7 +18,7 @@ let openSpec = 0, city = '', shown = ''; // shown：上次画的是哪一批，�
 /* ---------- 头部：标题带放动画；工具条左边切换和分类，右边搜索、排序、我的订单 ---------- */
 export function drawHead() {
   const e = event(), edit = getEditing(), multi = S.events.length > 1 && !edit, choosing = S.mode === 'pickup' && S.products && !e; // 还没选展会时，分类和搜索没有意义
-  if (!$('.hd', $('#band'))) { put($('#band'), hd(t('商店'), 'SHOP')); $('.hd', $('#band')).classList.add('in'); }
+  if (!$('.hd', $('#band'))) { put($('#band'), hd(t('商店'), 'SHOP')); const top = conf.site.slides?.[0]?.image; if (top) $('#band').style.setProperty('--art', `url("${far(small(top))}")`); $('.hd', $('#band')).classList.add('in'); }
   document.title = tx(conf.site.name);
   // 场次条：只有一场、又没填时间地点时不显示，免得和左边的“现场取货”重复
   const info = e ? [eventDays(e), eventPlace(e), tx(e.hours)].filter(Boolean) : [];

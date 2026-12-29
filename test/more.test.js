@@ -6,6 +6,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { readFile } from 'node:fs/promises';
 import { boot, code, day, PASS, PNG } from './helpers.js';
 import { openDb } from '../src/db/index.js';
 import { parseDoc } from '../src/domain/doc.js';
@@ -199,4 +200,14 @@ test('顾客要求删邮箱：只抹这一笔的，订单照常能取；没有�
 test('自己改过的隐私说明不动；没改过的旧版换成正式版', async (t) => {
   const s = await boot(t), { site, seen, privacy } = (await s.admin('GET', '/api/admin/settings')).json; assert.equal(site.pages[0].body, privacy); const { PRIVACY_V1 } = await import('../src/db/migrate.js'), { createSettings } = await import('../src/domain/settings.js'), put = (b) => s.app.db.run("UPDATE config SET data=? WHERE k='site'", JSON.stringify({ ...site, pages: [{ id: 'privacy', title: '隐私说明', body: b }] })); await s.admin('PUT', '/api/admin/site', { ...site, seen: seen.site });
   put(PRIVACY_V1); assert.deepEqual(createSettings(s.app.db, {}).getSite().pages[0], { id: 'privacy', title: '隐私政策', body: privacy }); put('我自己写的'); assert.equal(createSettings(s.app.db, {}).getSite().pages[0].body, '我自己写的');
+});
+
+test('安装包带的首屏图：第一次启动放好；自己传过的不动；后台删掉后不再冒出来', async (t) => {
+  const { mkdtempSync, writeFileSync, rmSync: rm } = await import('node:fs'), box = mkdtempSync(path.join(os.tmpdir(), 'art-')), artFile = path.join(box, 'home.webp'); t.after(() => rm(box, { recursive: true, force: true })); writeFileSync(artFile, PNG);
+  const s = await boot(t, { artFile }), get = async () => (await s.admin('GET', '/api/admin/settings')).json, a = await get(); assert.equal(a.site.slides.length, 1); assert.deepEqual(await readFile(path.join(s.dataDir, a.site.slides[0].image)), PNG); await s.admin('PUT', '/api/admin/site', { ...a.site, slides: [], seen: a.seen.site });
+  const { placeArt } = await import('../src/domain/art.js'), { createSettings } = await import('../src/domain/settings.js'); assert.equal(placeArt(s.app.db, createSettings(s.app.db, {}), s.dataDir, artFile), false); assert.equal((await get()).site.slides.length, 0);
+});
+test('数据库密码放在文件里也认', async () => { const { dbUrl } = await import('../src/db/url.js'), { writeFileSync, rmSync: rm } = await import('node:fs'), f = path.join(os.tmpdir(), 'pw-' + process.pid); writeFileSync(f, 'a/b@c\n'); assert.equal(dbUrl({ DB_URL: 'mariadb://shop@db:3306/shop', DB_PASSWORD_FILE: f }), 'mariadb://shop:a%2Fb%40c@db:3306/shop'); assert.equal(dbUrl({}), ''); rm(f); });
+test('示例脚本能放能清，图是现画的', async (t) => {
+  const { spawnSync } = await import('node:child_process'), { dbUrl } = await import('./db.js'), s = await boot(t), run = (...a) => spawnSync(process.execPath, ['tools/demo.js', ...a], { env: { ...process.env, DATA_DIR: s.dataDir, DB_URL: dbUrl(s.dataDir) }, encoding: 'utf8' }), r = run(); assert.equal(r.status, 0, r.stderr); const m = s.app.db.all('SELECT name, size FROM media'); assert.equal(m.length, 7); assert.ok(m.every((x) => x.size < 120000)); assert.equal(run('--remove').status, 0); assert.equal(s.app.db.get('SELECT COUNT(*) n FROM media').n, 0);
 });
