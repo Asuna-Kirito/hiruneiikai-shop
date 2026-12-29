@@ -65,7 +65,7 @@ POST /api/orders        请求头 X-Visitor-Id：浏览器生成的随机 ID（�
 | GET | `/api/admin/orders.csv`、`/stats?from=&to=&event=`、`/system` | |
 | GET POST | `/api/admin/products`，PUT DELETE `/products/:id`，PATCH `/products/:id/status`，PUT `/products/order`，POST `/products/drafts` | |
 | POST | `/api/admin/events`，PUT DELETE `/events/:id`，GET PUT `/events/:id/goods`，POST `/events/:id/copy`，PUT `/events/:id/accepting` | |
-| GET | `/api/admin/settings`，PUT `/site` `/accepting` `/follow` `/rules` | |
+| GET | `/api/admin/settings`，PUT `/site` `/accepting` `/follow` `/rules` `/poster` | `/poster` 是摊位海报的背景和位置，横版 `wide`、竖版 `tall` 分开 |
 | POST | `/api/admin/upload`，`/upload/:name/thumb?size=s`（或 `xs`），GET `/media?folder=&q=&before=`（`folder` 0 是没分类的，不写是全部；`before` 是上一页最后一张的 `时间_名字`），PATCH `/media/:name` `{original}`，DELETE `/media/:name`，POST `/media/move` `{names, folder}`。上传时 `?folder=` 直接放进文件夹 | |
 | GET POST | `/api/admin/folders` `{name, parent}`，PATCH DELETE `/folders/:id`。删文件夹时里面的东西挪到上一层 | |
 | GET | `/api/admin/feedback?done=1`，PATCH DELETE `/feedback/:id`，POST `/feedback/:id/reply` `{body}` 发回信。没开邮箱服务返回 `409 MAIL_OFF` | |

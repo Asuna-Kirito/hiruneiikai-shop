@@ -13,11 +13,12 @@ import { replyMail } from '../mail/templates.js';
 const BIG = 512 * 1024;
 export function adminSiteRoutes({ r, settings, media, feedback, mailer, live, audit, adm, pub, db, limiter, dataDir, backupDir, health, vitals, faults, guard, folders, about }) {
   r.add('GET', '/api/admin/stream', ({ req, res }) => adm.connect(req, res), 'staff');
-  const seen = () => Object.fromEntries(['site', 'follow', 'rules', 'tr'].map((k) => [k, settings.rev(k)])), same = (b, k, action) => sameVersion(db, b.seen, settings.rev(k), [action]);
-  r.add('GET', '/api/admin/settings', () => ({ site: settings.getSite(), follow: settings.getFollow(), rules: settings.getRules(), mail: settings.getMail().on, maint: settings.getMaint(), img: settings.getImg(), privacy: PRIVACY, feedback: feedback.open(), seen: seen() }));
+  const seen = () => Object.fromEntries(['site', 'follow', 'rules', 'tr', 'poster'].map((k) => [k, settings.rev(k)])), same = (b, k, action) => sameVersion(db, b.seen, settings.rev(k), [action]);
+  r.add('GET', '/api/admin/settings', () => ({ site: settings.getSite(), follow: settings.getFollow(), rules: settings.getRules(), poster: settings.getPoster(), mail: settings.getMail().on, maint: settings.getMaint(), img: settings.getImg(), privacy: PRIVACY, feedback: feedback.open(), seen: seen() }));
   r.add('PUT', '/api/admin/site', async ({ req }) => { const b = await readJson(req, BIG); same(b, 'site', '发布主页'); const site = settings.saveSite(b); live.siteChanged(); audit(req, '发布主页'); return { site, seen: settings.rev('site') }; });
   r.add('PUT', '/api/admin/accepting', async ({ req }) => { const { on } = await readJson(req); settings.setAccepting(on); live.siteChanged(); audit(req, on ? '开始接单' : '暂停接单', '全部'); return { ok: true }; });
   r.add('PUT', '/api/admin/follow', async ({ req }) => { const b = await readJson(req); same(b, 'follow', '修改关注链接'); const follow = settings.saveFollow(b); live.siteChanged(); audit(req, '修改关注链接'); return { follow, seen: settings.rev('follow') }; });
+  r.add('PUT', '/api/admin/poster', async ({ req }) => { const b = await readJson(req); same(b, 'poster', '修改摊位海报'); const poster = settings.savePoster(b); audit(req, '修改摊位海报'); return { poster, seen: settings.rev('poster') }; });
   r.add('PUT', '/api/admin/rules', async ({ req }) => { const b = await readJson(req); same(b, 'rules', '修改下单规则'); const rules = settings.saveRules(b); live.siteChanged(); audit(req, '修改下单规则'); return { rules, seen: settings.rev('rules') }; });
 
   /** 一键维护：开着时顾客只看得到维护页，后台和已登录的人照常 */

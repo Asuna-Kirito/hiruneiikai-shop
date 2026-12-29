@@ -63,7 +63,7 @@ export function createMedia(db, dir, settings, posts, folders) {
     async remove(name) {
       if (!exists(name)) throw new HttpError(404, 'NOT_FOUND', '图片不存在');
       const url = '/uploads/' + name;
-      if (JSON.stringify([settings.getSite(), settings.getFollow(), settings.getPostTpl()]).includes(url) || posts.uses(url) || db.get("SELECT 1 FROM products WHERE status<>'deleted' AND instr(images, ?)", url) || db.get("SELECT 1 FROM skus k JOIN products p ON p.id=k.product_id WHERE k.deleted=0 AND p.status<>'deleted' AND k.image=?", url)) {
+      if (JSON.stringify([settings.getSite(), settings.getFollow(), settings.getPoster(), settings.getPostTpl()]).includes(url) || posts.uses(url) || db.get("SELECT 1 FROM products WHERE status<>'deleted' AND instr(images, ?)", url) || db.get("SELECT 1 FROM skus k JOIN products p ON p.id=k.product_id WHERE k.deleted=0 AND p.status<>'deleted' AND k.image=?", url)) {
         const p = db.get("SELECT p.name FROM products p WHERE p.status<>'deleted' AND (instr(p.images, ?) OR EXISTS (SELECT 1 FROM skus k WHERE k.product_id=p.id AND k.deleted=0 AND k.image=?)) LIMIT 1", url, url);
         throw new HttpError(409, 'IN_USE', p ? `商品「${p.name}」正在用` : posts.uses(url) ? '有公告正在用' : '主页或设置里正在用');
       }

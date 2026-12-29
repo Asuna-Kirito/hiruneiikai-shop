@@ -46,6 +46,18 @@ export function parsePlace(v, ids) {
   }
   return out;
 }
+/* 摊位海报。横版 wide、竖版 tall 分开存：art 背景图（空的用主页第一张），bx by 露出图的哪一块（%），z 放大到百分之几，veil 要不要压一层深色；
+   qr 二维码、name 社名、tag 展会和摊位号：x y 是挪了纸宽纸高的百分之几，s 是放大到百分之几。没调过的不存 */
+export function parsePoster(v) {
+  const num = (x, lo, hi, d) => { if (x === undefined || x === null) return d; if (typeof x !== 'number' || !Number.isFinite(x) || x < lo || x > hi) throw bad('海报位置不正确'); return Math.round(x * 10) / 10; }, out = {};
+  for (const k of ['wide', 'tall']) {
+    const p = v?.[k]; if (!p || typeof p !== 'object') continue;
+    const o = { art: image(p.art, '海报背景'), bx: num(p.bx, 0, 100, 58), by: num(p.by, 0, 100, 30), z: num(p.z, 100, 400, 100), veil: p.veil !== false };
+    for (const n of ['qr', 'name', 'tag']) { const q = p[n]; if (!q || typeof q !== 'object') continue; const r = { x: num(q.x, -100, 100, 0), y: num(q.y, -100, 100, 0), s: num(q.s, 40, 200, 100) }; if (r.x || r.y || r.s !== 100) o[n] = r; }
+    if (o.art || o.bx !== 58 || o.by !== 30 || o.z !== 100 || !o.veil || o.qr || o.name || o.tag) out[k] = o;
+  }
+  return out;
+}
 /** 主页板块。加新类型：这里加校验，public/js/home/blocks.js 加渲染，private/js/home.js 加表单 */
 const BLOCKS = {
   goods: () => ({}),
@@ -199,6 +211,9 @@ export function createSettings(db, posts) {
     write('maint', m);
     return m;
   }
+  /* ---------- 摊位海报 ---------- */
+  const getPoster = () => read('poster', {});
+  function savePoster(b) { const p = parsePoster(b); write('poster', p); return p; }
   /* ---------- 图片：要不要留原图 ---------- */
   const getImg = () => read('img', { keep: false });
   function saveImg(b) { if (typeof b.keep !== 'boolean') throw bad('开关不正确'); write('img', { keep: b.keep }); return getImg(); }
@@ -239,7 +254,7 @@ export function createSettings(db, posts) {
     return a;
   }
   return {
-    getPostTpl, savePostTpl, dropPostTpl, getBackup, saveBackup,
+    getPoster, savePoster, getPostTpl, savePostTpl, dropPostTpl, getBackup, saveBackup,
     getMaint, setMaint, getImg, saveImg, getTpl, saveTpl, getAuto, saveAuto,
     rev, getSite, getRules, getFollow, getMail, getTr, saveTr, mergeTr, autoTr, getPublic, saveSite, saveRules, saveFollow, saveMail, openQq,
     setAccepting(on) { if (typeof on !== 'boolean') throw bad('接单开关不正确'); write('site', { ...getSite(), acceptingOrders: on }); },

@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createAbout } from '../src/domain/about.js';
 import { VERSION } from '../src/db/migrate.js';
-import { boot, PASS } from './helpers.js';
+import { boot, PASS, PNG } from './helpers.js';
 
 const MAIL = { on: true, host: 'smtp.example.com', port: 465, user: '', pass: 'secret', from: 'noreply@example.com', siteUrl: 'https://shop.example.com' };
 const until = async (fn) => { for (let i = 0; i < 300; i++) { const x = await fn(); if (x) return x; await new Promise((r) => setTimeout(r, 10)); } throw new Error('等不到'); };
@@ -41,4 +41,10 @@ test('缩略图：类型按内容认、能 304；小图写坏了给大一档的�
 });
 test('用邮箱登录不分大小写；用户名还是要一字不差', async (t) => {
   const s = await boot(t); await s.admin('PUT', '/api/admin/me/email', { email: 'Boss@Example.com' }); for (const n of ['boss@example.com', 'Boss@example.com', ' BOSS@EXAMPLE.COM ']) assert.ok(await s.login(n, PASS), n);
+});
+test('海报背景和位置：横竖分开存；超范围、外链图不收；没调过的不存；用着的背景图删不掉', async (t) => {
+  const s = await boot(t), url = (await s.admin('POST', '/api/admin/upload?name=bg.png', PNG, { 'Content-Type': 'image/png' })).json.url, get = async () => (await s.admin('GET', '/api/admin/settings')).json, put = async (b, seen) => s.admin('PUT', '/api/admin/poster', { ...b, seen: seen ?? (await get()).seen.poster }); assert.deepEqual((await get()).poster, {});
+  const r = await put({ wide: { art: url, bx: 50, by: 50, z: 120, veil: false, qr: { x: 3.33, y: 0, s: 80 }, name: { x: 0, y: 0, s: 100 }, 坏: 1 }, tall: { art: '', bx: 58, by: 30, z: 100, veil: true } }); assert.equal(r.status, 200); assert.deepEqual((await get()).poster, { wide: { art: url, bx: 50, by: 50, z: 120, veil: false, qr: { x: 3.3, y: 0, s: 80 } } });
+  for (const w of [{ art: 'https://a.example.com/x.png' }, { z: 50 }, { bx: 101 }, { qr: { x: 'a' } }, { qr: { s: 5 } }]) assert.equal((await put({ wide: w })).status, 400, JSON.stringify(w)); assert.equal((await put({}, 'old')).status, 409, '别人刚改过');
+  assert.equal((await s.admin('DELETE', '/api/admin/media/' + url.split('/').pop())).status, 409); assert.ok(!JSON.stringify((await s.guest('GET', '/api/site')).json).includes('"poster"')); await put({}); assert.equal((await s.admin('DELETE', '/api/admin/media/' + url.split('/').pop())).status, 200);
 });

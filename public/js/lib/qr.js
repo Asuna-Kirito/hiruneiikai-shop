@@ -38,32 +38,62 @@ export async function artQr(text, px = 720) {
 }
 /** 毫米 → 像素。默认 300 dpi，特别大的降一点：手机浏览器的画布最大约 1600 万像素 */
 export function pixels(w, h) { const dpi = Math.min(300, Math.sqrt(16.5e6 / (w * h / 645.16))); return [Math.round(w / 25.4 * dpi), Math.round(h / 25.4 * dpi)]; }
-/** 摊位海报。w h 是毫米，横的竖的都行，版面自己排 */
-export async function poster(text, { name, sub, event, when, booth, tip = '扫码下单', note = '到摊位报四位取件码，付款取货', art, w = 148, h = 210 }) {
-  const [PW, PH] = pixels(w, h), c = Object.assign(document.createElement('canvas'), { width: PW, height: PH }), g = c.getContext('2d'), F = (px) => `400 ${px}px Slant, SlantFull, 'PingFang SC', 'Microsoft YaHei', sans-serif`, N = (px) => `italic 700 ${px}px Chakra, Slant, SlantFull, sans-serif`;
+/** 海报分横竖两种版面：横的二维码在右边，竖的在下面 */
+export const isWide = (w, h) => h / w < .9;
+/** 背景的默认值：露出图的哪一块、放多大、压不压深色 */
+export const BACK = { art: '', bx: 58, by: 30, z: 100, veil: true };
+let shot = ['', null]; // 调位置时一秒要画好多次，图只读一次
+async function photo(src) {
+  if (shot[0] === src) return shot[1];
+  const i = new Image(); i.src = src; const ok = await i.decode().then(() => true, () => false); if (ok) shot = [src, i]; return ok ? i : null;
+}
+/** 摊位海报。w h 是毫米，横的竖的都行，版面自己排；lay 是调过的背景和位置，见 settings.js 的 parsePoster。max 限制长边像素，调位置时用小的才跟得上手。
+    画好的画布上带着 boxes（每一块在哪，按纸的比例）、slack（背景还能挪多少）、code（二维码多少毫米宽） */
+export async function poster(text, { name, sub, event, when, booth, tip = '扫码下单', note = '到摊位报四位取件码，付款取货', art, w = 148, h = 210, lay = {}, max = 0 }) {
+  let [PW, PH] = pixels(w, h); if (max) { const f = Math.min(1, max / Math.max(PW, PH)); PW = Math.round(PW * f); PH = Math.round(PH * f); }
+  const c = Object.assign(document.createElement('canvas'), { width: PW, height: PH }), g = c.getContext('2d'), F = (px) => `400 ${px}px Slant, SlantFull, 'PingFang SC', 'Microsoft YaHei', sans-serif`, N = (px) => `italic 700 ${px}px Chakra, Slant, SlantFull, sans-serif`;
   await Promise.all(['400 60px Slant', '400 60px SlantFull', 'italic 700 60px Chakra'].map((f) => document.fonts.load(f, [name, sub, event, booth, when, tip, note, '摊位'].join('')).catch(() => {})));
   // 统一按一套单位排：竖版宽 1748，横版高 1240，最后整体缩放
-  const flat = h / w < .9, k = flat ? PH / 1240 : PW / 1748, W = PW / k, H = PH / k; g.scale(k, k); g.lineJoin = 'round';
+  const flat = isWide(w, h), k = flat ? PH / 1240 : PW / 1748, W = PW / k, H = PH / k, B = { ...BACK, ...lay }; g.scale(k, k); g.lineJoin = 'round';
   const S = flat ? Math.min(860, W * .5) : Math.max(480, Math.min(1300, H - 1050)), X = flat ? W - S - 90 : (W - S) / 2, Y = flat ? (1240 - S - 210) / 2 : H - 350 - S, room = flat ? X - 150 : W - 200; // room：左边文字能用多宽
   g.fillStyle = '#26305f'; g.fillRect(0, 0, W, H);
-  const i = new Image(); i.src = art || own();
-  if (await i.decode().then(() => true, () => false)) {
-    const ah = flat ? H : Math.min(H, Y + 350), z = Math.max(W / i.naturalWidth, ah / i.naturalHeight), iw = i.naturalWidth * z, ih = i.naturalHeight * z; g.save(); g.beginPath(); g.rect(0, 0, W, ah); g.clip(); g.drawImage(i, -(iw - W) * .58, -(ih - ah) * .3, iw, ih); g.restore();
-    const v = flat ? g.createLinearGradient(0, H * .35, 0, H) : g.createLinearGradient(0, Y - 330, 0, ah); v.addColorStop(0, 'rgb(38 48 95 / 0)'); v.addColorStop(1, flat ? 'rgb(38 48 95 / .8)' : '#26305f'); g.fillStyle = v; g.fillRect(0, 0, W, ah);
+  const i = await photo(B.art || art || own()) || await photo(own());
+  if (i) {
+    const ah = flat || !B.veil ? H : Math.min(H, Y + 350), z = Math.max(W / i.naturalWidth, ah / i.naturalHeight) * B.z / 100, iw = i.naturalWidth * z, ih = i.naturalHeight * z; g.save(); g.beginPath(); g.rect(0, 0, W, ah); g.clip(); g.drawImage(i, -(iw - W) * B.bx / 100, -(ih - ah) * B.by / 100, iw, ih); g.restore(); c.slack = [(iw - W) / W, (ih - ah) / H];
+    if (B.veil) { const v = flat ? g.createLinearGradient(0, H * .35, 0, H) : g.createLinearGradient(0, Y - 330, 0, ah); v.addColorStop(0, 'rgb(38 48 95 / 0)'); v.addColorStop(1, flat ? 'rgb(38 48 95 / .8)' : '#26305f'); g.fillStyle = v; g.fillRect(0, 0, W, ah); }
   }
-  const fit = (t, font, px, max) => { while ((g.font = font(px)) && g.measureText(t).width > max && px > 20) px -= 2; return px; };
-  const big = (t, x, y, px, font) => { px = fit(t, font, px, room); g.lineWidth = px * .16; g.strokeStyle = '#fff'; g.strokeText(t, x, y); const l = g.createLinearGradient(x, 0, x + g.measureText(t).width, 0); l.addColorStop(0, '#ef4d8d'); l.addColorStop(1, '#3f8fe8'); g.fillStyle = l; g.fillText(t, x, y); return px; };
-  g.textAlign = 'left'; g.textBaseline = 'alphabetic'; const L = flat ? 70 : 96, top = flat ? 150 : 170, px = fit(name, F, top, room); big(name, L, 80 + px, px, F); if (sub) big(sub, L + 6, 80 + px + px * .59, px * .46, N);
+  c.slack ??= [0, 0]; c.boxes = {};
+  /** 一块一块画。调过位置的，绕自己的中心放大、再挪过去；挪出纸外的拉回来 */
+  const part = async (id, [x, y, bw, bh], draw) => {
+    const p = lay[id], s = p ? Math.min(p.s / 100, W / bw, H / bh) : 1; let nx = x + bw * (1 - s) / 2, ny = y + bh * (1 - s) / 2;
+    if (p) { nx = Math.max(0, Math.min(W - bw * s, nx + p.x / 100 * W)); ny = Math.max(0, Math.min(H - bh * s, ny + p.y / 100 * H)); }
+    g.save(); g.translate(nx, ny); g.scale(s, s); g.translate(-x, -y); await draw(s); g.restore(); c.boxes[id] = [nx / W, ny / H, bw * s / W, bh * s / H];
+  };
+  const fit = (t, font, px, most) => { while ((g.font = font(px)) && g.measureText(t).width > most && px > 20) px -= 2; return px; }, long = (t, font) => { g.font = font; return g.measureText(t).width; };
+  const big = (t, x, y, px, font) => { px = fit(t, font, px, room); g.lineWidth = px * .16; g.strokeStyle = '#fff'; g.strokeText(t, x, y); const l = g.createLinearGradient(x, 0, x + g.measureText(t).width, 0); l.addColorStop(0, '#ef4d8d'); l.addColorStop(1, '#3f8fe8'); g.fillStyle = l; g.fillText(t, x, y); };
+  const L = flat ? 70 : 96, px = fit(name, F, flat ? 150 : 170, room), sp = sub ? fit(sub, N, px * .46, room) : 0;
+  await part('name', [L - px * .08, 80 + px * .1, Math.max(long(name, F(px)), sub ? 6 + long(sub, N(sp)) : 0) + px * .16, px * (sub ? 1.65 : 1.1)], () => { g.textAlign = 'left'; g.textBaseline = 'alphabetic'; big(name, L, 80 + px, px, F); if (sub) big(sub, L + 6, 80 + px + px * .59, px * .46, N); });
   // 斜切的标签：哪一场、摊位号
   const tag = (x, y, wide, tall, fill) => { g.save(); g.translate(x, y); g.transform(1, 0, -.12, 1, 0, 0); g.fillStyle = fill; g.fillRect(12, 0, wide, tall); g.restore(); };
-  g.textBaseline = 'middle'; const line = [event, when].filter(Boolean).join('  '), ly = flat ? H - 200 : Y - 190;
-  if (line) { fit(line, F, 74, room - 130); tag(L, ly, g.measureText(line).width + 130, 124, '#fff'); g.fillStyle = '#27336f'; g.fillText(line, L + 58, ly + 66); }
-  if (booth) { const bp = fit(booth, N, 96, Math.min(room, 900) - 260), w3 = g.measureText(booth).width; g.font = F(60); const w4 = g.measureText('摊位').width, bw = w3 + w4 + 130, bx = flat ? L : W - 96 - bw, by = ly - 170; tag(bx, by, bw, 134, '#ffcf5c'); g.fillStyle = '#27336f'; g.fillText('摊位', bx + 44, by + 70); g.font = N(bp); g.fillText(booth, bx + 64 + w4, by + 72); }
-  // 白卡片，切角
-  const cut = S * .054, m = S * .035; g.save(); g.shadowColor = 'rgb(10 14 40 / .45)'; g.shadowBlur = 70 * k; g.shadowOffsetY = 24 * k; g.beginPath(); for (const [a, b] of [[X + cut, Y], [X + S, Y], [X + S, Y + S - cut], [X + S - cut, Y + S], [X, Y + S], [X, Y + cut]]) g.lineTo(a, b); g.closePath(); const e = g.createLinearGradient(X, Y, X + S, Y + S); e.addColorStop(0, '#ffb3d2'); e.addColorStop(1, '#9fd4ff'); g.fillStyle = e; g.fill(); g.restore();
-  await paintQr(g, text, X + m, Y + m, S - m * 2);
-  g.fillStyle = '#ffb3d2'; g.beginPath(); g.moveTo(X + m, Y + m); g.lineTo(X + m + m * .75, Y + m); g.lineTo(X + m, Y + m + m * .75); g.fill(); // 切角在留白里，不碰到码
-  g.textAlign = 'center'; g.textBaseline = 'alphabetic'; const mid = X + S / 2, wide = flat ? S + 60 : W - 160; g.fillStyle = '#fff'; fit(tip, F, flat ? 92 : 120, wide); g.fillText(tip, mid, Y + S + (flat ? 112 : 132)); g.fillStyle = '#cfe6ff'; fit(note, F, flat ? 42 : 54, wide); g.fillText(note, mid, Y + S + (flat ? 178 : 215));
+  const line = [event, when].filter(Boolean).join('  '), ly = flat ? H - 200 : Y - 190;
+  if (line || booth) {
+    const lp = line && fit(line, F, 74, room - 130), lw = line ? long(line, F(lp)) + 130 : 0, bp = booth && fit(booth, N, 96, Math.min(room, 900) - 260), w3 = booth ? long(booth, N(bp)) : 0, w4 = long('摊位', F(60)), bw = booth ? w3 + w4 + 130 : 0, bx = flat ? L : W - 96 - bw, by = ly - 170;
+    const x0 = Math.min(line ? L : bx, booth ? bx : L) - 6, x1 = Math.max(line ? L + lw : 0, booth ? bx + bw : 0) + 12, y0 = booth ? by : ly, y1 = line ? ly + 124 : by + 134;
+    await part('tag', [x0, y0, x1 - x0, y1 - y0], () => {
+      g.textAlign = 'left'; g.textBaseline = 'middle';
+      if (line) { tag(L, ly, lw, 124, '#fff'); g.font = F(lp); g.fillStyle = '#27336f'; g.fillText(line, L + 58, ly + 66); }
+      if (booth) { tag(bx, by, bw, 134, '#ffcf5c'); g.fillStyle = '#27336f'; g.font = F(60); g.fillText('摊位', bx + 44, by + 70); g.font = N(bp); g.fillText(booth, bx + 64 + w4, by + 72); }
+    });
+  }
+  // 二维码最后画，别的字压不到它。白卡片，切角
+  const cut = S * .054, m = S * .035, wide = flat ? S + 60 : W - 160, tp = fit(tip, F, flat ? 92 : 120, wide), np = fit(note, F, flat ? 42 : 54, wide), qw = Math.max(S, long(tip, F(tp)), long(note, F(np))) + 12;
+  await part('qr', [X + S / 2 - qw / 2, Y, qw, S + (flat ? 195 : 235)], async (s) => {
+    g.save(); g.shadowColor = 'rgb(10 14 40 / .45)'; g.shadowBlur = 70 * k * s; g.shadowOffsetY = 24 * k * s; g.beginPath(); for (const [a, b] of [[X + cut, Y], [X + S, Y], [X + S, Y + S - cut], [X + S - cut, Y + S], [X, Y + S], [X, Y + cut]]) g.lineTo(a, b); g.closePath(); const e = g.createLinearGradient(X, Y, X + S, Y + S); e.addColorStop(0, '#ffb3d2'); e.addColorStop(1, '#9fd4ff'); g.fillStyle = e; g.fill(); g.restore();
+    await paintQr(g, text, X + m, Y + m, S - m * 2); c.code = (S - m * 2) * s / W * w;
+    g.fillStyle = '#ffb3d2'; g.beginPath(); g.moveTo(X + m, Y + m); g.lineTo(X + m + m * .75, Y + m); g.lineTo(X + m, Y + m + m * .75); g.fill(); // 切角在留白里，不碰到码
+    g.textAlign = 'center'; g.textBaseline = 'alphabetic'; const mid = X + S / 2, words = (t, y, size, color) => { g.font = F(size); if (!B.veil || lay.qr) { g.lineWidth = size * .2; g.strokeStyle = '#27336f'; g.strokeText(t, mid, y); } g.fillStyle = color; g.fillText(t, mid, y); }; // 没有深色垫着时描个边，浅色背景上也看得清
+    words(tip, Y + S + (flat ? 112 : 132), tp, '#fff'); words(note, Y + S + (flat ? 178 : 215), np, '#cfe6ff');
+  });
   return c;
 }
 /** 画布 → PDF，一页一张，纸张大小就是选的毫米数，打印店直接能用 */
