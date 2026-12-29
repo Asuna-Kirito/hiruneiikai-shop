@@ -1,28 +1,21 @@
 # 启动：mkdir -p data backups && sudo chown 1000:1000 data backups && docker compose up -d --build
 # 初始密码：docker compose exec shop cat /data/.env
 # 更新：换上新代码，再运行一次 docker compose up -d --build。数据在 ./data，不会动
-x-shop: &shop
-  build: .
-  image: hiruneiikai-shop
-  restart: unless-stopped
-  init: true
-  read_only: true
-  tmpfs: ["/tmp:size=64m"]
-  cap_drop: [ALL]
-  security_opt: ["no-new-privileges:true"]
-  volumes: ["./data:/data", "./backups:/app/backups"]
-  logging: { driver: json-file, options: { max-size: "10m", max-file: "3" } }
-
 services:
   shop:
-    <<: *shop
+    build: .
+    image: hiruneiikai-shop
+    restart: unless-stopped
+    init: true
+    read_only: true
+    tmpfs: ["/tmp:size=64m"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    volumes: ["./data:/data", "./backups:/app/backups"]
+    logging: { driver: json-file, options: { max-size: "10m", max-file: "3" } }
     # 只开给本机，前面用 Nginx 或 Caddy 加 HTTPS。没有反向代理、想直接用 IP 访问时，改成 "80:3000" 并把 TRUST_PROXY 改成 "0"
     ports: ["127.0.0.1:3000:3000"]
     environment: { TRUST_PROXY: "1", IMG_HOST: "${IMG_HOST:-}" }
     stop_grace_period: 15s
     mem_limit: 768m
-  backup:
-    <<: *shop
-    depends_on: { shop: { condition: service_healthy } }
-    healthcheck: { test: ["CMD", "true"] }
-    command: ["sh", "-c", "while :; do node tools/backup.js; sleep 86400; done"]
+    # 备份由网站自己做，存在 ./backups。隔几天一次、留几份，在后台「备份」里设

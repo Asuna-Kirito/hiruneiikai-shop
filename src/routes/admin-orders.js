@@ -2,7 +2,8 @@
 import { bad, readJson } from '../lib/http.js';
 import { sendJson } from '../lib/send.js';
 
-export function adminOrderRoutes({ r, orders, reader, live, settings, catalog, db, audit, limiter }) {
+const SHOW = 10; // 操作记录、异常一次显示几条
+export function adminOrderRoutes({ r, orders, reader, live, settings, catalog, db, audit, limiter, faults }) {
   const filter = (req, query) => ({
     q: (query.get('q') || '').slice(0, 100), shelf: query.get('shelf') || '', status: query.get('status') || '', sort: query.get('sort') || 'new', event: Number(query.get('event')) || 0,
     from: Number(query.get('from')) || 0, to: Number(query.get('to')) || 0, product: Number(query.get('product')) || 0, page: Number(query.get('page')) || 1, scope: req.user.events,
@@ -48,6 +49,7 @@ export function adminOrderRoutes({ r, orders, reader, live, settings, catalog, d
     audit(req, '删除订单', done.length === 1 ? `${done[0].orderNo} ${done[0].totalAmount / 100} 元` : `${done.length} 笔`);
     return { count: done.length };
   });
+  r.add('POST', '/api/admin/orders/:id/forget-mail', ({ req, params }) => { const order = orders.dropMail(Number(params.id), whoIs(req.user)); audit(req, '删除顾客邮箱', order.orderNo); live.orderChanged(order); return { order }; });
   r.add('GET', '/api/admin/orders.csv', async ({ req, res, query }) => {
     limiter.take('csv:' + req.user.id, 10, 60000);
     audit(req, '导出订单');
@@ -66,10 +68,19 @@ export function adminOrderRoutes({ r, orders, reader, live, settings, catalog, d
     const now = Date.now(), to = Number(query.get('to')) || now, from = Number(query.get('from')) || to - 7 * 864e5;
     if (!(from < to) || to - from > 1100 * 864e5) throw bad('时间范围不正确');
     const { lowStock } = settings.getRules();
-    return { ...await reader.call('stats', { from, to, event: Number(query.get('event')) || 0, scope: req.user.events }), from, to, lowStock, low: catalog.lowStock(lowStock, req.user.events) };
+    return { ...await reader.call('stats', { from, to, event: Number(query.get('event')) || 0, scope: req.user.events }), from, to, lowStock, archiveDays: settings.getRules().archiveDays, low: catalog.lowStock(lowStock, req.user.events) };
   }, 'lead');
   r.add('GET', '/api/admin/audit', ({ query }) => {
-    const before = Number(query.get('before')) || Number.MAX_SAFE_INTEGER, rows = db.all('SELECT id, at, who, action, detail, times FROM audit WHERE id<? ORDER BY id DESC LIMIT 41', before);
-    return { audit: rows.slice(0, 40), more: rows.length > 40 };
+    const before = Number(query.get('before')) || Number.MAX_SAFE_INTEGER, who = String(query.get('who') || '').slice(0, 30), rows = db.all(`SELECT id, at, who, action, detail, times FROM audit WHERE id<?${who ? ' AND who=?' : ''} ORDER BY id DESC LIMIT ${SHOW + 1}`, before, ...(who ? [who] : []));
+    return { audit: rows.slice(0, SHOW), more: rows.length > SHOW, ...(query.has('before') ? {} : { people: db.all("SELECT DISTINCT who FROM audit WHERE who<>'' ORDER BY who LIMIT 200").map((x) => x.who) }) };
+  }, 'super');
+  r.add('GET', '/api/admin/faults', ({ query }) => faults.list(Number(query.get('before')) || Number.MAX_SAFE_INTEGER, SHOW));
+  /** 三个月的操作记录导成 Excel：操作、订单经手、异常各一页 */
+  r.add('GET', '/api/admin/audit.xlsx', async ({ req, res, query }) => {
+    limiter.take('csv:' + req.user.id, 10, 60000);
+    const buf = await reader.call('book', { who: String(query.get('who') || '').slice(0, 30) }), day = new Date(Date.now() + 288e5).toISOString().slice(0, 10);
+    audit(req, '导出操作记录');
+    res.writeHead(200, { 'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'Cache-Control': 'no-store', 'Content-Length': buf.length, 'Content-Disposition': `attachment; filename="log-${day}.xlsx"; filename*=UTF-8''${encodeURIComponent('操作记录')}-${day}.xlsx` });
+    res.end(buf);
   }, 'super');
 }

@@ -9,7 +9,7 @@ import { findMail, orderMail } from '../mail/templates.js';
 const MIN = 60000, HOUR = 60 * MIN;
 const sha = (s) => createHash('sha256').update(String(s ?? '')).digest();
 
-export function publicRoutes({ r, orders, settings, users, feedback, limiter, mailer, pub, live, ipTag, adm }) {
+export function publicRoutes({ r, faults, orders, settings, users, feedback, limiter, mailer, pub, live, ipTag, adm }) {
   r.add('GET', '/api/site', ({ req, res }) => sendJson(req, res, 200, settings.getPublic(), { 'Cache-Control': 'no-cache' }));
   r.add('GET', '/api/catalog', ({ req, res }) => send(req, res, 200, 'application/json; charset=utf-8', live.catalogJson(), { 'Cache-Control': 'no-cache' }));
   r.add('GET', '/api/sync', async ({ req, res, query }) => send(req, res, 200, 'application/json; charset=utf-8', await live.sync(query.get('lang') || 'zh-CN', query.get('c'), query.get('s')), { 'Cache-Control': 'no-cache' }));
@@ -118,6 +118,12 @@ export function publicRoutes({ r, orders, settings, users, feedback, limiter, ma
     const out = settings.openQq(answer);
     if (!out) { limiter.hit('qq:' + ip, 10 * MIN); throw new HttpError(403, 'WRONG_ANSWER', '不对哦，再想想'); }
     return out;
+  });
+  /** 顾客页面上的脚本报错。只收一行文字，数量有上限 */
+  r.add('POST', '/api/oops', async ({ req, ip }) => {
+    const { text, page } = await readJson(req, 4096);
+    if (typeof text === 'string' && text && limiter.quiet('oops:' + ip, 20, HOUR) && limiter.quiet('oops-all', 300, HOUR)) faults.add('顾客页面报错', `${String(page || '').replace(/[^\w/#-]/g, '').slice(0, 40)} ${text.slice(0, 300)}`);
+    return { ok: true };
   });
   r.add('POST', '/api/feedback', async ({ req, ip }) => {
     const b = await readJson(req);

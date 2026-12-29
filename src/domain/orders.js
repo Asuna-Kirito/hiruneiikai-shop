@@ -261,6 +261,8 @@ export function createOrders(db, events, { pickCode = () => pad4(randomInt(10000
     return ids.length;
   });
   /** 订单结束一段时间后，抹掉邮箱：找回早就用不上了，留着只有泄露的风险。返回这一批抹了几笔 */
+  /** 顾客要求删掉邮箱：只抹这一笔的，订单照常 */
+  function dropMail(id, who) { if (!db.run("UPDATE orders SET email='', customer_label='' WHERE id=? AND email<>''", id).changes) throw bad('这笔订单没有邮箱'); log(id, who, '删除邮箱'); return view(db.get('SELECT * FROM orders WHERE id=?', id), { full: true }); }
   const forget = (before) => Number(db.run("UPDATE orders SET email='', customer_label='' WHERE id IN (SELECT id FROM orders WHERE email<>'' AND status<>'pending' AND updated_at<? LIMIT 300)", before).changes);
   /** 用幂等键找回：顾客提交后刷新或断网，没看到结果时用 */
   function recover(key) {
@@ -275,5 +277,5 @@ export function createOrders(db, events, { pickCode = () => pad4(randomInt(10000
     return view(o);
   }
   const contactOf = (id) => { const o = byId(id); return { email: o.email, lang: o.lang }; };
-  return { recover, replay, quote, create, update, lookup, byEmail, hintsByEmail, byEmailAndCode, byBoth, contactOf, removeItem, cancelByCustomer, cancelByAdmin, pickup, undoPickup, bulkCancel, archive, archiveAll, autoArchive, remove, squeeze, expire, purge, forget, view };
+  return { recover, replay, quote, create, update, lookup, byEmail, hintsByEmail, byEmailAndCode, byBoth, contactOf, removeItem, cancelByCustomer, cancelByAdmin, pickup, undoPickup, bulkCancel, archive, archiveAll, autoArchive, remove, squeeze, expire, purge, forget, dropMail, view };
 }

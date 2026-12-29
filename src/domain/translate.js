@@ -1,6 +1,6 @@
 /* 内容翻译。原文当键：同一个词只翻一次，商品、订单、票据里都能用。
    繁体由 OpenCC 自动转换（台湾用词）；英文、日文先用后台填的，再查常用词表，都没有就显示原文 */
-import { PRIVACY } from '../db/migrate.js';
+import { PRIVACY, PRIVACY_EN, PRIVACY_JA } from './privacy.js';
 import { known, norm } from './glossary.js';
 
 const han = (s) => typeof s === 'string' && /\p{Script=Han}/u.test(s);
@@ -52,7 +52,7 @@ export const DEFAULT_TR = {
     '画喜欢的星野，做能带回家的东西。\n色纸、插画本、立牌、徽章、镭射票。': 'We draw the Hoshino we love and make things you can take home.\nShikishi, art books, acrylic stands, badges and laser tickets.',
     '站内制品图版权完全归本社团所有，请勿转载或用于商业用途。': 'All artwork on this site belongs to our circle. Please do not repost it or use it commercially.',
     隐私说明: 'Privacy', 公告: 'News', 商店: 'Shop', 图集: 'Gallery', 关于: 'About', 关注: 'Follow', 发售: 'Release', 展会: 'Event', 更新: 'Update', 现场取货: 'Pick up at the booth',
-    [PRIVACY]: 'Email is optional and only used to find your order. No ads, never shared, and removed from our records automatically 30 days after the order is finished.\n\nAn order only holds what you bought, the pickup code and the time. We do not need your name or phone number.\n\nTo stop fake orders we store a network marker with each order. It cannot be turned back into an IP address.\n\nTo have your order removed sooner, send us the order number through “Report a problem”.',
+    [PRIVACY]: PRIVACY_EN, 隐私政策: 'Privacy Policy',
     色纸: 'Shikishi', 插画本: 'Art book', 镭射票: 'Laser ticket', 亚克力立牌: 'Acrylic stand', 马口铁徽章: 'Tin badge', 无料明信片: 'Free postcard', 纸制品: 'Paper goods', 周边: 'Goods', 无料: 'Free', 占位商品: 'Sample item',
     单张: 'Single', 签绘: 'Signed drawing', 单本: 'One copy', 特典版: 'Special edition', '一套 5 张': 'Set of 5', 'A 款': 'Type A', 'B 款': 'Type B', 一套: 'Set', 随机: 'Random', 默认: 'Standard',
   },
@@ -61,7 +61,7 @@ export const DEFAULT_TR = {
     '画喜欢的星野，做能带回家的东西。\n色纸、插画本、立牌、徽章、镭射票。': '好きなホシノを描いて、持ち帰れる形にしています。\n色紙、イラスト本、アクリルスタンド、缶バッジ、レーザーチケット。',
     '站内制品图版权完全归本社团所有，请勿转载或用于商业用途。': '掲載イラストの著作権はすべて当サークルに帰属します。無断転載・商用利用はご遠慮ください。',
     隐私说明: 'プライバシー', 公告: 'お知らせ', 商店: 'ショップ', 图集: 'ギャラリー', 关于: 'サークルについて', 关注: 'フォロー', 发售: '発売', 展会: 'イベント', 更新: '更新', 现场取货: '会場受取',
-    [PRIVACY]: 'メールアドレスは任意で、注文の確認にのみ使用します。広告は送らず、第三者にも提供しません。注文の完了から 30 日後に自動で削除されます。\n\n注文に残るのは購入内容・受取番号・日時だけです。お名前や電話番号は不要です。\n\nいたずら注文を防ぐため、接続元の目印を注文と一緒に保存します。そこから IP アドレスを復元することはできません。\n\n早めの削除をご希望の場合は「不具合を報告」から注文番号をお知らせください。',
+    [PRIVACY]: PRIVACY_JA, 隐私政策: 'プライバシーポリシー',
     色纸: '色紙', 插画本: 'イラスト本', 镭射票: 'レーザーチケット', 亚克力立牌: 'アクリルスタンド', 马口铁徽章: '缶バッジ', 无料明信片: '無料ポストカード', 纸制品: '紙もの', 周边: 'グッズ', 无料: '無料', 占位商品: 'サンプル商品',
     单张: '1枚', 签绘: '直筆イラスト', 单本: '1冊', 特典版: '特典付き', '一套 5 张': '5枚セット', 'A 款': 'Aタイプ', 'B 款': 'Bタイプ', 一套: 'セット', 随机: 'ランダム', 默认: '通常',
   },

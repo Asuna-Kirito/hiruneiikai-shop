@@ -217,6 +217,23 @@ CREATE TABLE IF NOT EXISTS audit (
 );
 CREATE INDEX IF NOT EXISTS ix_audit_at ON audit(at);
 
+-- 异常：程序报错、写库失败、有人猜密码……一样的合成一条
+CREATE TABLE IF NOT EXISTS faults (
+  id     INTEGER PRIMARY KEY AUTOINCREMENT,
+  at     INTEGER NOT NULL,
+  kind   TEXT    NOT NULL,
+  detail TEXT    NOT NULL DEFAULT '',
+  times  INTEGER NOT NULL DEFAULT 1
+);
+-- 服务器体征，十分钟一条，留 30 天
+CREATE TABLE IF NOT EXISTS vitals (
+  at     INTEGER PRIMARY KEY,
+  rss    INTEGER NOT NULL,
+  cpu    REAL    NOT NULL,
+  lag    REAL    NOT NULL,
+  online INTEGER NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS media (
   name       TEXT    PRIMARY KEY,                          -- 内容哈希.扩展名，同图只存一份
   original   TEXT    NOT NULL DEFAULT '',                  -- 原文件名，仅后台显示

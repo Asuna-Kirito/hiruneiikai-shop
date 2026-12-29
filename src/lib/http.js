@@ -13,7 +13,7 @@ export class Router {
   add(method, pattern, handler, role = 'admin') {
     const keys = [];
     const re = new RegExp('^' + pattern.replace(/:(\w+)/g, (_, k) => (keys.push(k), '([^/]+)')) + '$');
-    this.routes.push({ method, re, keys, handler, role });
+    this.routes.push({ method, re, keys, handler, role, name: method + ' ' + pattern.replace('/api/admin', '') });
   }
   match(method, pathname) {
     let pathHit = false;
@@ -22,7 +22,7 @@ export class Router {
       if (!m) continue;
       pathHit = true;
       if (r.method !== method) continue;
-      return { handler: r.handler, role: r.role, params: Object.fromEntries(r.keys.map((k, i) => [k, m[i + 1]])) };
+      return { handler: r.handler, role: r.role, name: r.name, params: Object.fromEntries(r.keys.map((k, i) => [k, m[i + 1]])) };
     }
     return pathHit ? { notAllowed: true } : null;
   }

@@ -99,13 +99,14 @@ test('商品模板：存、改、删；内容不对不收', async (t) => {
 });
 
 /* ---------- 维护 ---------- */
-test('一键维护：顾客的页面和接口都停，后台和登录着的人照常；开放后立刻恢复', async (t) => {
+test('一键维护：所有人的页面和接口都停，登录着后台的也一样；后台照常；点了预览才看得到；开放后立刻恢复', async (t) => {
   const s = await boot(t), { admin, guest } = s, p = await one(s), a = await buy(s, p); assert.equal((await admin('PUT', '/api/admin/maintenance', { on: true, text: '今晚 <b>10 点</b>恢复' })).status, 200);
   for (const u of ['/', '/shop', '/shop/online', '/news', '/closed']) { const r = await guest('GET', u); assert.equal(r.status, 503, u); assert.match(r.text, /网站升级中/); assert.match(r.text, /data-s="\d+"/); assert.match(r.text, /今晚 &#60;b&#62;10 点/); assert.ok(r.headers.get('retry-after')); assert.equal(r.headers.get('x-page'), null); }
   for (const [m, u, b] of [['GET', '/api/site'], ['GET', '/api/catalog'], ['GET', '/api/stream'], ['POST', '/api/orders', {}], ['POST', '/api/orders/lookup', { orderNo: a.orderNo }]]) assert.equal(code(await guest(m, u, b)), 'MAINTENANCE', u);
-  assert.equal((await admin('GET', '/')).status, 200); assert.equal((await admin('POST', `/api/admin/orders/${a.id}/pickup`, { version: 1 })).status, 200); assert.equal((await guest('GET', '/admin')).status, 200); assert.equal((await guest('GET', '/healthz')).status, 200); assert.match((await guest('GET', '/?lang=en')).text, /We are upgrading/);
+  assert.equal((await admin('GET', '/')).status, 503, '登录着的人直接打开网站，看到的也是维护页'); assert.equal((await admin('GET', '/api/site')).status, 503); admin.jar.peek = '1'; const see = await admin('GET', '/'); assert.equal(see.status, 200); assert.match(see.text, /只有你看得到/); assert.equal(see.headers.get('x-page'), null, '预览的页面不进离线缓存'); assert.equal((await admin('GET', '/api/site')).status, 200); assert.equal((await guest('GET', '/', undefined, { Cookie: 'peek=1' })).status, 503, '没登录，带上预览标记也没用'); assert.equal((await admin('GET', '/closed?end')).status, 503); assert.equal(admin.jar.peek, undefined); assert.equal((await admin('GET', '/?preview')).status, 200, '主页编辑器右边的预览'); assert.equal((await admin('GET', '/api/site', undefined, { Referer: s.base + '/admin' })).status, 200); assert.equal((await guest('GET', '/api/site', undefined, { Referer: s.base + '/admin' })).status, 503);
+  assert.equal((await admin('POST', `/api/admin/orders/${a.id}/pickup`, { version: 1 })).status, 200); assert.equal((await guest('GET', '/admin')).status, 200); assert.equal((await guest('GET', '/healthz')).status, 200); assert.match((await guest('GET', '/?lang=en')).text, /We are upgrading/);
   await admin('PUT', '/api/admin/maintenance', { on: false }); assert.equal((await guest('GET', '/')).status, 200); assert.equal((await guest('GET', '/closed')).status, 302); assert.equal((await guest('GET', '/api/site')).status, 200); assert.equal((await guest('PUT', '/api/admin/maintenance', { on: true })).status, 401);
-  assert.deepEqual((await admin('GET', '/api/admin/audit')).json.audit.slice(0, 2).map((x) => x.action), ['结束维护', '开始维护']);
+  assert.deepEqual((await admin('GET', '/api/admin/audit')).json.audit.slice(0, 3).map((x) => x.action), ['结束维护', '收款取货', '开始维护']);
 });
 test('不存在的网址给 404 页，不是跳回主页', async (t) => { const { guest } = await boot(t), r = await guest('GET', '/no/such', undefined, { Accept: 'text/html' }); assert.equal(r.status, 404); assert.match(r.text, /没有这个页面/); assert.equal((await guest('GET', '/no.js')).status, 404); });
 
@@ -162,10 +163,10 @@ test('猜密码：同一账号错十次就锁，换来源也不行；认得的�
 });
 
 /* ---------- 记录、图片 ---------- */
-test('操作记录：连着做同一件事并成一条；一次 40 条往下翻；三个月前的只留关键的', async (t) => {
+test('操作记录：连着做同一件事并成一条；一次 10 条往下翻；按人筛；满三个月全部删掉', async (t) => {
   const { admin, app } = await boot(t), site = (await admin('GET', '/api/admin/settings')).json.site; for (let i = 0; i < 5; i++) await admin('PUT', '/api/admin/site', site); const [x] = (await admin('GET', '/api/admin/audit')).json.audit; assert.deepEqual([x.action, x.times], ['发布主页', 5]);
-  const old = Date.now() - 100 * 864e5; for (let i = 0; i < 60; i++) app.db.run('INSERT INTO audit(at,who,action,detail) VALUES(?,?,?,?)', old, 'x', i % 2 ? '删除商品' : '登录', String(i)); const r = (await admin('GET', '/api/admin/audit')).json; assert.equal(r.audit.length, 40); assert.ok(r.more); const n = (await admin('GET', '/api/admin/audit?before=' + r.audit.at(-1).id)).json; assert.ok(n.audit[0].id < r.audit.at(-1).id);
-  await app.maintain(); assert.deepEqual(app.db.all("SELECT action, COUNT(*) n FROM audit WHERE at<=? GROUP BY action", old).map((y) => ({ ...y })), [{ action: '删除商品', n: 30 }]);
+  const old = Date.now() - 100 * 864e5; for (let i = 0; i < 60; i++) app.db.run('INSERT INTO audit(at,who,action,detail) VALUES(?,?,?,?)', old, 'x', i % 2 ? '删除商品' : '登录', String(i)); const r = (await admin('GET', '/api/admin/audit')).json; assert.equal(r.audit.length, 10); assert.ok(r.more); assert.ok(r.people.includes('admin')); assert.ok((await admin('GET', '/api/admin/audit?who=admin')).json.audit.every((x) => x.who === 'admin')); const n = (await admin('GET', '/api/admin/audit?before=' + r.audit.at(-1).id)).json; assert.ok(n.audit[0].id < r.audit.at(-1).id);
+  await app.maintain(); assert.equal(app.db.get('SELECT COUNT(*) n FROM audit WHERE at<=?', old).n, 0); assert.ok(app.db.get('SELECT COUNT(*) n FROM audit').n > 0, '近的还在');
 });
 test('保留原图的开关；上传的不是图片不收，超过 25 MB 不收', async (t) => {
   const { admin } = await boot(t); assert.equal((await admin('GET', '/api/admin/settings')).json.img.keep, false); assert.equal((await admin('PUT', '/api/admin/image-options', { keep: true })).json.img.keep, true); assert.equal((await admin('PUT', '/api/admin/image-options', { keep: 1 })).status, 400);
@@ -190,4 +191,12 @@ test('后台每一个接口：没登录一律 401，权限不够一律 403。新
   for (const [m, u, role] of all) { if (OPEN.includes(u)) continue; const b = m === 'GET' ? undefined : {}; assert.equal((await s.guest(m, u, b)).status, 401, `没登录 ${m} ${u}`); if (role !== 'staff') assert.equal((await staff.call(m, u, b)).status, 403, `取货员 ${m} ${u}`); if (role === 'admin' || role === 'super') assert.equal((await lead.call(m, u, b)).status, 403, `负责人 ${m} ${u}`); if (role === 'super') assert.equal((await boss.call(m, u, b)).status, 403, `管理员 ${m} ${u}`); }
   assert.equal((await boss.call('PUT', '/api/admin/users/1', { username: 'admin', role: 'super' })).status, 403, '管理员动不了超级管理员'); assert.equal((await boss.call('POST', '/api/admin/users/1/password', {})).status, 403); assert.equal((await boss.call('PUT', '/api/admin/users/' + boss.user.id, { username: 'x-admin', role: 'super' })).status, 403, '不能给自己升级');
   const evil = await fetch(s.base + '/api/admin/maintenance', { method: 'PUT', headers: { 'Content-Type': 'application/json', Cookie: 'sid=' + s.admin.jar.sid, 'Sec-Fetch-Site': 'cross-site' }, body: '{"on":true}' }); assert.equal(evil.status, 403, '别的网站发起的请求');
+});
+
+test('顾客要求删邮箱：只抹这一笔的，订单照常能取；没有邮箱的说清楚', async (t) => {
+  const s = await boot(t), p = await s.product(), o = (await s.order([{ skuId: p.skus[0].id, qty: 1, price: 1000 }])).json.order; const r = await s.admin('POST', `/api/admin/orders/${o.id}/forget-mail`); assert.equal(r.status, 200); assert.equal(s.app.db.get('SELECT email FROM orders WHERE id=?', o.id).email, ''); assert.equal((await s.admin('POST', `/api/admin/orders/${o.id}/forget-mail`)).status, 400); assert.equal((await s.admin('POST', `/api/admin/orders/${o.id}/pickup`, { version: r.json.order.version })).status, 200);
+});
+test('自己改过的隐私说明不动；没改过的旧版换成正式版', async (t) => {
+  const s = await boot(t), { site, seen, privacy } = (await s.admin('GET', '/api/admin/settings')).json; assert.equal(site.pages[0].body, privacy); const { PRIVACY_V1 } = await import('../src/db/migrate.js'), { createSettings } = await import('../src/domain/settings.js'), put = (b) => s.app.db.run("UPDATE config SET data=? WHERE k='site'", JSON.stringify({ ...site, pages: [{ id: 'privacy', title: '隐私说明', body: b }] })); await s.admin('PUT', '/api/admin/site', { ...site, seen: seen.site });
+  put(PRIVACY_V1); assert.deepEqual(createSettings(s.app.db, {}).getSite().pages[0], { id: 'privacy', title: '隐私政策', body: privacy }); put('我自己写的'); assert.equal(createSettings(s.app.db, {}).getSite().pages[0].body, '我自己写的');
 });

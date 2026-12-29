@@ -1,6 +1,8 @@
-import { PRIVACY } from '../db/migrate.js';
+import { PRIVACY_V1 } from '../db/migrate.js';
+import { PRIVACY } from './privacy.js';
 import { createHash, randomBytes, randomInt } from 'node:crypto';
 import { DEFAULT_TR } from './translate.js';
+import { parseDoc } from './doc.js';
 import { bad } from '../lib/http.js';
 import { date, image, int, link, list, text } from '../lib/validate.js';
 
@@ -18,7 +20,7 @@ export const DEFAULT_SITE = {
   copyright: '站内制品图版权完全归本社团所有，请勿转载或用于商业用途。',
   links: [],
   pages: [
-    { id: 'privacy', title: '隐私说明', body: PRIVACY },
+    { id: 'privacy', title: '隐私政策', body: PRIVACY },
   ],
   blocks: [
     { id: 'news', type: 'news', on: true, title: '公告' },
@@ -57,6 +59,10 @@ export function createSettings(db, posts) {
   const write = (k, v) => { db.run('INSERT INTO config(k,data) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET data=excluded.data', k, JSON.stringify(v)); cache.delete(k); };
   if (!db.get("SELECT 1 FROM config WHERE k='rules'")) write('rules', { ...DEFAULT_RULES, boothKey: newKey() });
 
+  // 隐私说明没自己改过的，换成正式版；改过的不动，想换在「主页 → 说明页」里点一下
+  const s0 = read('site', null), p0 = s0?.pages?.find((x) => x.body === PRIVACY_V1);
+  if (p0) { p0.body = PRIVACY; if (p0.title === '隐私说明') p0.title = '隐私政策'; write('site', s0); }
+
   /** 单份配置的版本：两个人同时改时，后保存的能发现 */
   const rev = (k) => createHash('sha1').update(JSON.stringify({ ...read(k, null), acceptingOrders: 0 })).digest('hex').slice(0, 12);
   const getSite = () => read('site', DEFAULT_SITE);
@@ -70,7 +76,7 @@ export function createSettings(db, posts) {
     for (const l of ['zh-TW', 'en', 'ja']) {
       const e = Object.entries(b[l] ?? {});
       if (e.length > 5000) throw bad('翻译太多了');
-      out[l] = Object.fromEntries(e.map(([k, v]) => [text(k, '原文', 5000), text(v, '译文', 5000)]).filter(([k, v]) => k && (v || DEFAULT_TR[l][k])));
+      out[l] = Object.fromEntries(e.map(([k, v]) => [text(k, '原文', 12000), text(v, '译文', 12000)]).filter(([k, v]) => k && (v || DEFAULT_TR[l][k])));
     }
     const was = read('tr', {}).auto || {}; // 哪些是机器翻的：人改过就不再算
     write('tr', { ...out, auto: Object.fromEntries(['en', 'ja'].map((l) => [l, Object.fromEntries(Object.entries(was[l] || {}).filter(([k, v]) => out[l][k] === v))])) });
@@ -80,7 +86,7 @@ export function createSettings(db, posts) {
   function mergeTr(b, auto = false) {
     const t = read('tr', {}), out = { ...t, auto: { en: { ...t.auto?.en }, ja: { ...t.auto?.ja } } };
     for (const l of ['zh-TW', 'en', 'ja']) for (const [k0, v0] of Object.entries(b[l] ?? {})) {
-      const k = text(k0, '原文', 5000), v = text(v0, '译文', 5000);
+      const k = text(k0, '原文', 12000), v = text(v0, '译文', 12000);
       if (!k) continue;
       out[l] = { ...out[l] };
       if (auto && out[l][k]) continue;
@@ -95,10 +101,10 @@ export function createSettings(db, posts) {
 
   /** 发给所有访客的内容：群号、答案不在里面 */
   function getPublic() {
-    const site = getSite(), f = getFollow(), { boothOn, expireHours, maxPending, maxQty, mailDays } = getRules();
+    const site = getSite(), f = getFollow(), { boothOn, expireHours, maxPending, maxQty, mailDays, keepDays } = getRules();
     return {
       site: { ...site, blocks: site.blocks.filter((b) => b.on).map((b) => (b.type === 'news' ? { ...b, items: posts.index() } : b)) },
-      rules: { booth: boothOn, expireHours, maxPending, maxQty, mailDays },
+      rules: { booth: boothOn, expireHours, maxPending, maxQty, mailDays, keepDays },
       follow: { taobao: f.taobao, pdd: f.pdd, qq: { on: !!(f.qq.no || f.qq.url || f.qq.qr), question: f.qq.question, kind: f.qq.kind || '' } },
       mail: getMail().on,
     };
@@ -112,7 +118,7 @@ export function createSettings(db, posts) {
       slides: list(b.slides ?? [], '设定图', 8).map((x) => ({ image: image(x.image, '首屏大图'), x: Number.isInteger(x.x) && x.x >= 0 && x.x <= 100 ? x.x : 55 })).filter((x) => x.image),
       notice: text(b.notice, '公告', 60), acceptingOrders, icp: text(b.icp, 'ICP 备案号', 50), police: text(b.police, '公安备案号', 50), copyright: text(b.copyright, '版权声明', 600),
       links: list(b.links ?? [], '友情链接', 12).map((x) => ({ name: text(x.name, '链接名称', 12, { required: true }), url: link(x.url, '链接') })).filter((x) => x.url),
-      pages: list(b.pages ?? [], '说明页', 12).map((x) => ({ id: uniq(x.id, '说明页'), title: text(x.title, '说明页标题', 20, { required: true }), body: text(x.body, '说明页内容', 5000) })),
+      pages: list(b.pages ?? [], '说明页', 12).map((x) => ({ id: uniq(x.id, '说明页'), title: text(x.title, '说明页标题', 20, { required: true }), body: text(x.body, '说明页内容', 12000) })),
       blocks: list(b.blocks, '板块', 30).map((x) => {
         if (!Object.hasOwn(BLOCKS, x.type)) throw bad('板块类型不正确');
         return { id: uniq(x.id, '板块'), type: x.type, on: x.on === true, title: text(x.title, '板块标题', 30), bg: image(x.bg, '背景图'), bgx: Number.isInteger(x.bgx) && x.bgx >= 0 && x.bgx <= 100 ? x.bgx : 50, ...BLOCKS[x.type](x) };
@@ -187,6 +193,21 @@ export function createSettings(db, posts) {
     write('tpl', { list: out });
     return out;
   }
+  /* ---------- 公告模板 ---------- */
+  const getPostTpl = () => read('ptpl', { list: [] }).list;
+  function savePostTpl(id, b) {
+    const l = getPostTpl(), i = l.findIndex((x) => x.id === id);
+    if (id && i < 0) throw bad('这个模板已经被删掉了');
+    if (!id && l.length >= 40) throw bad('最多 40 个模板，先删掉不用的');
+    const t = { id: id || randomBytes(4).toString('hex'), name: text(b.name, '模板名', 20, { required: true }), title: text(b.title, '标题', 80), tag: text(b.tag, '分类', 6), body: parseDoc(b.body), at: Date.now() };
+    if (i < 0) l.push(t); else l[i] = t;
+    write('ptpl', { list: l });
+    return t;
+  }
+  function dropPostTpl(id) { const l = getPostTpl(), t = l.find((x) => x.id === id); if (!t) throw bad('这个模板已经被删掉了'); write('ptpl', { list: l.filter((x) => x !== t) }); return t; }
+  /* ---------- 自动备份：隔几天一次，留最新几份 ---------- */
+  const getBackup = () => read('backup', { every: 7, keep: 2 });
+  function saveBackup(b) { write('backup', { every: int(b.every, '间隔天数', 0, 90), keep: int(b.keep, '保留份数', 1, 30) }); return getBackup(); }
   /* ---------- 自动翻译的接口。密钥只写不读 ---------- */
   const getAuto = () => read('auto', DEFAULT_AUTO);
   function saveAuto(b) {
@@ -198,6 +219,7 @@ export function createSettings(db, posts) {
     return a;
   }
   return {
+    getPostTpl, savePostTpl, dropPostTpl, getBackup, saveBackup,
     getMaint, setMaint, getImg, saveImg, getTpl, saveTpl, getAuto, saveAuto,
     rev, getSite, getRules, getFollow, getMail, getTr, saveTr, mergeTr, autoTr, getPublic, saveSite, saveRules, saveFollow, saveMail, openQq,
     setAccepting(on) { if (typeof on !== 'boolean') throw bad('接单开关不正确'); write('site', { ...getSite(), acceptingOrders: on }); },

@@ -6,6 +6,9 @@
 #   sudo bash deploy.sh --cdn                             前面套了 Cloudflare，还原访客真实 IP
 #
 # 更新：传新包，再运行同一条命令。数据和密码保留；新版起不来会自动退回旧版。
+# 一条命令全包：检查系统、内存、磁盘、时间、网络、端口 → 系统安全更新 → 装好 Node、Nginx、HTTPS → 开机自启、自检、备份。
+#   sudo bash deploy.sh check                             只检查，什么都不改
+#   加 --no-upgrade                                       这次不更新系统软件
 # 日常：sudo bash deploy.sh status | logs | restart | backup | password | uninstall
 set -Eeuo pipefail
 umask 022
@@ -20,7 +23,7 @@ NODE_LINE=v26.x
 NODE_MIN2=24.24.0   # 系统太旧跑不了 26 时，退而用 24 的安全版本
 NODE_LINE2=v24.x
 SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-CMD=install DOMAIN="" EMAIL="" CDN=0 IMG="" WWW=""
+CMD=install DOMAIN="" EMAIL="" CDN=0 IMG="" WWW="" UPGRADE=1
 
 say()  { printf '\033[1;36m==>\033[0m %s\n' "$*"; }
 warn() { printf '\033[1;33m[!]\033[0m %s\n' "$*"; }
@@ -30,13 +33,14 @@ trap 'die "第 $LINENO 行出错：$BASH_COMMAND。把上面的输出发给我�
 
 while [ $# -gt 0 ]; do
   case "$1" in
-    install|status|logs|restart|backup|password|uninstall) CMD="$1" ;;
+    install|check|status|logs|restart|backup|password|uninstall) CMD="$1" ;;
     --domain) DOMAIN="${2:?--domain 后面要写域名}"; shift ;;
     --img)    IMG="${2:?--img 后面要写图片域名}"; shift ;;
     --www)    WWW=1 ;;
     --email)  EMAIL="${2:?--email 后面要写邮箱}"; shift ;;
     --cdn)    CDN=1 ;;
-    -h|--help) sed -n '2,11p' "$0"; exit 0 ;;
+    --no-upgrade) UPGRADE=0 ;;
+    -h|--help) sed -n '2,15p' "$0"; exit 0 ;;
     *) die "不认识的参数：$1（--help 看用法）" ;;
   esac
   shift
@@ -63,7 +67,7 @@ case "$CMD" in
     exit 0 ;;
   logs) exec journalctl -u "$APP" -n 100 -f ;;
   restart) systemctl restart "$APP"; if wait_up; then say "已重启"; exit 0; else die "重启后没起来，看 sudo bash deploy.sh logs"; fi ;;
-  backup) systemctl start "$APP-backup.service"; ls -1t "$DIR/backups" | head -n 3; exit 0 ;;
+  backup) (cd "$DIR" && setpriv --reuid="$RUN_USER" --regid="$RUN_USER" --clear-groups /opt/node/bin/node tools/backup.js); ls -1t "$DIR/backups" | head -n 3; exit 0 ;;
   password)
     pw="$(head -c 24 /dev/urandom | base64 | tr -d '/+=' | cut -c1-18)"
     env_set ADMIN_PASSWORD "$pw"; systemctl restart "$APP"; wait_up || die "重启失败"
@@ -77,14 +81,57 @@ case "$CMD" in
 esac
 
 # ---------- 环境检测 ----------
-[ -f "$SRC/server.js" ] && [ -d "$SRC/src" ] || die "请在解压后的项目目录里运行"
-[ "$SRC" != "$DIR" ] || die "请把安装包解压到别的目录再运行，不要直接在 $DIR 里运行"
+[ "$CMD" = check ] || { [ -f "$SRC/server.js" ] && [ -d "$SRC/src" ] || die "请在解压后的项目目录里运行"; }
+[ "$CMD" = check ] || [ "$SRC" != "$DIR" ] || die "请把安装包解压到别的目录再运行，不要直接在 $DIR 里运行"
 . /etc/os-release 2>/dev/null || true
 for m in apt-get dnf yum zypper pacman; do if have "$m"; then PM="$m"; break; fi; done
 [ -n "${PM:-}" ] || die "找不到包管理器"
-say "系统：${PRETTY_NAME:-未知}，$(uname -m)，$PM"
-[ "$(df -Pm /opt | awk 'NR==2{print $4}')" -ge 1024 ] || die "/opt 所在磁盘剩余不足 1GB"
-mem="$(awk '/MemTotal/{print int($2/1024)}' /proc/meminfo)"; [ "$mem" -ge 400 ] || warn "内存只有 ${mem}MB，偏小"
+BAD=0
+good() { printf '  \033[1;32m✓\033[0m %s\n' "$*"; }
+note() { printf '  \033[1;33m!\033[0m %s\n' "$*"; }
+stop() { printf '  \033[1;31m✗\033[0m %s\n' "$*"; BAD=1; }
+# 端口现在归谁：空的就输出空
+port_owner() { ss -ltnpH "sport = :$1" 2>/dev/null | sed -n 's/.*users:(("\([^"]*\)".*/\1/p' | head -n 1 || true; }
+reach() { curl -fsS -m 8 -o /dev/null "$1" 2>/dev/null; }
+
+say "检查环境"
+good "系统 ${PRETTY_NAME:-未知}，$(uname -m)，内核 $(uname -r)"
+case "$(uname -m)" in x86_64|amd64|aarch64|arm64) ;; *) stop "不支持的 CPU：$(uname -m)" ;; esac
+if ldd --version 2>&1 | grep -qi musl; then stop "Alpine 等 musl 系统不支持，请换 Debian 或 Ubuntu（或者用 Docker 部署）"; fi
+glibc="$(ldd --version 2>/dev/null | head -n 1 | grep -oE '[0-9]+\.[0-9]+$' || echo 0)"
+if [ "$(printf '%s\n2.28\n' "$glibc" | sort -V | head -n 1)" != 2.28 ]; then stop "系统太旧（glibc $glibc），请换 Debian 11+ / Ubuntu 20.04+ / Rocky 8+"; fi
+case "${ID:-}:${VERSION_ID:-}" in
+  debian:10|debian:11|ubuntu:18.04|ubuntu:20.04|centos:7|centos:8) note "这个系统版本已经或快要停止安全更新，网站能跑，有空时换到 Debian 12 / Ubuntu 24.04" ;;
+esac
+mem="$(awk '/MemTotal/{print int($2/1024)}' /proc/meminfo)"; swap="$(awk '/SwapTotal/{print int($2/1024)}' /proc/meminfo)"
+if [ "$mem" -lt 350 ]; then stop "内存只有 ${mem}MB，至少要 512MB 的机器"; elif [ "$mem" -lt 1100 ] && [ "$swap" -lt 200 ]; then note "内存 ${mem}MB，没有交换分区，安装时会补 1GB"; NEED_SWAP=1; else good "内存 ${mem}MB，交换 ${swap}MB，$(nproc) 核"; fi
+at="$DIR"; while [ ! -d "$at" ]; do at="$(dirname "$at")"; done
+free="$(df -Pm "$at" | awk 'NR==2{print $4}')"; inode="$(df -Pi "$at" | awk 'NR==2{print $4}')"
+if [ "$free" -lt 1024 ]; then stop "磁盘只剩 ${free}MB，至少要 1GB"; elif [ "$free" -lt 3000 ]; then note "磁盘剩 ${free}MB，图片多了会不够"; else good "磁盘剩 $((free / 1024))GB"; fi
+case "$inode" in ''|*[!0-9]*) ;; *) [ "$inode" -gt 0 ] && [ "$inode" -lt 20000 ] && note "磁盘的文件数快用完了（还剩 $inode 个）" ;; esac
+[ -w "$at" ] && ! findmnt -no OPTIONS -T "$at" 2>/dev/null | grep -qw ro || stop "$at 是只读的，写不进去"
+if have curl; then
+  if reach https://nodejs.org/dist/index.json || reach https://npmmirror.com/mirrors/node/; then good "能访问外网"; else stop "访问不了外网，下载不了 Node.js。检查服务器的 DNS 和出站规则"; fi
+  # 时间差太多，证书申请不下来，订单时间也会乱
+  web="$(curl -sI -m 8 https://nodejs.org 2>/dev/null | tr -d '\r' | sed -n 's/^[Dd]ate: //p' | head -n 1)"
+  if [ -n "$web" ]; then off=$(( $(date +%s) - $(date -d "$web" +%s 2>/dev/null || date +%s) )); off=${off#-}; if [ "$off" -gt 120 ]; then note "服务器时间差了 ${off} 秒，安装时会打开自动对时"; else good "时间准确"; fi; fi
+fi
+for p in 80 443; do o="$(port_owner "$p")"; case "$o" in '') good "端口 $p 空着" ;; nginx) good "端口 $p 归 Nginx，会一起用，不影响已有的网站" ;; *) note "端口 $p 被 $o 占着，不去抢，装好后按最后的提示转发过来" ;; esac; done
+o="$(port_owner "$PORT")"; if [ -n "$o" ] && ! systemctl is-active --quiet "$APP"; then note "端口 $PORT 被 $o 占着，会自动换一个"; fi
+[ ! -d /www/server/panel ] || note "装了宝塔，Nginx 由面板管，装好后在面板里加反向代理"
+if have getenforce && [ "$(getenforce)" = Enforcing ]; then good "SELinux 开着，会自动设好"; fi
+if [ -n "$DOMAIN" ] && have curl; then
+  me="$(curl -4fsS -m 5 https://api.ipify.org 2>/dev/null || true)"
+  for d in "$DOMAIN" ${IMG:+"$IMG"} ${WWW:+"www.$DOMAIN"}; do
+    ip="$(getent ahostsv4 "$d" 2>/dev/null | awk 'NR==1{print $1}' || true)"
+    if [ -z "$ip" ]; then note "$d 还没有解析，证书会申请不下来。去域名后台加一条 A 记录指向 ${me:-这台服务器}"; elif [ -n "$me" ] && [ "$ip" != "$me" ]; then note "$d 解析到 $ip，这台是 $me。套了 CDN 就正常，没套就要改解析"; else good "$d 已解析到这台服务器"; fi
+  done
+fi
+if [ -x /opt/node/bin/node ]; then good "已有 Node.js $(/opt/node/bin/node -v 2>/dev/null || echo 坏了)"; fi
+if [ -f "$DIR/server.js" ]; then if health; then good "网站已经装过，正在正常运行，这次是更新"; else note "网站装过，但现在没有响应"; fi; fi
+[ ! -f /var/run/reboot-required ] || note "系统之前更新过内核，等一次重启生效"
+if [ "$CMD" = check ]; then echo; if [ "$BAD" = 0 ]; then say "可以部署"; exit 0; else die "先解决上面打 ✗ 的"; fi; fi
+[ "$BAD" = 0 ] || die "先解决上面打 ✗ 的，再运行一次"
 
 pkg() {
   case "$PM" in
@@ -100,6 +147,41 @@ have curl || pkg curl
 have tar  || pkg tar
 have xz   || { [ "$PM" = apt-get ] && pkg xz-utils || pkg xz; }
 
+# ---------- 系统：安全更新、对时、交换分区 ----------
+# 只在同一个系统版本内更新，不跨版本升级，不自动重启。
+# Docker、数据库这些一更新就会重启、影响到同一台机器上别的网站，跳过不动
+KEEP='^(docker|containerd|runc|podman|mysql|mariadb|postgresql|redis|mongodb|clickhouse|elasticsearch|php|kubelet|kubeadm|kubectl|k3s)'
+upgrade_system() {
+  case "$PM" in
+    apt-get)
+      apt-get update -qq || return 1; APT_OK=1
+      local l; l="$(apt list --upgradable 2>/dev/null | sed -n 's|/.*||p' | grep -Ev "$KEEP" || true)"
+      [ -n "$l" ] || { good "系统软件都是最新的"; return 0; }
+      echo "  更新 $(echo "$l" | wc -l) 个软件，要几分钟"
+      # shellcheck disable=SC2086
+      DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l apt-get -o DPkg::Lock::Timeout=300 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold install -y -qq --only-upgrade $l >/tmp/$APP-upgrade.log 2>&1 || return 1 ;;
+    dnf|yum) "$PM" -y -q upgrade --exclude='docker*,containerd*,runc,podman*,mysql*,mariadb*,postgresql*,redis*,mongodb*,php*,kube*' >/tmp/$APP-upgrade.log 2>&1 || return 1 ;;
+    *) return 0 ;;
+  esac
+  good "系统软件已更新"
+}
+stamp="$(find /var/lib/$APP-upgraded -mtime -7 2>/dev/null || true)"   # 一周内更新过就不再跑，重复部署才快
+if [ "$UPGRADE" = 1 ] && [ -z "$stamp" ]; then
+  say "更新系统软件（不想更新就加 --no-upgrade）"
+  if upgrade_system; then touch /var/lib/$APP-upgraded; else warn "系统更新没成功，不影响装网站。日志在 /tmp/$APP-upgrade.log"; fi
+fi
+# 以后的安全补丁让系统自己装
+if [ "$PM" = apt-get ] && [ "$UPGRADE" = 1 ] && [ ! -f /etc/apt/apt.conf.d/20auto-upgrades ]; then
+  if pkg unattended-upgrades; then printf 'APT::Periodic::Update-Package-Lists "1";\nAPT::Periodic::Unattended-Upgrade "1";\n' > /etc/apt/apt.conf.d/20auto-upgrades; fi || true
+fi
+have ss || pkg iproute2 || pkg iproute || true
+if have timedatectl; then timedatectl set-ntp true >/dev/null 2>&1 || true; fi
+if [ -n "${NEED_SWAP:-}" ] && [ ! -e /swapfile ] && [ "$free" -gt 3000 ]; then
+  if { fallocate -l 1G /swapfile 2>/dev/null || dd if=/dev/zero of=/swapfile bs=1M count=1024 status=none; } && chmod 600 /swapfile && mkswap /swapfile >/dev/null 2>&1 && swapon /swapfile 2>/dev/null; then
+    grep -q '^/swapfile ' /etc/fstab || echo '/swapfile none swap sw 0 0' >> /etc/fstab; good "补了 1GB 交换分区"
+  else rm -f /swapfile; note "这台机器不让加交换分区，不影响"; fi
+fi
+
 # ---------- Node.js：装到独立目录，不碰系统里已有的版本 ----------
 ver_ge() { [ "$(printf '%s\n%s\n' "$2" "$1" | sort -V | head -n 1)" = "$2" ]; }
 NODE=/opt/node/bin/node
@@ -107,10 +189,17 @@ HAVE=""; if [ -x "$NODE" ]; then HAVE="$("$NODE" -p 'process.versions.node' 2>/d
 # /opt/node/.old-os：上次试过 26 跑不起来，记下来，不用每次更新都重下
 if [ -n "$HAVE" ] && { ver_ge "$HAVE" "$NODE_MIN" || { [ -f /opt/node/.old-os ] && [ "${HAVE%%.*}" = 24 ] && ver_ge "$HAVE" "$NODE_MIN2"; }; }; then
   say "Node.js $("$NODE" -v) 已就绪"
-else
+  # 同一条线上出了新的小版本（多半是安全修复），顺手升上去；查不到就算了
+  if [ "$UPGRADE" = 1 ]; then
+    [ "${HAVE%%.*}" = 24 ] && line="$NODE_LINE2" || line="$NODE_LINE"
+    new="$(curl -fsS -m 15 "https://nodejs.org/dist/latest-$line/SHASUMS256.txt" 2>/dev/null | grep -oE 'node-v[0-9.]+-linux-x64\.tar\.xz' | head -n 1 | sed -E 's/node-v([0-9.]+)-.*/\1/' || true)"
+    if [ -n "$new" ] && [ "$new" != "$HAVE" ] && ver_ge "$new" "$HAVE"; then say "Node.js 有新的小版本 $new"; NEWER=1; fi
+  fi
+fi
+if [ -z "$HAVE" ] || [ -n "${NEWER:-}" ] || ! { ver_ge "$HAVE" "$NODE_MIN" || { [ -f /opt/node/.old-os ] && [ "${HAVE%%.*}" = 24 ] && ver_ge "$HAVE" "$NODE_MIN2"; }; }; then
   case "$(uname -m)" in x86_64|amd64) A=x64 ;; aarch64|arm64) A=arm64 ;; *) die "不支持的 CPU：$(uname -m)" ;; esac
   if ldd --version 2>&1 | grep -qi musl; then die "Alpine 等 musl 系统不支持，请换 Debian 或 Ubuntu"; fi
-  [ -z "$HAVE" ] || say "Node.js $HAVE 有已知漏洞，升级"
+  [ -z "$HAVE" ] || [ -n "${NEWER:-}" ] || say "Node.js $HAVE 有已知漏洞，升级"
   T="$(mktemp -d)"; ok=0
   fetch_node() { # 下载这一条线的最新版，校验，解压到 /opt/node.new，试跑
   local line="$1" min="$2"; ok=0
@@ -129,12 +218,14 @@ else
   tar -xJf "$T/$f" -C /opt/node.new --strip-components=1 --no-same-owner
   /opt/node.new/bin/node -e 'require("node:sqlite")' >/dev/null 2>&1 || return 3
   }
-  rc=0; fetch_node "$NODE_LINE" "$NODE_MIN" || rc=$?
-  if [ "$rc" = 3 ]; then warn "这个系统跑不了 Node.js 26，改用 24 的安全版本"; rc=0; fetch_node "$NODE_LINE2" "$NODE_MIN2" || rc=$?; [ "$rc" != 0 ] || touch /opt/node.new/.old-os; fi
+  rc=3; if [ ! -f /opt/node/.old-os ]; then rc=0; fetch_node "$NODE_LINE" "$NODE_MIN" || rc=$?; fi
+  if [ "$rc" = 3 ]; then note "这个系统跑不了 Node.js 26（系统自带的 C++ 库偏旧），用 24 的安全版本。24 官方维护到 2028 年 4 月，网站功能完全一样"; rc=0; fetch_node "$NODE_LINE2" "$NODE_MIN2" || rc=$?; [ "$rc" != 0 ] || touch /opt/node.new/.old-os; fi
+  if [ "$rc" != 0 ] && [ -n "${NEWER:-}" ]; then warn "新的小版本没装上，继续用 $HAVE"; else
   [ "$rc" != 2 ] || die "Node.js 下载失败，检查服务器能不能访问外网"
   [ "$rc" = 0 ] || die "Node.js 在这个系统上跑不起来（多半是系统太旧），请用 Debian 11+ / Ubuntu 20.04+ / Rocky 8+"
   rm -rf /opt/node; mv /opt/node.new /opt/node; rm -rf "$T"
   say "Node.js $("$NODE" -v) 已安装"
+  fi
 fi
 
 # ---------- 代码 ----------
@@ -187,7 +278,7 @@ StartLimitIntervalSec=0
 User=$RUN_USER
 WorkingDirectory=$DIR
 ExecStart=$NODE server.js
-Environment=NODE_ENV=production
+Environment=NODE_ENV=production MALLOC_ARENA_MAX=2
 Restart=always
 RestartSec=2
 TimeoutStopSec=15
@@ -201,7 +292,7 @@ PrivateDevices=true
 ProtectKernelTunables=true
 ProtectControlGroups=true
 RestrictSUIDSGID=true
-ReadWritePaths=$DIR/data
+ReadWritePaths=$DIR/data $DIR/backups
 
 [Install]
 WantedBy=multi-user.target
@@ -213,7 +304,7 @@ Description=Circle shop backup
 Type=oneshot
 User=$RUN_USER
 WorkingDirectory=$DIR
-ExecStart=$NODE tools/backup.js
+ExecStart=$NODE tools/backup.js --auto
 Nice=10
 U
 cat > "/etc/systemd/system/$APP-backup.timer" <<U
@@ -379,6 +470,19 @@ if [ "$WEB" = nginx ] && [ -n "$IMG" ] && [ -f "$cert/fullchain.pem" ] && ! in_c
 elif [ -n "$IMG" ] && [ -f "/etc/letsencrypt/live/$DOMAIN/fullchain.pem" ] && [ "$(env_get IMG_HOST)" != "https://$IMG" ]; then env_set IMG_HOST "https://$IMG"; systemctl restart "$APP"; say "图片改走 https://$IMG"; fi
 IP="$(curl -4fsS -m 5 https://api.ipify.org 2>/dev/null || hostname -I | awk '{print $1}')"
 if [ "$WEB" = none ]; then BASE="http://$IP:$PORT"; elif [ -n "$DOMAIN" ] && [ -f "$cert/fullchain.pem" ]; then BASE="https://$DOMAIN"; else BASE="http://${DOMAIN:-$IP}"; fi
+# ---------- 装完再验一遍 ----------
+say "最后检查"
+try() { if eval "$2" >/dev/null 2>&1; then good "$1"; else note "$1：没通过，$3"; fi; }
+try "网站有响应" health "看 sudo bash deploy.sh logs"
+try "数据库能写" "curl -fsS -m 5 http://127.0.0.1:$PORT/healthz | grep -q '\"ok\":true'" "多半是磁盘满了"
+try "开机自启" "systemctl is-enabled $APP" "运行 systemctl enable $APP"
+try "每分钟自检、定期备份" "systemctl is-active $APP-health.timer && systemctl is-active $APP-backup.timer" "重新运行一次部署"
+if [ "$WEB" = nginx ]; then
+  try "Nginx 转发正常" "curl -fsSk -m 8 -o /dev/null -H 'Host: ${DOMAIN:-localhost}' http://127.0.0.1/healthz -L --resolve ${DOMAIN:-localhost}:443:127.0.0.1 --resolve ${DOMAIN:-localhost}:80:127.0.0.1" "看 /var/log/nginx/error.log"
+  if [ -n "$DOMAIN" ] && [ -f "$cert/fullchain.pem" ]; then try "HTTPS 证书有效，到 $(date -d "$(openssl x509 -enddate -noout -in "$cert/fullchain.pem" | cut -d= -f2)" +%F 2>/dev/null)" "openssl x509 -checkend 604800 -noout -in $cert/fullchain.pem" "运行 certbot renew"; fi
+fi
+[ ! -f /var/run/reboot-required ] || note "系统更新了内核，找个没人的时候运行 reboot 重启一次，网站会自己起来"
+
 echo; say "部署完成"
 echo "  主页  $BASE/"
 echo "  后台  $BASE/admin   账号 $(env_get ADMIN_USER)   第一次登录会要求改密码"

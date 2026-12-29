@@ -23,7 +23,9 @@ const chars = (s) => { const l = [...s.replaceAll(' ', '\u00a0')]; return l.map(
 export const lockup = (cls = '') => { const s = conf.site, name = tx(s.name); return html`<span class="lockup ${cls}" role="img" aria-label="${name} ${s.circleName}"><b class="l1 ${/^[\x20-\x7e]+$/.test(name) ? 'latin' : ''}" aria-hidden="true">${chars(name)}</b>${s.circleName && html`<b class="l2" aria-hidden="true">${chars(s.circleName)}</b>`}</span>`; };
 /** 小字标，用在顶栏、页脚、票据 */
 export const mark = () => html`<span class="mark"><b>${tx(conf.site.name)}</b><small>${conf.site.circleName}</small></span>`;
-export const hd = (title, en, extra = '') => html`<div class="hd"><em aria-hidden="true"><span>${(en + ' ').repeat(8)}</span></em><h2>${title}</h2>${extra}</div>`;
+/** 大字横条：份数按屏幕宽度算，再多两份。每轮只走两份的距离，头尾永远接得上，多宽的屏幕都不会断 */
+const rows = Math.max(10, Math.ceil(Math.max(screen.width, innerWidth) / 220)) + 2;
+export const hd = (title, en, extra = '') => html`<div class="hd"><em aria-hidden="true"><span style="--n:${rows}">${(en + '\u00a0').repeat(rows)}</span></em><h2>${title}</h2>${extra}</div>`;
 
 let here = '';
 export function chrome(cur = here) {
@@ -57,10 +59,14 @@ export function popup(cls, body) {
   d.showModal();
   return d;
 }
-export function openPage(id) { const p = conf.site.pages.find((x) => x.id === id); if (p) popup('doc', html`<h2>${tx(p.title)}</h2><div class="pre">${tx(p.body)}</div>`); }
+export function openPage(id) { const p = conf.site.pages.find((x) => x.id === id); if (p) popup('doc', html`<h2>${tx(p.title)}</h2><div class="pre">${tx(p.body).replace(/\{(mailDays|keepDays)\}/g, (_, k) => conf.rules[k] || conf.rules.keepDays)}</div>`); }
 
 const errors = []; // 最近的脚本错误，随反馈一起发，方便定位
-const note = (m) => { if (m && errors.length < 5) errors.push(String(m).slice(0, 300)); };
+const note = (m) => {
+  if (!m || errors.length >= 5 || errors.includes(String(m).slice(0, 300))) return;
+  errors.push(String(m).slice(0, 300));
+  if (!/ResizeObserver|Script error|Load failed|Failed to fetch|NetworkError|AbortError/i.test(m)) fetch('/api/oops', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: String(m).slice(0, 300), page: location.pathname }) }).catch(() => {}); // 浏览器自带的噪音、断网不算
+};
 addEventListener('error', (e) => note(e.message && `${e.message} @${(e.filename || '').split('/').pop()}:${e.lineno}`));
 addEventListener('unhandledrejection', (e) => note(e.reason?.message || e.reason));
 function openFeedback() {

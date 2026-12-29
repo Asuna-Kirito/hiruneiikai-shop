@@ -44,7 +44,7 @@ export function createMedia(db, dir, settings, posts) {
     async remove(name) {
       if (!exists(name)) throw new HttpError(404, 'NOT_FOUND', '图片不存在');
       const url = '/uploads/' + name;
-      if (JSON.stringify([settings.getSite(), settings.getFollow()]).includes(url) || posts.uses(url) || db.get("SELECT 1 FROM products WHERE status<>'deleted' AND instr(images, ?)", url)) throw new HttpError(409, 'IN_USE', '图片正在使用，先从商品、公告或主页里移除');
+      if (JSON.stringify([settings.getSite(), settings.getFollow(), settings.getPostTpl()]).includes(url) || posts.uses(url) || db.get("SELECT 1 FROM products WHERE status<>'deleted' AND instr(images, ?)", url)) throw new HttpError(409, 'IN_USE', '图片正在使用，先从商品、公告或主页里移除');
       db.run('DELETE FROM media WHERE name=?', name);
       await Promise.all([name, name + '.thumb', name + '.xs', name + '.mid'].map((f) => rm(path.join(dir, f), { force: true })));
     },

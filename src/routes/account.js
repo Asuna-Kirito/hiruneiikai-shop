@@ -9,11 +9,14 @@ const MIN = 60000, HOUR = 60 * MIN;
 /** 不用登录就能访问的后台接口，只有这几个 */
 export const OPEN_ADMIN = new Set(['/api/admin/login', '/api/admin/forgot', '/api/admin/reset', '/api/admin/reset/check']);
 
-export function accountRoutes({ r, users, limiter, mailer, settings, secure, audit }) {
+export function accountRoutes({ r, users, limiter, mailer, settings, secure, audit, faults }) {
   const me = ({ session, ...u }) => u;
   r.add('POST', '/api/admin/login', async ({ req, res, ip }) => {
     const b = await readJson(req);
-    const { user, token, device } = await users.login(req, ip, b.user, b.password);
+    const { user, token, device } = await users.login(req, ip, b.user, b.password).catch((e) => {
+      if (e.status === 429) faults.add('有人在猜密码', `登录名 ${String(b.user ?? '').slice(0, 30)}，已经暂时拦住`); // 只记登录名，不记填的密码
+      throw e;
+    });
     res.setHeader('Set-Cookie', [users.cookie(token, secure(req)), users.deviceCookie(device, secure(req))]);
     audit({ user }, '登录');
     sendJson(req, res, 200, { user: me(user) });

@@ -88,7 +88,9 @@ export function scene(canvas) {
       return { tex: upload(() => gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, from)), ratio: i.naturalWidth / i.naturalHeight };
     }, () => (second ? null : load(src, true))); // 图片域名连不上，就回本站取
   }
-  const get = (url) => { const src = choose(url, thin); if (!art.has(src)) { const x = { tex: dark, ratio: 2, ok: false }; x.done = load(src).then((r) => { if (r) { Object.assign(x, r, { ok: true, at: performance.now() }); wake(1200); } return x; }); art.set(src, x); } return art.get(src); };
+  const get = (url) => { const src = choose(url, thin); if (!art.has(src)) { const x = { tex: dark, ratio: 2, ok: false }; x.done = load(src).then((r) => { if (r) { Object.assign(x, r, { ok: true, at: performance.now() }); wake(1200); } return x; }); art.set(src, x); trim(src); } return art.get(src); };
+  /** 显卡里最多留 8 张：后台改图时预览开很久，也不会越占越多 */
+  function trim(now) { for (const [k, x] of art) { if (art.size <= 8) return; if (k === now || x === cur?.art || x === prev?.art || !x.ok) continue; gl.deleteTexture(x.tex); x.ok = false; art.delete(k); } }
 
   let raf = 0, last = 0, busy = 0, dpr = 1, half = 1, slow = 0, weak = false, dir = 1, start = -9e9, long = 1, prev = null, cur = null;
   const mouse = { x: -999, y: -999, tx: -999, ty: -999, f: 0, tf: 0, px: 0, py: 0 };

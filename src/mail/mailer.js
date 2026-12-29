@@ -3,7 +3,7 @@ import { sendMail } from './smtp.js';
 
 const RETRY = [60000, 300000, 1800000];
 
-export function createMailer(db, settings, { send = sendMail } = {}) {
+export function createMailer(db, settings, { send = sendMail, onFault = () => {} } = {}) {
   let timer = null, running = null, closed = false, lastError = '', lastOk = 0;
   const ready = () => settings.getMail().on;
   const name = () => settings.getSite().name;
@@ -28,7 +28,7 @@ export function createMailer(db, settings, { send = sendMail } = {}) {
       if (closed) return;
       if (!err) { lastOk = Date.now(); lastError = ''; db.run('DELETE FROM outbox WHERE id=?', m.id); continue; }
       lastError = err.message;
-      if (err.permanent || m.tries >= RETRY.length) db.run('DELETE FROM outbox WHERE id=?', m.id);
+      if (err.permanent || m.tries >= RETRY.length) { db.run('DELETE FROM outbox WHERE id=?', m.id); onFault(err.message); }
       else db.run('UPDATE outbox SET tries=tries+1, next_at=? WHERE id=?', Date.now() + RETRY[m.tries], m.id);
     }
     const next = !closed && ready() && db.get('SELECT MIN(next_at) t FROM outbox').t;

@@ -32,6 +32,7 @@ export function article(doc, tr = {}) {
       case 'horizontalRule': return raw('<hr>');
       case 'image': return html`<figure><img src="${mid(x.attrs.src)}" alt="${say(x.attrs.alt || '')}" loading="lazy" decoding="async" draggable="false" data-zoom="${x.attrs.src}">${x.attrs.alt && html`<figcaption>${say(x.attrs.alt)}</figcaption>`}</figure>`;
       case 'place': { const { name, address, city } = x.attrs; return html`<div class="place-card">${icon('pin')}<b>${say(name)}</b><span>${[city, say(address)].filter(Boolean).join(' ')}</span><nav>${MAPS.map(([n, f]) => html`<a href="${f(name, address, city)}" target="_blank" rel="noopener noreferrer">${t(n)}</a>`)}</nav></div>`; }
+      case 'button': return ok(x.attrs?.href) ? html`<p class="go"><a class="go-btn" href="${x.attrs.href}" target="_blank" rel="noopener noreferrer"><span>${say(x.attrs.text)}</span></a></p>` : '';
       case 'table': return html`<div class="table">${wrap('table', kids(x))}</div>`; case 'tableRow': return wrap('tr', kids(x)); case 'tableHeader': return wrap('th', cell(x)); case 'tableCell': return wrap('td', cell(x));
       default: return '';
     }

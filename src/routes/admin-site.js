@@ -5,12 +5,13 @@ import { HttpError, readBody, readJson } from '../lib/http.js';
 import { sameVersion } from './admin-goods.js';
 import { email as checkEmail } from '../lib/validate.js';
 import { known } from '../domain/glossary.js';
+import { PRIVACY } from '../domain/privacy.js';
 
 const BIG = 512 * 1024;
-export function adminSiteRoutes({ r, settings, media, feedback, mailer, live, audit, adm, pub, db, limiter, dataDir, root, health, lag }) {
+export function adminSiteRoutes({ r, settings, media, feedback, mailer, live, audit, adm, pub, db, limiter, dataDir, backupDir, health, vitals, faults }) {
   r.add('GET', '/api/admin/stream', ({ req, res }) => adm.connect(req, res), 'staff');
   const seen = () => Object.fromEntries(['site', 'follow', 'rules', 'tr'].map((k) => [k, settings.rev(k)])), same = (b, k, action) => sameVersion(db, b.seen, settings.rev(k), [action]);
-  r.add('GET', '/api/admin/settings', () => ({ site: settings.getSite(), follow: settings.getFollow(), rules: settings.getRules(), mail: settings.getMail().on, maint: settings.getMaint(), img: settings.getImg(), feedback: feedback.open(), seen: seen() }));
+  r.add('GET', '/api/admin/settings', () => ({ site: settings.getSite(), follow: settings.getFollow(), rules: settings.getRules(), mail: settings.getMail().on, maint: settings.getMaint(), img: settings.getImg(), privacy: PRIVACY, feedback: feedback.open(), seen: seen() }));
   r.add('PUT', '/api/admin/site', async ({ req }) => { const b = await readJson(req, BIG); same(b, 'site', '发布主页'); const site = settings.saveSite(b); live.siteChanged(); audit(req, '发布主页'); return { site, seen: settings.rev('site') }; });
   r.add('PUT', '/api/admin/accepting', async ({ req }) => { const { on } = await readJson(req); settings.setAccepting(on); live.siteChanged(); audit(req, on ? '开始接单' : '暂停接单', '全部'); return { ok: true }; });
   r.add('PUT', '/api/admin/follow', async ({ req }) => { const b = await readJson(req); same(b, 'follow', '修改关注链接'); const follow = settings.saveFollow(b); live.siteChanged(); audit(req, '修改关注链接'); return { follow, seen: settings.rev('follow') }; });
@@ -56,9 +57,9 @@ export function adminSiteRoutes({ r, settings, media, feedback, mailer, live, au
   r.add('GET', '/api/admin/system', async () => {
     const size = (f) => stat(f).then((x) => x.size, () => 0);
     const disk = await statfs(dataDir).catch(() => null);
-    const last = (await readdir(path.join(root, 'backups')).catch(() => [])).filter((d) => /^\d{4}-/.test(d)).sort().at(-1) || '';
+    const last = (await readdir(backupDir).catch(() => [])).filter((d) => /^\d{4}-/.test(d)).sort().at(-1) || '';
     return {
-      uptime: Math.round(process.uptime()), node: process.version, memory: process.memoryUsage().rss, lagMs: Math.round(lag.percentile(99) / 1e4) / 100,
+      uptime: Math.round(process.uptime()), node: process.version, ...(({ rss, cpu, lag }) => ({ memory: rss, cpu, lagMs: lag }))(vitals.now()), trend: vitals.trend(), faults: faults.recent(7 * 864e5),
       dbSize: (await size(path.join(dataDir, 'shop.db'))) + (await size(path.join(dataDir, 'shop.db-wal'))),
       diskFree: disk ? disk.bavail * disk.bsize : null, orders: db.get('SELECT COUNT(*) n FROM orders').n, online: pub.clients.size, healthy: health.ok, backup: last, mail: mailer.ready() ? mailer.status() : null,
     };

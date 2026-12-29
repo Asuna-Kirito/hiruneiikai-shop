@@ -9,6 +9,8 @@ import { LIBS, loadBuild, sheets } from '../lib/assets.js';
 import { sniffImage } from '../domain/media.js';
 
 const ENTRY = { home: '/js/home/main.js', shop: '/js/shop/main.js', news: '/js/news/main.js', lost: '/js/lost/main.js', admin: '/admin/js/main.js', login: '/admin/js/login.js', reset: '/admin/js/reset.js' };
+/** 维护中预览网站时，角上的提示 */
+const PEEK = '<a href="/closed?end" style="position:fixed;left:12px;bottom:12px;z-index:90;padding:8px 14px;background:#c92a69;color:#fff;font:600 14px/1.5 sans-serif;box-shadow:0 6px 20px rgb(20 24 60/.35)">维护中，只有你看得到。点这里结束预览</a>';
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 /** 没登录也能拿到的后台文件，其余一律要登录 */
 const OPEN_FILES = new Set(['js/login.js', 'js/reset.js', 'css/login.css']), FOREVER = 'public, max-age=31536000, immutable';
@@ -27,7 +29,7 @@ function modules(root, entry) {
 
 /** 图片域名上只有这些：图片、字体、打包好的脚本样式 */
 export const CDN_PATH = /^\/(uploads|img|fonts|a)\//;
-export function createPages({ root, users, settings, media, health, live, imgHost }) {
+export function createPages({ root, users, settings, media, health, live, imgHost, peeking }) {
   const LOCALES = { 'zh-CN': {}, ...Object.fromEntries(['zh-TW', 'en', 'ja'].map((l) => [l, JSON.parse(readFileSync(path.join(root, 'src/locales', l + '.json'), 'utf8'))])) };
   const PUBLIC = path.join(root, 'public'), PRIVATE = path.join(root, 'private');
   const built = loadBuild(root), man = built?.manifest;
@@ -61,13 +63,14 @@ export function createPages({ root, users, settings, media, health, live, imgHos
     const pick = (v) => (/^zh-(tw|hk|mo|hant)/i.test(v) ? 'zh-TW' : /^zh/i.test(v) ? 'zh-CN' : /^ja/i.test(v) ? 'ja' : /^en/i.test(v) ? 'en' : '');
     return pick(url.searchParams.get('lang') || '') || pick(cookies(req).lang || '') || (req.headers['accept-language'] || '').split(',').map((x) => pick(x.trim())).find(Boolean) || 'zh-CN';
   }
-  async function page(req, res, file, url) {
+  async function page(req, res, file, url, peek = false) {
     const lang = langOf(req, url), kind = file.replace('.html', ''), first = await live.snapshot(lang);
     const key = [kind, lang, first.tag.c, first.tag.s].join('|');
     if (!man || !made.has(key)) {
-      if (made.size > 24) made.clear();
+      if (made.size > 12) made.clear();
       made.set(key, make(kind, lang, first));
     }
+    if (peek) return send(req, res, 200, 'text/html; charset=utf-8', made.get(key).replace('</body>', PEEK + '</body>'), { 'Cache-Control': 'no-store' }); // 没有 X-Page，浏览器的离线缓存不会存它
     send(req, res, 200, 'text/html; charset=utf-8', made.get(key), { 'Cache-Control': 'no-cache', Vary: 'Cookie, Accept-Language', 'X-Page': kind });
   }
   const made = new Map(); // 拼好的页面。商品、站点内容、语言都没变就直接用，几百人一起刷也不用重算
@@ -88,15 +91,18 @@ export function createPages({ root, users, settings, media, health, live, imgHos
   }
   const OPEN_PAGES = new Set(['/', '/news', '/shop', '/shop/online']);
   return async function serve(req, res, p, url) {
+    let peek = false;
     if (p === '/closed' || OPEN_PAGES.has(p)) {
-      const shut = settings.getMaint().on && !users.check(req); // 登录着后台的人照常看网站
-      if (shut) return lost(req, res, 'maint', url);
+      // 维护时所有人都看到维护页，包括登录着后台的人；要检查网站，从后台点「预览网站」进来
+      peek = settings.getMaint().on && !url.searchParams.has('end') && peeking(req, url);
+      if (url.searchParams.has('end')) res.setHeader('Set-Cookie', 'peek=; Path=/; Max-Age=0');
+      if (settings.getMaint().on && !peek) return lost(req, res, 'maint', url);
       if (p === '/closed') return void res.writeHead(302, { Location: '/' }).end();
     }
     if (imgHost && CDN_PATH.test(p)) res.setHeader('Access-Control-Allow-Origin', '*');
-    if (p === '/') return page(req, res, 'home.html', url);
-    if (p === '/news') return page(req, res, 'news.html', url);
-    if (p === '/shop' || p === '/shop/online') return page(req, res, 'shop.html', url);
+    if (p === '/') return page(req, res, 'home.html', url, peek && !url.searchParams.has('preview'));
+    if (p === '/news') return page(req, res, 'news.html', url, peek);
+    if (p === '/shop' || p === '/shop/online') return page(req, res, 'shop.html', url, peek);
     const f = built?.files.get(p);
     if (f && (!p.startsWith('/admin/') || OPEN_FILES.has(p.slice(7)) || users.check(req))) {
       const accept = req.headers['accept-encoding'] || '', enc = /\bbr\b/.test(accept) ? 'br' : /\bgzip\b/.test(accept) ? 'gzip' : '', body = f[enc] || f.raw;

@@ -39,7 +39,10 @@ export function createUsers(db, { envUser, envPassword, limiter, salt, forceChan
 
   /* .env 里的密码只用来建第一个超级管理员；之后改了它再重启，等于把超级管理员的密码重置成新的（忘记密码时的后路） */
   (() => {
-    const tag = secret('env:' + envPassword), last = db.get("SELECT v FROM meta WHERE k='env_password'")?.v;
+    const tag = secret('env:' + envPassword);
+    // 数据刚从别的服务器搬过来：账号密码都用搬来的，不拿这台机器 .env 里的初始密码去覆盖
+    if (db.get("SELECT v FROM meta WHERE k='imported'")?.v === '1' && db.get("SELECT 1 FROM users WHERE role='super' AND disabled=0 AND password<>''")) db.tx(() => { db.run("INSERT INTO meta(k,v) VALUES('env_password',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", tag); db.run("DELETE FROM meta WHERE k='imported'"); });
+    const last = db.get("SELECT v FROM meta WHERE k='env_password'")?.v;
     if (last === tag) {
       // 以前装的：如果还在用 .env 里那个初始密码，也要求改掉
       const s = forceChange && db.get("SELECT * FROM users WHERE role='super' AND must_change=0 AND password<>'' AND (username=? OR id=(SELECT MIN(id) FROM users WHERE role='super')) LIMIT 1", envUser);
@@ -187,6 +190,13 @@ export function createUsers(db, { envUser, envPassword, limiter, salt, forceChan
     if (u.must_change) db.run('DELETE FROM sessions WHERE user_id=?', u.id); else kickOthers(me); // 初始密码改掉后，要用新密码重新登录
     return { again: !!u.must_change };
   }
+  /** 做大动作之前再核对一次本人的密码。和改密码共用一个次数限制 */
+  async function confirm(me, pw) {
+    const key = 'pw:' + me.id;
+    limiter.check(key, 5, 15 * MIN); limiter.hit(key, 15 * MIN);
+    if (!(await verify(String(pw ?? '').slice(0, 200), must(me.id).password))) throw new HttpError(400, 'BAD_PASSWORD', '密码不对');
+    limiter.undo(key);
+  }
   /** 给别人的账号发一个随机密码。库里只存哈希，明文只在这一次返回 */
   async function givePassword(id) {
     const u = must(id), pw = randomPassword(), next = await hash(pw);
@@ -212,5 +222,5 @@ export function createUsers(db, { envUser, envPassword, limiter, salt, forceChan
   }
   const byEmail = (e) => db.get("SELECT * FROM users WHERE email<>'' AND email=? AND disabled=0", e);
   const sweep = () => { const n = Date.now(); db.run('DELETE FROM sessions WHERE expires_at<?', n); db.run('DELETE FROM tokens WHERE expires_at<?', n); };
-  return { login, check, logout, cookie, deviceCookie, sessions, kickOthers, passwordLink, readLink, useLink, issueCode, useCode, list, save, remove, changePassword, givePassword, nudged, setUsername, setName, setEmail, byEmail, sweep };
+  return { confirm, login, check, logout, cookie, deviceCookie, sessions, kickOthers, passwordLink, readLink, useLink, issueCode, useCode, list, save, remove, changePassword, givePassword, nudged, setUsername, setName, setEmail, byEmail, sweep };
 }

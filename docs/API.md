@@ -25,6 +25,7 @@
 | POST | `/api/orders/find/pickup` | `{email, pickupCode}` → `{order}` |
 | POST | `/api/follow/qq` | `{answer}`，答对返回 `{no, url, qr}` |
 | POST | `/api/feedback` | `{kind: bug/idea/other, body, contact?, page?, errors?}` |
+| POST | `/api/oops` `{text, page}` | 页面脚本报错，记进异常。同一来源每小时 20 条 |
 | | 维护期间，除 `/healthz` 外的访客接口都返回 `503 MAINTENANCE` | |
 | GET | `/healthz` | 正常 200，数据库写不进去 503 |
 
@@ -75,6 +76,14 @@ POST /api/orders        请求头 X-Visitor-Id：浏览器生成的随机 ID（�
 | PUT | `/api/admin/maintenance` `{on, text?}`，`/image-options` `{keep}` | |
 | PATCH | `/api/admin/tr` 只改几条；GET POST `/tr/auto` 自动翻译的进度、开始 | |
 | POST | `/api/admin/users/:id/password` 重置成随机密码，只返回这一次 | |
+| GET POST | `/api/admin/post-templates`，PUT DELETE `/post-templates/:id` 公告模板 | |
+| POST | `/api/admin/orders/:id/forget-mail` 删掉这笔订单的邮箱 | |
+| GET | `/api/admin/audit?before=&who=` 操作记录，一次 10 条；`/audit.xlsx?who=` 导出三个月 | 超级管理员 |
+| GET | `/api/admin/faults?before=` 异常，一次 10 条 | |
+| GET PUT POST | `/api/admin/backup` 看列表、改 `{every, keep}`、马上备份；DELETE `/backup/:name` | 超级管理员 |
+| GET | `/api/admin/export?name=` 全部数据打成 tar.gz，边打包边下载。不写 `name` 是现在的数据 | 超级管理员 |
+| POST PUT GET DELETE | `/api/admin/restore` 导入：POST `{id, size}` 开始，PUT `?at=` 一块块传（最大 4MB，返回 `{have}`），GET 看进度 | 超级管理员 |
+| POST | `/api/admin/restore/from` `{name}` 用某一份备份；`/restore/apply` `{password, undo?}` 换上 | 超级管理员 |
 | GET PUT | `/api/admin/translator` | 超级管理员 |
 | GET PUT | `/api/admin/mail`，POST `/mail/test`；GET `/audit` | 超级管理员 |
 

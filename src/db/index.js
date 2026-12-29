@@ -14,8 +14,10 @@ export function openReader(file) {
 export function openDb(file) {
   const raw = new DatabaseSync(file);
   // synchronous=FULL：断电也不丢已提交订单，摊位的写入量完全扛得住
+  try {
   raw.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000; PRAGMA cache_size=-16000; PRAGMA temp_store=MEMORY; PRAGMA journal_size_limit=33554432;');
   migrate(raw, schema, file);
+  } catch (e) { raw.close(); throw e; } // 打不开就把文件放开，别人才能把它换掉
   return wrap(raw);
 }
 
@@ -23,7 +25,10 @@ function wrap(raw) {
   const cache = new Map();
   const prep = (sql) => {
     let s = cache.get(sql);
-    if (!s) cache.set(sql, (s = raw.prepare(sql)));
+    if (!s) {
+      if (cache.size >= 300) cache.delete(cache.keys().next().value); // 带一长串编号的查询每次都不一样，封顶才不会越攒越多
+      cache.set(sql, (s = raw.prepare(sql)));
+    }
     return s;
   };
   let depth = 0;

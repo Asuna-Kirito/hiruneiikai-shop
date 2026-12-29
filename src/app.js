@@ -5,10 +5,11 @@ import { createHmac, randomBytes } from 'node:crypto';
 import { isIPv6 } from 'node:net';
 import { monitorEventLoopDelay } from 'node:perf_hooks';
 import { mkdirSync } from 'node:fs';
+import { rm, statfs } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { openDb } from './db/index.js';
 import { createReader } from './db/reader.js';
-import { bad, HttpError, Router } from './lib/http.js';
+import { bad, cookies, HttpError, Router } from './lib/http.js';
 import { sendJson } from './lib/send.js';
 import { Hub } from './lib/hub.js';
 import { Limiter } from './lib/limiter.js';
@@ -19,6 +20,8 @@ import { createSettings } from './domain/settings.js';
 import { createUsers, RANK } from './domain/users.js';
 import { createPosts } from './domain/posts.js';
 import { createFeedback } from './domain/feedback.js';
+import { createFaults } from './domain/faults.js';
+import { createVitals } from './domain/vitals.js';
 import { createMedia } from './domain/media.js';
 import { seed } from './domain/seed.js';
 import { createMailer } from './mail/mailer.js';
@@ -29,20 +32,28 @@ import { adminOrderRoutes } from './routes/admin-orders.js';
 import { adminGoodsRoutes } from './routes/admin-goods.js';
 import { adminPostRoutes } from './routes/admin-posts.js';
 import { adminSiteRoutes } from './routes/admin-site.js';
+import { adminBackupRoutes } from './routes/admin-backup.js';
+import { olds } from './backup/swap.js';
 import { CDN_PATH, createPages } from './routes/pages.js';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const MIN = 60000;
 /** 还没改掉初始密码时，只放行这几个 */
 const CHANGE_OK = new Set(['/api/admin/me', '/api/admin/me/password', '/api/admin/logout']);
-/** 过了三个月还留着的操作：删除、改价、账号、导出、开关站 */
-const KEEP = ['删除商品', '删除展会', '删除公告', '删除订单', '改价', '批量取消', '导出订单', '新建账号', '编辑账号', '生成设密码链接', '重置密码', '删除账号', '修改邮箱设置', '开始维护', '结束维护', '修改翻译接口'];
+/** 操作记录、异常保存多久 */
+const LOG_DAYS = 90;
+/** 接口自己没写记录的，按这里的名字补一条。看都不用看的（缩略图、验证码、自己的会话）不记 */
+const NAMES = { 'POST /logout': '退出登录', 'PUT /me': '改自己的资料', 'POST /me/kick': '让其他设备退出', 'PUT /templates': '修改商品模板', 'PUT /products/order': '调整商品顺序', 'POST /orders/archive': '归档或放回订单', 'POST /orders/:id/pickup': '收款取货', 'POST /orders/:id/undo-pickup': '撤回取货', 'POST /tr/auto': '自动翻译', 'POST /mail/test': '发测试邮件', 'POST /upload': '上传图片', 'DELETE /media/:name': '删除图片', 'PATCH /feedback/:id': '处理反馈', 'DELETE /feedback/:id': '删除反馈', 'PATCH /posts/:id': '置顶或排序公告' };
 
-export function createApp({ dataDir, adminUser = 'admin', adminPassword, trustProxy = false, withSeed = true, orderOptions, mailOptions, imgHost = '', fetcher, forceChange = true }) {
+export function createApp(opts) {
+  const { dataDir, imgHost = '', adminPassword } = opts;
   if (imgHost && !/^https?:\/\/[\w.-]+(:\d+)?$/.test(imgHost)) throw new Error('IMG_HOST 要写成 https://img.example.com，后面不带斜杠');
   if (!adminPassword) throw new Error('缺少 ADMIN_PASSWORD');
   mkdirSync(dataDir, { recursive: true });
   const dbFile = path.join(dataDir, 'shop.db'), db = openDb(dbFile);
+  try { return assemble(opts, db, dbFile); } catch (e) { db.close(); throw e; }
+}
+function assemble({ dataDir, adminUser = 'admin', adminPassword, trustProxy = false, withSeed = true, orderOptions, mailOptions, imgHost = '', fetcher, forceChange = true, backupDir = path.join(root, 'backups'), autoBackup = false, onSwap = null }, db, dbFile) {
   db.run('INSERT OR IGNORE INTO meta(k,v) VALUES(?,?)', 'salt', randomBytes(16).toString('hex'));
   const salt = db.get("SELECT v FROM meta WHERE k='salt'").v; // 盐只在本机数据库里
 
@@ -50,26 +61,30 @@ export function createApp({ dataDir, adminUser = 'admin', adminPassword, trustPr
   const posts = createPosts(db), settings = createSettings(db, posts), events = createEvents(db), catalog = createCatalog(db, events);
   const orders = createOrders(db, events, { rules: settings.getRules, ...orderOptions });
   const users = createUsers(db, { envUser: adminUser, envPassword: adminPassword, limiter, salt, forceChange });
-  const media = createMedia(db, path.join(dataDir, 'uploads'), settings, posts), feedback = createFeedback(db), mailer = createMailer(db, settings, mailOptions);
+  const media = createMedia(db, path.join(dataDir, 'uploads'), settings, posts), feedback = createFeedback(db), faults = createFaults(db), mailer = createMailer(db, settings, { ...mailOptions, onFault: (m) => faults.add('邮件发不出去', m) });
   if (withSeed) seed(db, catalog, events);
-  const reader = createReader(dbFile); // 后台的重查询都走独立线程
+  const reader = createReader(dbFile, (e) => faults.add('统计出错', e.message)); // 后台的重查询都走独立线程
   const live = createLive({ catalog, events, settings, posts, pub, adm, fetcher });
 
   const secure = (req) => trustProxy && req.headers['x-forwarded-proto'] === 'https';
   const ipTag = (ip) => createHmac('sha256', salt).update(ip).digest('hex').slice(0, 12); // 加盐哈希，还原不出 IP
   /** 操作记录只记关键的。同一个人半小时内反复做同一件事，合成一条记次数。单笔订单的经过在订单自己的记录里，这里不重复 */
   const audit = (req, action, detail = '') => {
+    req.noted = true;
     const now = Date.now(), who = req.user?.username || '', d = String(detail).slice(0, 300), last = db.get('SELECT * FROM audit ORDER BY id DESC LIMIT 1');
     if (last && last.who === who && last.action === action && last.detail === d && now - last.at < 30 * MIN) db.run('UPDATE audit SET at=?, times=times+1 WHERE id=?', now, last.id);
     else db.run('INSERT INTO audit(at,who,action,detail) VALUES(?,?,?,?)', now, who, action, d);
   };
   const lag = monitorEventLoopDelay({ resolution: 20 });
   lag.enable();
-  const health = { ok: true };
+  const health = { ok: true }, vitals = createVitals(db, { lag, online: () => pub.clients.size, faults });
+  if (db.get("SELECT v FROM meta WHERE k='alive'")?.v === '1') faults.add('上次没有正常关闭', '断电、被强行结束，或程序崩溃后自动重启');
+  db.run("INSERT INTO meta(k,v) VALUES('alive','1') ON CONFLICT(k) DO UPDATE SET v='1'");
 
   const r = new Router();
-  const ctx = { r, db, dataDir, root, limiter, pub, adm, settings, events, catalog, posts, orders, users, media, feedback, mailer, reader, live, secure, ipTag, audit, lag, health, imgHost };
+  const ctx = { r, db, dataDir, root, limiter, pub, adm, settings, events, catalog, posts, orders, users, media, feedback, mailer, reader, live, secure, ipTag, audit, faults, vitals, health, imgHost, peeking, backupDir, onSwap };
   for (const routes of [publicRoutes, accountRoutes, adminOrderRoutes, adminGoodsRoutes, adminPostRoutes, adminSiteRoutes]) routes(ctx);
+  const backups = adminBackupRoutes(ctx);
   const servePage = createPages(ctx);
 
   /** IPv6 按 /64 归并，否则一台机器能换出无数个地址 */
@@ -79,6 +94,13 @@ export function createApp({ dataDir, adminUser = 'admin', adminPassword, trustPr
     if (!isIPv6(ip)) return ip;
     const [head, tail = ''] = ip.split('::'), h = head.split(':').filter(Boolean), t = tail.split(':').filter(Boolean);
     return [...h, ...Array(Math.max(0, 8 - h.length - t.length)).fill('0'), ...t].slice(0, 4).join(':');
+  }
+
+  /** 维护时谁还能看到网站：登录着后台，并且点了「预览网站」，或者是后台自己在用（主页预览、写公告） */
+  function peeking(req, url) {
+    let from = null; try { from = new URL(req.headers.referer || ''); } catch { /* 没带来源 */ }
+    const inside = from?.host === req.headers.host && (/^\/admin\b/.test(from.pathname) || from.searchParams.has('preview'));
+    return (cookies(req).peek === '1' || url.searchParams.has('preview') || inside) && !!users.check(req);
   }
 
   async function handle(req, res) {
@@ -92,7 +114,7 @@ export function createApp({ dataDir, adminUser = 'admin', adminPassword, trustPr
       return servePage(req, res, p, url);
     }
     const ip = clientIp(req);
-    if (settings.getMaint().on && !p.startsWith('/api/admin/') && !users.check(req)) throw new HttpError(503, 'MAINTENANCE', '网站维护中，一会儿再来', { retryAfter: 60 });
+    if (settings.getMaint().on && !p.startsWith('/api/admin/') && !peeking(req, url)) throw new HttpError(503, 'MAINTENANCE', '网站维护中，一会儿再来', { retryAfter: 60 });
     limiter.take('api:' + ip, 6000, MIN); // 会场几百人共用一个出口 IP，只拦明显异常的
     if (!isRead && req.headers['sec-fetch-site'] === 'cross-site') throw new HttpError(403, 'CROSS_SITE', '拒绝跨站请求');
     const m = r.match(req.method, p);
@@ -105,14 +127,15 @@ export function createApp({ dataDir, adminUser = 'admin', adminPassword, trustPr
     if (!m) throw new HttpError(404, 'NOT_FOUND', '接口不存在');
     if (m.notAllowed) throw new HttpError(405, 'METHOD_NOT_ALLOWED', '请求方法不支持');
     const out = await m.handler({ req, res, params: m.params, query: url.searchParams, ip });
+    if (req.user && !isRead && !req.noted && NAMES[m.name]) audit(req, NAMES[m.name]);
     if (out !== undefined && !res.headersSent) sendJson(req, res, 200, out);
   }
 
   /* ---------- 自检与维护 ---------- */
   /** 真的写一次库：磁盘满、文件只读、数据库损坏都会在这里暴露，/healthz 随之变 503 */
   const beat = () => {
-    try { db.run("INSERT INTO meta(k,v) VALUES('beat',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", String(Date.now())); health.ok = true; } catch (e) {
-      if (health.ok) console.error('自检失败', e);
+    try { db.run("INSERT INTO meta(k,v) VALUES('beat',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", String(Date.now())); health.ok = true; faults.flush(); } catch (e) {
+      if (health.ok) { console.error('自检失败', e); faults.add('数据库写不进去', e.message); }
       health.ok = false;
     }
   };
@@ -128,13 +151,18 @@ export function createApp({ dataDir, adminUser = 'admin', adminPassword, trustPr
       const { archiveDays } = settings.getRules();
       while (orders.autoArchive(archiveDays)) await new Promise(setImmediate);
       while (orders.squeeze(Date.now() - 180 * 864e5)) await new Promise(setImmediate); // 半年前的订单，经过并成一条
-      db.run('DELETE FROM audit WHERE at<?', before);
-      db.run(`DELETE FROM audit WHERE at<? AND action NOT IN (${KEEP.map(() => '?').join(',')})`, Date.now() - 90 * 864e5, ...KEEP); // 三个月前的只留关键的
-      db.run('DELETE FROM audit WHERE id<=(SELECT id FROM audit ORDER BY id DESC LIMIT 1 OFFSET 20000)');
+      const old = Date.now() - LOG_DAYS * 864e5;
+      db.run('DELETE FROM audit WHERE at<?', old); faults.purge(old);
+      db.run('DELETE FROM audit WHERE id<=(SELECT id FROM audit ORDER BY id DESC LIMIT 1 OFFSET 100000)');
       feedback.purge(before);
       users.sweep();
+      vitals.sample();
+      if (autoBackup && !closed) await backups.auto();
+      for (const d of olds(dataDir)) if (Date.now() - Number(d.slice(7)) > 30 * 864e5) await rm(path.join(dataDir, d), { recursive: true, force: true }); // 导入前的旧数据，留 30 天
+      const disk = await statfs(dataDir).catch(() => null);
+      if (disk && disk.bavail * disk.bsize < 1e9) faults.add('磁盘快满了', '剩余不到 1 GB');
       db.optimize();
-    } catch (e) { if (!closed) console.error('维护任务失败', e); }
+    } catch (e) { if (!closed) { console.error('维护任务失败', e); faults.add('定时整理失败', e.message); } }
   }
   const timers = [setInterval(beat, 30000), setInterval(() => { if (!closed) maintain(); }, 10 * MIN)];
   timers.forEach((t) => t.unref());
@@ -146,7 +174,7 @@ export function createApp({ dataDir, adminUser = 'admin', adminPassword, trustPr
     res.setHeader('Content-Security-Policy', `default-src 'self'${imgHost && ' ' + imgHost}; connect-src 'self'${imgHost && ' ' + imgHost}; img-src 'self' data: blob:${imgHost && ' ' + imgHost}; style-src 'self' 'unsafe-inline'${imgHost && ' ' + imgHost}; object-src 'none'; base-uri 'none'; frame-ancestors 'self'; form-action 'self'`);
     try { await handle(req, res); } catch (e) {
       const known = e instanceof HttpError;
-      if (!known) console.error(new Date().toISOString(), req.method, req.url.split('?')[0], e);
+      if (!known && !req.destroyed) { console.error(new Date().toISOString(), req.method, req.url.split('?')[0], e); faults.add('程序出错', `${req.method} ${req.url.split('?')[0].replace(/\d{3,}|[\w-]{16,}/g, '…')} ${e?.message || e} ${String(e?.stack || '').split('\n')[1] || ''}`); }
       if (res.headersSent) return res.destroy();
       if (e.status === 413) res.setHeader('Connection', 'close');
       if (e.extra?.retryAfter) res.setHeader('Retry-After', e.extra.retryAfter);
@@ -158,11 +186,12 @@ export function createApp({ dataDir, adminUser = 'admin', adminPassword, trustPr
   server.keepAliveTimeout = 65000; // 略长于 Nginx 的 60 秒，避免复用到刚关闭的连接
   server.maxConnections = 8000;
 
+  let ending = null; // 关两次也只关一次
   return {
-    server, db, maintain, mailer,
-    close: () => new Promise((ok) => {
+    server, db, maintain, mailer, faults, note: (action, detail) => audit({}, action, detail),
+    close: () => ending ||= new Promise((ok) => {
       closed = true; timers.forEach(clearInterval); live.close(); lag.disable(); pub.close(); adm.close(); limiter.close();
-      server.close(async () => { await mailer.close(); await reader.close(); db.close(); ok(); });
+      server.close(async () => { await mailer.close(); await reader.close(); db.run("UPDATE meta SET v='0' WHERE k='alive'"); db.close(); ok(); });
       server.closeAllConnections();
     }),
   };

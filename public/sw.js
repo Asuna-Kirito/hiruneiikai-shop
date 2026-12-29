@@ -36,6 +36,7 @@ async function asset(req, name, url) {
 /** 只存确实是本站给的页面：会场 Wi-Fi 的登录页之类不能混进来 */
 async function fetchPage(path, name = PAGE) {
   const res = await fetch(path, { cache: 'no-cache', credentials: 'same-origin' });
+  if (res.status === 503 && name === PAGE) await caches.delete(PAGE); // 网站在维护：存着的旧页面作废，下次打开直接是维护页
   if (res.status === 200 && !res.redirected && res.headers.get('X-Page') && res.headers.get('X-Page') !== 'login') await store(name, path, res.clone());
   return res;
 }
@@ -58,6 +59,9 @@ self.addEventListener('fetch', (e) => {
       const hit = await find(PAGE, url.pathname), next = fetchPage(url.pathname);
       if (!hit) return next;
       if (!(await whole(hit.clone()))) return next.catch(() => hit); // 网站发过新版：存着的页面缺了配套文件，打开会是空白
+      // 先等一小会儿网络：网站在维护就直接给维护页，不闪一下旧页面；网慢就先用存着的
+      const now = await Promise.race([next.catch(() => null), new Promise((r) => setTimeout(r, 250))]);
+      if (now?.status === 503) return now;
       e.waitUntil(next.catch(() => {}));
       return hit;
     })());

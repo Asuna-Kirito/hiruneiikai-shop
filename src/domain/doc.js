@@ -16,9 +16,10 @@ const NODES = {
   bulletList: { inside: ['listItem'] }, orderedList: { inside: ['listItem'] }, listItem: { inside: 'block' }, blockquote: { inside: 'block' }, horizontalRule: {},
   image: { attrs: (a) => { if (!isImage(a?.src)) throw bad('正文里的图片要通过后台上传'); return { src: a.src, alt: text(a.alt, '图片说明', 60) }; } },
   place: { attrs: (a) => ({ name: text(a?.name, '地点名', 60, { required: true }), address: text(a?.address, '地址', 120), city: text(a?.city, '城市', 20) }) },
+  button: { attrs: (a) => ({ text: text(a?.text, '按钮上的字', 20, { required: true }), href: link(a?.href, '按钮的网址') }) },
   table: { inside: ['tableRow'] }, tableRow: { inside: ['tableCell', 'tableHeader'] }, tableCell: { inside: 'block' }, tableHeader: { inside: 'block' },
 };
-const BLOCKS = ['paragraph', 'heading', 'bulletList', 'orderedList', 'blockquote', 'horizontalRule', 'image', 'place', 'table'];
+const BLOCKS = ['paragraph', 'heading', 'bulletList', 'orderedList', 'blockquote', 'horizontalRule', 'image', 'place', 'button', 'table'];
 
 export function parseDoc(v) {
   if (!v) return null;
@@ -50,7 +51,7 @@ const plain = (x) => (x.type === 'text' ? x.text : x.type === 'hardBreak' ? '\n'
 export function walk(doc, { onText, onImage } = {}) {
   (function go(x) {
     if (!x) return;
-    if (x.type === 'image') { onImage?.(x.attrs.src); onText?.(x.attrs.alt); } else if (x.type === 'place') { onText?.(x.attrs.name); onText?.(x.attrs.address); } else if (x.type === 'paragraph' || x.type === 'heading') onText?.(plain(x)); else for (const k of x.content || []) go(k);
+    if (x.type === 'image') { onImage?.(x.attrs.src); onText?.(x.attrs.alt); } else if (x.type === 'place') { onText?.(x.attrs.name); onText?.(x.attrs.address); } else if (x.type === 'button') onText?.(x.attrs.text); else if (x.type === 'paragraph' || x.type === 'heading') onText?.(plain(x)); else for (const k of x.content || []) go(k);
   })(doc);
 }
 export const summary = (doc, max = 80) => { const out = []; walk(doc, { onText: (s) => s?.trim() && out.push(s.trim().replace(/\s+/g, ' ')) }); const s = [...out.join(' ')]; return s.slice(0, max).join('') + (s.length > max ? '…' : ''); };

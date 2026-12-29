@@ -1,5 +1,6 @@
 /* 后台的查询、统计、导出。条件都落在索引上，三年数据也只扫需要的部分；在报表线程里跑 */
 import { isId } from '../lib/validate.js';
+import { xlsx } from '../lib/xlsx.js';
 
 const SORT = { new: 'o.id DESC', old: 'o.id ASC', high: 'o.total_amount DESC, o.id DESC', low: 'o.total_amount ASC, o.id DESC' };
 const NAMES = { pending: '待取件', picked_up: '已取件', cancelled: '已取消' };
@@ -91,5 +92,18 @@ export function createOrderQuery(db, view) {
       cancelled: get('cancelled', 'n'), average: orders ? Math.round(amount / orders) : 0, waitMs: Math.round(wait || 0),
     };
   }
-  return { search, stats, csv, pending };
+  /** 操作记录的 Excel。who 是登录名，空着就是所有人；每页最多 5 万行 */
+  function book({ who = '' }) {
+    const time = (t) => new Date(t + 288e5).toISOString().slice(0, 19).replace('T', ' '), since = Date.now() - 90 * 864e5, MAX = 50000;
+    const names = new Map(db.all('SELECT username, name FROM users').map((u) => [u.username, u.name])), one = who && (names.get(who) || who); // 订单经过里记的是名字，操作记录里是登录名
+    const ops = db.all(`SELECT at, who, action, detail, times FROM audit WHERE at>?${who ? ' AND who=?' : ''} ORDER BY id DESC LIMIT ${MAX}`, since, ...(who ? [who] : []));
+    const did = db.all(`SELECT l.at, l.who, l.action, l.detail, o.order_no, o.total_amount, (SELECT name FROM events WHERE id=o.event_id) AS event FROM order_log l JOIN orders o ON o.id=l.order_id WHERE l.at>? AND l.who NOT IN ('', '顾客')${who ? ' AND l.who IN (?,?)' : ''} ORDER BY l.id DESC LIMIT ${MAX}`, since, ...(who ? [who, one] : []));
+    const odd = who ? [] : db.all(`SELECT at, kind, detail, times FROM faults WHERE at>? ORDER BY id DESC LIMIT ${MAX}`, since);
+    return xlsx([
+      { name: '操作记录', widths: [20, 16, 14, 18, 60, 8], rows: [['时间', '登录名', '名字', '做了什么', '内容', '次数'], ...ops.map((x) => [time(x.at), x.who || '系统', names.get(x.who) || '', x.action, x.detail, x.times])] },
+      { name: '订单经手', widths: [20, 16, 14, 18, 24, 12, 50], rows: [['时间', '谁', '做了什么', '订单号', '展会', '金额(元)', '内容'], ...did.map((x) => [time(x.at), x.who, x.action, x.order_no, x.event || '', x.total_amount / 100, x.detail])] },
+      ...(who ? [] : [{ name: '异常', widths: [20, 20, 90, 8], rows: [['最近一次', '类型', '内容', '次数'], ...odd.map((x) => [time(x.at), x.kind, x.detail, x.times])] }]),
+    ]);
+  }
+  return { search, stats, csv, pending, book };
 }

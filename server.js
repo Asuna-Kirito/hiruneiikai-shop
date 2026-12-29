@@ -3,7 +3,7 @@ import { randomBytes } from 'node:crypto';
 import { networkInterfaces } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createApp } from './src/app.js';
+import { run } from './src/run.js';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const envFile = process.env.ENV_FILE || path.join(root, '.env'); // Docker 里代码目录是只读的，放在数据目录
@@ -16,22 +16,16 @@ if (!process.env.ADMIN_PASSWORD) {
 }
 
 const { PORT = '3000', HOST = '0.0.0.0', DATA_DIR = './data', ADMIN_USER = 'admin', ADMIN_PASSWORD, TRUST_PROXY, IMG_HOST = '' } = process.env;
-const app = createApp({
-  dataDir: path.resolve(root, DATA_DIR), adminUser: ADMIN_USER, adminPassword: ADMIN_PASSWORD, trustProxy: TRUST_PROXY === '1', imgHost: IMG_HOST.replace(/\/$/, ''),
+const site = await run({
+  port: Number(PORT), host: HOST, dataDir: path.resolve(root, DATA_DIR), adminUser: ADMIN_USER, adminPassword: ADMIN_PASSWORD, trustProxy: TRUST_PROXY === '1', imgHost: IMG_HOST.replace(/\/$/, ''),
   withSeed: false, // 从空的开始。要示例内容运行 node tools/demo.js
-});
-app.server.on('error', (e) => {
+  autoBackup: true, // 隔几天一次、留几份，在后台「备份」里设
+}).catch((e) => {
   console.error(e.code === 'EADDRINUSE' ? `端口 ${PORT} 已被别的程序占用，请在 .env 里把 PORT 改成别的数字（例如 3100）再启动。` : e);
   process.exit(1);
 });
-app.server.listen(Number(PORT), HOST, () => {
-  console.log(`本机访问  http://localhost:${PORT}   后台 http://localhost:${PORT}/admin （账号 ${ADMIN_USER}）`);
-  if (HOST === '0.0.0.0') {
-    for (const list of Object.values(networkInterfaces())) {
-      for (const n of list) if (n.family === 'IPv4' && !n.internal) console.log(`同一局域网的手机访问  http://${n.address}:${PORT}`);
-    }
-  }
-});
+console.log(`本机访问  http://localhost:${PORT}   后台 http://localhost:${PORT}/admin （账号 ${ADMIN_USER}）`);
+if (HOST === '0.0.0.0') for (const list of Object.values(networkInterfaces())) for (const n of list) if (n.family === 'IPv4' && !n.internal) console.log(`同一局域网的手机访问  http://${n.address}:${PORT}`);
 // 出现没预料到的错误时，带着未知状态继续跑比重启更危险；退出后由 systemd 两秒内拉起
-for (const ev of ['uncaughtException', 'unhandledRejection']) process.on(ev, (e) => { console.error(ev, e); process.exit(1); });
-for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => app.close().then(() => process.exit(0)));
+for (const ev of ['uncaughtException', 'unhandledRejection']) process.on(ev, (e) => { console.error(ev, e); try { site.app.faults.add('程序崩溃后重启', e?.message || e); } catch { /* 记不下来也要退出 */ } process.exit(1); });
+for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => site.close().then(() => process.exit(0)));

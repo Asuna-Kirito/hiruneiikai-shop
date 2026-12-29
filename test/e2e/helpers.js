@@ -20,7 +20,7 @@ export const day = (n = 0) => new Date(Date.now() + 288e5 + n * 864e5).toISOStri
 
 export async function boot(t, { context = PHONE, app = {}, noEvent = false } = {}) {
   const dataDir = mkdtempSync(path.join(os.tmpdir(), 'e2e-'));
-  const start = (port) => new Promise((ok) => { const a = createApp({ dataDir, adminPassword: PASS, withSeed: false, forceChange: false, ...app }); a.server.listen(port, '127.0.0.1', () => ok(a)); });
+  const start = (port) => new Promise((ok) => { const a = createApp({ dataDir, backupDir: dataDir + '-bk', adminPassword: PASS, withSeed: false, forceChange: false, ...app }); a.server.listen(port, '127.0.0.1', () => ok(a)); });
   const s = { app: await start(0) }, port = s.app.server.address().port;
   s.base = `http://127.0.0.1:${port}`;
   s.stop = () => s.app.close();
@@ -54,7 +54,7 @@ export async function boot(t, { context = PHONE, app = {}, noEvent = false } = {
   t.after(async () => {
     await Promise.all(ctxs.map((c) => c.close()));
     await s.app.close();
-    rmSync(dataDir, { recursive: true, force: true });
+    rmSync(dataDir, { recursive: true, force: true }); rmSync(dataDir + '-bk', { recursive: true, force: true });
     assert.deepEqual(errors, [], '页面不应有未捕获的脚本错误：' + errors.join(' | '));
   });
   return s;

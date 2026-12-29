@@ -16,8 +16,9 @@ export const writing = () => !!cur?.changed && route().a === 'posts' && !!route(
 /* ---------- 列表 ---------- */
 export async function pagePosts(b) {
   stopEditor();
+  if (b === 'tpls') return pageTpls();
   if (b) return write(b);
-  put(view, html`<div class="head"><h1>公告</h1><a class="btn sm" href="#/posts/new">${icon('edit')}写公告</a></div><div class="filters" id="nf"></div><div id="nl"></div>`);
+  put(view, html`<div class="head"><h1>公告</h1><a class="btn soft sm" href="#/posts/tpls">${icon('grid')}模板</a><a class="btn sm" href="#/posts/new">${icon('edit')}写公告</a></div><div class="filters" id="nf"></div><div id="nl"></div>`);
   $('#nf').oninput = (e) => { const k = e.target.dataset.r; if (k) { f[k] = e.target.value; f.page = 1; draw(); } };
   try { list = (await api('GET', '/api/admin/posts')).posts; } catch (e) { return fail(e); }
   if (route().a !== 'posts' || route().b) return;
@@ -43,43 +44,107 @@ const START = {
   sale: ['发售公告', () => ({ tag: '发售', title: '新品发售', body: doc(P('【一句话介绍这次出什么】'), H('内容'), UL('【制品名】  ¥'), H('怎么买'), UL('现场：【哪一场】', '网购：【哪家店】【几月几日几点开售】'), H('说明'), P('')) })],
   maint: ['维护公告', () => ({ tag: '维护', title: '网站维护通知', body: doc(P('网站会在下面的时间维护，期间打不开属于正常。'), T(['开始', '结束'], ['【几月几日 几点】', '【几月几日 几点】']), H('影响'), UL('维护时不能下单和修改订单', '已经下好的订单不受影响，到摊位报取件码照常取货'), P('提前完成会提前开放。')) })],
 };
-/* ---------- 写 ---------- */
-const key = () => 'draft:post:' + (cur.id || 'new');
-function touch() { cur.changed = true; clearTimeout(dirtyAt); dirtyAt = setTimeout(() => cur && store.set(key(), { ...cur.data, seen: cur.seen }), 400); $('#nstate')?.replaceChildren('没保存'); }
-function stopEditor() { clearTimeout(dirtyAt); ed?.destroy(); ed = null; cur = null; }
-async function write(id) {
-  let p = { title: '', tag: '', date: dayText(Date.now()), cover: '', url: '', pin: false, status: 'draft', body: null };
-  try { if (id !== 'new') p = (await api('GET', '/api/admin/posts/' + id)).post; await loadEvents(); } catch (e) { fail(e); return void location.replace('#/posts'); }
+/* ---------- 模块：右边一排，拖进正文；手机上点「加模块」，插到光标后面 ---------- */
+const near = () => { const l = ctx.events.filter((e) => !e.ended); return l.length === 1 ? l[0] : null; }; // 只有一场时，时间地点直接填好
+const BLOCKS = {
+  when: ['cal', '时间地点', () => { const e = near(); return [H('时间和地点'), UL(`日期：${(e && eventDays(e)) || '【几月几日】'}`, `时间：${e?.hours || '【几点到几点】'}`, `摊位：${e?.booth || '【摊位号】'}`), ...spot(e)]; }],
+  price: ['grid', '价格表', () => [H('带什么来'), T(['制品', '价格', '备注'], ['【名称】', '¥【价格】', ''], ['【名称】', '¥【价格】', ''])]],
+  image: ['image', '图片'], place: ['pin', '地点地图'], button: ['link', '按钮链接'],
+  pickup: ['slip', '怎么取货', () => [H('怎么取货'), { type: 'orderedList', content: ['在网站上选好要的，下单', '记下四位取件码', '到摊位报取件码，付款取货'].map((x) => ({ type: 'listItem', content: [P(x)] })) }]],
+  online: ['home', '网购方式', () => [H('网购'), UL('店铺：【淘宝或拼多多店名】', '开售：【几月几日几点】', '发货：【什么时候发货】')]],
+  plan: ['news', '时间安排', () => [H('时间安排'), T(['时间', '内容'], ['【几点】', '【做什么】'], ['【几点】', '【做什么】'])]],
+  note: ['talk', '注意事项', () => [H('注意事项'), UL('【写一条】', '【写一条】')]],
+  tip: ['bell', '提醒框', () => [{ type: 'blockquote', content: [P(B('提醒：'), '【要大家留意的事】')] }]],
+  faq: ['talk', '问和答', () => [{ type: 'heading', attrs: { level: 3 }, content: [{ type: 'text', text: '问：【问题】' }] }, P('答：【回答】')]],
+  thanks: ['heart', '结尾', () => [{ type: 'horizontalRule' }, { type: 'paragraph', attrs: { align: 'center' }, content: [{ type: 'text', text: '【几月几日】，摊位见！' }] }]],
+};
+const mods = () => html`${Object.entries(BLOCKS).map(([k, [i, n]]) => html`<button type="button" draggable="true" data-act="n-mod" data-k="${k}">${icon(i)}<span>${n}</span></button>`)}`;
+async function addBlock(k, at) {
+  const e = ed; if (!e) return;
+  if (k === 'image') { const l = await pickImages(9); if (l.length && ed === e) e.kit.insert(l.map((src) => ({ type: 'image', attrs: { src } })), at); return; }
+  if (k === 'place') return askPlace(null, at);
+  if (k === 'button') return askButton(null, at);
+  e.kit.insert(BLOCKS[k][2](), at);
+}
+document.addEventListener('dragstart', (e) => { const b = e.target.closest?.('[data-act=n-mod]'); if (b) { e.dataTransfer.setData('application/x-block', b.dataset.k); e.dataTransfer.effectAllowed = 'copy'; b.classList.add('gone-to'); } });
+document.addEventListener('dragend', (e) => e.target.classList?.remove('gone-to'));
+function askButton(had, at) {
+  const e = ed;
+  panel({ title: '按钮', data: { text: had?.text || '', href: had?.href || '' }, body: (p) => html`${field('按钮上的字', input('text', p.text, 'maxlength="20" placeholder="去淘宝看看"'))}${field('点了打开哪个网址', input('href', p.href, 'inputmode="url" placeholder="https://"'))}`, saveText: '确定',
+    save(p) { const m = /https?:\/\/\S+/i.exec(p.href.trim()) || (/^[\w-]+(\.[\w-]+)+/.test(p.href.trim()) ? ['https://' + p.href.trim()] : null); if (!p.text.trim() || !m) { toast(p.text.trim() ? '网址要以 https:// 开头' : '写一下按钮上的字', true); return false; } const v = { text: p.text.trim(), href: m[0].replace(/^http:/i, 'https:') }; if (had) e.kit.set(at, v); else e.kit.insert([{ type: 'button', attrs: v }], at); } });
+}
+
+/* 自己的模板。里面写了【展会名】【几月几日】【几点到几点】【摊位号】【场馆】【城市】的，用的时候按选的那一场自动填上 */
+let tpls = [];
+const loadTpls = async () => { tpls = (await api('GET', '/api/admin/post-templates')).templates; };
+const FILL = { 展会名: (e) => e.name, 几月几日: (e) => eventDays(e), 几点到几点: (e) => e.hours, 摊位号: (e) => e.booth, 场馆: (e) => e.place, 城市: (e) => e.city };
+const fill = (v, e) => (e ? JSON.parse(JSON.stringify(v), (k, x) => (typeof x === 'string' ? x.replace(/【(.+?)】/g, (m, n) => FILL[n]?.(e) || m) : x)) : v);
+const needs = (v) => new RegExp(`【(${Object.keys(FILL).join('|')})】`).test(JSON.stringify(v));
+const starter = (k) => (START[k] ? { name: START[k][0], ask: k === 'event', make: START[k][1] } : (() => { const t = tpls.find((x) => x.id === k); return t && { name: t.name, ask: needs([t.title, t.body]), make: (e) => fill({ tag: t.tag, title: t.title, body: t.body }, e) }; })());
+async function pageTpls() {
+  try { await loadTpls(); } catch (e) { return fail(e); }
+  if (route().b !== 'tpls') return;
+  const card = (k, name, own, d) => html`<article class="line on" data-k="${k}"><a href="#/posts/${own ? 'tpl-' + k : 'tpl-new-' + k}"><b>${name}</b><small>${d.title || '没写标题'}</small></a><span class="state">${own ? '自己的' : '自带'}</span><span class="do"><a class="btn sm" href="#/posts/new-${k}">用它写</a>${own ? html`<a class="ico" href="#/posts/tpl-${k}" aria-label="修改" title="修改">${icon('edit')}</a>` : ''}<a class="ico" href="#/posts/tpl-new-${k}" aria-label="复制成新模板" title="复制成新模板">${icon('copy')}</a>${own ? html`<button class="ico" data-act="t-del" data-id="${k}" aria-label="删除" title="删除">${icon('trash')}</button>` : ''}</span></article>`;
+  put(view, html`<div class="head"><a class="ico" href="#/posts" aria-label="返回公告列表">${icon('left')}</a><h1>公告模板</h1><a class="btn sm" href="#/posts/tpl-new">${icon('plus')}新建模板</a></div><p class="hint">常写的公告先把样子排好，下次点一下就能接着写。自带的不能改，复制一份就成了自己的。</p><div class="lines posts tpl-l">${tpls.map((t) => card(t.id, t.name, true, t))}${Object.entries(START).map(([k, [n, make]]) => card(k, n, false, make()))}</div>`);
+}
+/** 写模板：和写公告同一个编辑器，存到模板里 */
+async function writeTpl(id) {
+  try { await Promise.all([loadTpls(), loadEvents()]); } catch (e) { fail(e); return void location.replace('#/posts/tpls'); }
   if (route().b !== id) return;
+  const mine = /^tpl-([0-9a-f]{8})$/.exec(id)?.[1], from = id.startsWith('tpl-new-') ? starter(id.slice(8)) : null, t = tpls.find((x) => x.id === mine);
+  if (mine && !t) return void location.replace('#/posts/tpls');
+  const v = t || (from ? { name: from.name + ' 副本', ...from.make() } : { name: '', title: '', tag: '', body: null }), saved = store.get('draft:post:' + id);
+  cur = { id: mine || '', tpl: id, status: 'draft', data: { name: v.name, title: v.title, tag: v.tag, body: v.body, ...saved }, changed: !!saved }; delete cur.data.seen;
+  const d = cur.data;
+  put(view, html`<div class="head"><a class="ico" href="#/posts/tpls" aria-label="返回模板">${icon('left')}</a><h1>${mine ? '改模板' : '新建模板'}</h1><span class="mute" id="nstate">${saved ? '有没保存的内容' : ''}</span><span class="acts"><button class="btn soft sm" data-act="n-clear">${icon('trash')}清空重写</button><button class="btn soft sm" data-act="n-see">${icon('eye')}预览</button><button class="btn sm" data-act="t-save">保存模板</button></span></div>
+    <div class="desk"><section class="paper-in"><input class="big" name="title" maxlength="80" placeholder="公告标题" aria-label="公告标题" value="${d.title}"><div class="tools-ed" role="toolbar" aria-label="排版"></div><div id="ed"></div></section>
+      <aside><section class="box mods-box"><h2>模块</h2><p class="hint">拖进正文，或者点一下</p><div class="mods">${mods()}</div></section><section class="box">${field('模板名', input('name', d.name, 'maxlength="20" placeholder="例如 通贩公告"'))}${field('分类', input('tag', d.tag, 'maxlength="6" list="ntags" placeholder="例如 参展"'))}<datalist id="ntags">${TAGS.map((x) => html`<option value="${x}">`)}</datalist><div class="f">自动填的格子<p class="hint">点一下插到光标处。用这个模板时选一场展会，会换成那一场的内容。</p><div class="why">${Object.keys(FILL).map((k) => html`<button class="btn soft sm" data-act="t-fill" data-k="${k}">${k}</button>`)}</div></div></section></aside></div>`);
+  $('.desk').addEventListener('input', (e) => { const x = e.target; if (!x.name || !(x.name in d)) return; d[x.name] = x.value; touch(); });
+  tools(); await mount();
+}
+/* ---------- 写 ---------- */
+const key = () => 'draft:post:' + (cur.tpl || cur.id || 'new');
+/** 草稿存在这台设备上。清空了的就不留 */
+function stash() { dirtyAt = 0; if (!cur?.changed) return; if (!cur.id && empty(cur.data)) store.del(key()); else store.set(key(), { ...cur.data, seen: cur.seen }); }
+function touch() { cur.changed = true; clearTimeout(dirtyAt); dirtyAt = setTimeout(stash, 400); $('#nstate')?.replaceChildren('没保存'); }
+function stopEditor() { if (dirtyAt) { clearTimeout(dirtyAt); stash(); } ed?.destroy(); // 刚打的几个字还没来得及存就翻走了，补存一次
+  ed = null; cur = null; }
+async function write(id) {
+  if (id.startsWith('tpl-')) return writeTpl(id);
+  const start = /^new-(\w+)$/.exec(id)?.[1]; if (start) id = 'new';
+  let p = { title: '', tag: '', date: dayText(Date.now()), cover: '', url: '', pin: false, status: 'draft', body: null };
+  try { if (id !== 'new') p = (await api('GET', '/api/admin/posts/' + id)).post; await Promise.all([loadEvents(), loadTpls()]); } catch (e) { fail(e); return void location.replace('#/posts'); }
+  if (route().b !== (start ? 'new-' + start : id)) return;
   const saved = store.get('draft:post:' + id), { updatedAt, id: pid, ...data } = p;
   cur = { id: pid || '', seen: saved?.seen ?? updatedAt, status: p.status, data: saved ? { ...data, ...saved } : data, changed: !!saved }; delete cur.data.seen;
   const d = cur.data;
-  put(view, html`<div class="head"><a class="ico" href="#/posts" aria-label="返回公告列表">${icon('left')}</a><h1>${pid ? '改公告' : '写公告'}</h1><span class="mute" id="nstate">${saved ? '有没保存的内容' : ''}</span><span class="acts"><button class="btn soft sm" data-act="n-see">${icon('eye')}预览</button><button class="btn soft sm" data-act="n-save" data-s="draft">${p.status === 'on' ? '撤下，存草稿' : '存草稿'}</button><button class="btn sm" data-act="n-save" data-s="on">${p.status === 'on' ? '保存' : '发布'}</button></span></div>
-    <div class="desk"><section class="paper-in">${!pid && !saved && html`<div class="starts"><span>套个架子</span>${Object.entries(START).map(([k, [n]]) => html`<button class="btn soft sm" data-act="n-start" data-k="${k}">${n}</button>`)}</div>`}
+  put(view, html`<div class="head"><a class="ico" href="#/posts" aria-label="返回公告列表">${icon('left')}</a><h1>${pid ? '改公告' : '写公告'}</h1><span class="mute" id="nstate">${saved ? '有没保存的内容' : ''}</span><span class="acts"><button class="btn soft sm" data-act="n-clear">${icon('trash')}清空重写</button><button class="btn soft sm" data-act="n-see">${icon('eye')}预览</button><button class="btn soft sm" data-act="n-save" data-s="draft">${p.status === 'on' ? '撤下，存草稿' : '存草稿'}</button><button class="btn sm" data-act="n-save" data-s="on">${p.status === 'on' ? '保存' : '发布'}</button></span></div>
+    <div class="desk"><section class="paper-in">${!pid && !saved && html`<div class="starts"><span>套个模板</span>${[...tpls.map((t) => [t.id, t.name]), ...Object.entries(START).map(([k, [n]]) => [k, n])].map(([k, n]) => html`<button class="btn soft sm" data-act="n-start" data-k="${k}">${n}</button>`)}<a class="btn soft sm" href="#/posts/tpl-new">${icon('plus')}新建模板</a></div>`}
       <input class="big" name="title" maxlength="80" placeholder="标题" aria-label="标题" value="${d.title}"><div class="tools-ed" role="toolbar" aria-label="排版"></div><div id="ed"></div></section>
-      <aside class="box">${field('分类', input('tag', d.tag, 'maxlength="6" list="ntags" placeholder="例如 参展"'))}<datalist id="ntags">${TAGS.map((x) => html`<option value="${x}">`)}</datalist>${field('日期', input('date', d.date, 'type="date"'))}<div class="f">封面（选填）<div id="cv" class="fit"></div></div>${field('链接（选填）', input('url', d.url, 'inputmode="url" placeholder="https://"'), '文章末尾会多一个“打开链接”按钮')}<div class="f">${sw('pin', d.pin, '置顶')}</div></aside></div>`);
-  const cover = d.cover ? [d.cover] : [];
-  pics($('#cv'), cover, 1, () => { d.cover = cover[0] || ''; touch(); });
+      <aside><section class="box mods-box"><h2>模块</h2><p class="hint">拖进正文，或者点一下</p><div class="mods">${mods()}</div></section><section class="box">${field('分类', input('tag', d.tag, 'maxlength="6" list="ntags" placeholder="例如 参展"'))}<datalist id="ntags">${TAGS.map((x) => html`<option value="${x}">`)}</datalist>${field('日期', input('date', d.date, 'type="date"'))}<div class="f">封面（选填）<div id="cv" class="fit"></div></div>${field('链接（选填）', input('url', d.url, 'inputmode="url" placeholder="https://"'), '文章末尾会多一个“打开链接”按钮')}<div class="f">${sw('pin', d.pin, '置顶')}</div><button class="btn soft sm" data-act="t-keep">${icon('save')}存成模板</button></section></aside></div>`);
+  drawCover();
   $('.desk').addEventListener('input', (e) => { const t = e.target; if (!t.name || !(t.name in d)) return; d[t.name] = t.type === 'checkbox' ? t.checked : t.value; touch(); });
   tools();
   await mount();
-  if (saved) toast('已恢复上次没保存的内容', false, { label: '丢弃', run: () => { store.del('draft:post:' + id); stopEditor(); write(id); } });
+  if (start) { history.replaceState(null, '', '#/posts/new'); if (starter(start)) return postActs['n-start']({ dataset: { k: start } }); }
+  if (saved) toast('已恢复上次没保存的内容', false, { label: '丢弃', run: () => { cur.changed = false; store.del('draft:post:' + id); stopEditor(); write(id); } });
 }
+function drawCover() { const el = $('#cv'), d = cur?.data; if (!el) return; const l = d.cover ? [d.cover] : []; pics(el, l, 1, () => { d.cover = l[0] || ''; touch(); }); }
 async function mount() {
   const at = $('#ed'), mine = cur;
   try {
     const { createEditor } = await import('/admin/js/vendor/editor.js');
     if (cur !== mine || !at.isConnected) return;
-    ed = createEditor({ element: at, content: cur.data.body, placeholder: '从这里开始写。可以直接从 Word、网页粘贴', onChange: (v) => { cur.data.body = v; touch(); }, onState: marks });
+    ed = createEditor({ element: at, content: cur.data.body, placeholder: '从这里开始写，或者把右边的模块拖进来。也可以直接从 Word、网页粘贴', onBlock: addBlock, onEdit: (kind, attrs, pos) => (kind === 'place' ? askPlace : askButton)(attrs, pos), onChange: (v) => { cur.data.body = v; touch(); }, onState: marks });
     marks(ed);
   } catch (e) { put(at, html`<p class="warnbox">编辑器没加载出来，刷新再试。写好的内容还在。</p>`); console.error(e); }
 }
 const BTN = [['bold', '粗', '加粗'], ['italic', '斜', '斜体'], ['underline', '下', '下划线'], ['strike', '删', '删除线'], 0, ['h2', '大标题'], ['h3', '小标题'], 0, ['rose', '', '红字'], ['blue', '', '蓝字'], ['gold', '', '金字'], ['mute', '', '灰字'], 0, ['center', '居中'], ['right', '靠右'], 0, ['bulletList', '• 列表'], ['orderedList', '1. 列表'], ['blockquote', '引用'], ['hr', '分隔线'], 0, ['link', icon('link'), '链接'], ['image', icon('image'), '插入图片'], ['place', icon('pin'), '插入地点，带地图按钮'], ['table', '表格']];
 function tools() {
-  put($('.tools-ed'), html`<button data-act="n-ed" data-c="undo" aria-label="撤销" title="撤销">${icon('undo')}</button><i></i>${BTN.map((b) => (b ? html`<button data-act="n-ed" data-c="${b[0]}" ${raw(b[2] ? `aria-label="${b[2]}" title="${b[2]}"` : '')} class="k-${b[0]}">${b[1]}</button>` : html`<i></i>`))}<span id="tbl" hidden><button data-act="n-ed" data-c="rowAdd">加一行</button><button data-act="n-ed" data-c="colAdd">加一列</button><button data-act="n-ed" data-c="rowDel">删这行</button><button data-act="n-ed" data-c="colDel">删这列</button><button data-act="n-ed" data-c="tableDel">删表格</button></span>`);
+  put($('.tools-ed'), html`<button class="add-mod" data-act="n-mods">${icon('plus')}加模块</button><button class="next-hole" data-act="n-ed" data-c="next" hidden></button><button data-act="n-ed" data-c="undo" aria-label="撤销" title="撤销">${icon('undo')}</button><i></i>${BTN.map((b) => (b ? html`<button data-act="n-ed" data-c="${b[0]}" ${raw(b[2] ? `aria-label="${b[2]}" title="${b[2]}"` : '')} class="k-${b[0]}">${b[1]}</button>` : html`<i></i>`))}<i></i><button data-act="n-ed" data-c="blkUp" aria-label="整块上移" title="整块上移">${icon('up')}</button><button data-act="n-ed" data-c="blkDown" aria-label="整块下移" title="整块下移"><span class="flip">${icon('up')}</span></button><button data-act="n-ed" data-c="blkDel" aria-label="删掉这一块" title="删掉这一块">${icon('trash')}</button><span id="tbl" hidden><button data-act="n-ed" data-c="rowAdd">加一行</button><button data-act="n-ed" data-c="colAdd">加一列</button><button data-act="n-ed" data-c="rowDel">删这行</button><button data-act="n-ed" data-c="colDel">删这列</button><button data-act="n-ed" data-c="tableDel">删表格</button></span>`);
 }
 const isOn = (e, c) => (c === 'h2' ? e.isActive('heading', { level: 2 }) : c === 'h3' ? e.isActive('heading', { level: 3 }) : ['rose', 'blue', 'gold', 'mute'].includes(c) ? e.isActive('tint', { color: c }) : ['center', 'right'].includes(c) ? e.isActive({ align: c }) : e.isActive(c));
-function marks(e) { for (const b of document.querySelectorAll('.tools-ed [data-c]')) b.setAttribute('aria-pressed', String(isOn(e, b.dataset.c))); const t = $('#tbl'); if (t) t.hidden = !e.isActive('table'); }
+function marks(e) { for (const b of document.querySelectorAll('.tools-ed [data-c]')) b.setAttribute('aria-pressed', String(isOn(e, b.dataset.c))); const t = $('#tbl'); if (t) t.hidden = !e.isActive('table'); const h = $('.next-hole'), n = e.kit?.holes() || 0; if (h) { h.hidden = !n; h.textContent = `还有 ${n} 处要填`; } }
 function askLink() {
   const e = ed, had = e.getAttributes('link').href || '', { empty } = e.state.selection;
   panel({ title: '链接', data: { href: had, text: '' }, body: (p) => html`${field('网址', input('href', p.href, 'inputmode="url" placeholder="https://"'))}${empty && !had && field('显示的字', input('text', '', 'maxlength="80"'))}`, foot: had ? html`<button class="btn soft" data-k="un">去掉链接</button>` : '', saveText: '确定',
@@ -91,11 +156,11 @@ function askLink() {
       if (empty && !had) e.chain().focus().insertContent({ type: 'text', text: p.text.trim() || href, marks: [{ type: 'link', attrs: { href } }] }).run(); else e.chain().focus().extendMarkRange('link').setLink({ href }).run();
     } });
 }
-function askPlace() {
+function askPlace(had, pos) {
   const e = ed, at = ctx.events.filter((x) => x.place);
-  panel({ title: '插入地点', data: { name: '', address: '', city: '' }, body: (p) => html`<p class="hint">顾客会看到一张地点卡片，点一下就在高德、百度或 Google 地图里打开。场馆平面图用“插入图片”放。</p>${at.length > 0 && html`<div class="why">${at.map((x) => html`<button type="button" class="btn soft sm" data-ev="${x.id}">${x.name}</button>`)}</div>`}${field('地点', input('name', p.name, 'maxlength="60" placeholder="国家会展中心（上海）"'))}<div class="two">${field('城市', input('city', p.city, 'maxlength="20" placeholder="上海"'))}${field('地址（选填）', input('address', p.address, 'maxlength="120" placeholder="崧泽大道 333 号"'))}</div>`, saveText: '插入',
+  panel({ title: had ? '改地点' : '插入地点', data: { name: '', address: '', city: '', ...had }, body: (p) => html`<p class="hint">顾客会看到一张地点卡片，点一下就在高德、百度或 Google 地图里打开。场馆平面图用“插入图片”放。</p>${at.length > 0 && html`<div class="why">${at.map((x) => html`<button type="button" class="btn soft sm" data-ev="${x.id}">${x.name}</button>`)}</div>`}${field('地点', input('name', p.name, 'maxlength="60" placeholder="国家会展中心（上海）"'))}<div class="two">${field('城市', input('city', p.city, 'maxlength="20" placeholder="上海"'))}${field('地址（选填）', input('address', p.address, 'maxlength="120" placeholder="崧泽大道 333 号"'))}</div>`, saveText: had ? '确定' : '插入',
     setup(d, p) { d.addEventListener('click', (x) => { const v = ctx.events.find((y) => String(y.id) === x.target.closest('[data-ev]')?.dataset.ev); if (v) { Object.assign(p, { name: v.place, city: v.city }); $('[name=name]', d).value = v.place; $('[name=city]', d).value = v.city; } }); },
-    save(p) { if (!p.name.trim()) { toast('填一下地点', true); return false; } e.chain().focus().insertContent({ type: 'place', attrs: { name: p.name.trim(), address: p.address.trim(), city: p.city.trim() } }).run(); } });
+    save(p) { if (!p.name.trim()) { toast('填一下地点', true); return false; } const v = { name: p.name.trim(), address: p.address.trim(), city: p.city.trim() }; if (had) e.kit.set(pos, v); else e.kit.insert([{ type: 'place', attrs: v }], pos); } });
 }
 const CMD = {
   h2: (c) => c.toggleHeading({ level: 2 }), h3: (c) => c.toggleHeading({ level: 3 }), hr: (c) => c.setHorizontalRule(), undo: (c) => c.undo(), table: (c) => c.insertTable({ rows: 3, cols: 3, withHeaderRow: true }),
@@ -109,31 +174,53 @@ export const postActs = {
     const k = b.dataset.c;
     if (!ed) return;
     if (k === 'link') return askLink();
-    if (k === 'place') return askPlace();
-    if (k === 'image') { const at = ed.state.selection.to, l = await pickImages(9); if (l.length && ed) ed.chain().focus().insertContentAt(at, l.map((src) => ({ type: 'image', attrs: { src } }))).run(); return; }
+    if (k === 'place' || k === 'image') return addBlock(k);
+    if (k === 'next') return void ed.kit.next();
+    if (k === 'blkUp' || k === 'blkDown') { if (!ed.kit.shift(k === 'blkUp' ? -1 : 1)) toast(k === 'blkUp' ? '已经在最上面' : '已经在最下面'); return; }
+    if (k === 'blkDel') return ed.kit.drop();
     if (['rose', 'blue', 'gold', 'mute'].includes(k)) return void ed.chain().focus().setTint(isOn(ed, k) ? '' : k).run();
     if (['center', 'right'].includes(k)) return void ed.chain().focus().setAlign(isOn(ed, k) ? null : k).run();
     CMD[k](ed.chain().focus()).run();
   },
   async 'n-start'(b) {
-    const [, make] = START[b.dataset.k], live = ctx.events.filter((e) => !e.ended), use = (e) => {
+    const t = starter(b.dataset.k), make = t?.make; if (!t) return;
+    const live = ctx.events.filter((e) => !e.ended), use = (e) => {
       const v = make(e); Object.assign(cur.data, { title: v.title, tag: v.tag, body: v.body }); $('[name=title]').value = v.title; $('[name=tag]').value = v.tag; ed?.commands.setContent(v.body); touch();
     };
-    if (!empty(cur.data) && !(await ask({ title: '换成这个架子？', body: '现在写的会被替换', ok: '替换', danger: true }))) return;
-    if (b.dataset.k !== 'event' || !live.length) return use();
+    if (!empty(cur.data) && !(await ask({ title: '换成这个模板？', body: '现在写的会被替换', ok: '替换', danger: true }))) return;
+    if (!t.ask || !live.length) return use();
     if (live.length === 1) return use(live[0]);
     const d = popup('doc', html`<h2>哪一场</h2><div class="why">${live.map((e) => html`<button class="btn soft" data-ev="${e.id}">${e.name}</button>`)}</div>`);
     d.addEventListener('click', (x) => { const e = live.find((y) => String(y.id) === x.target.closest('[data-ev]')?.dataset.ev); if (e) { d.close(); use(e); } });
   },
-  'n-see'() { const d = cur.data; popup('doc notice-pop see', html`<p class="meta">${label(d)}<time>${d.date}</time></p><h2>${d.title || '没写标题'}</h2>${article(d.body)}`); },
+  'n-mod'(b) { const d = b.closest('dialog'); d?.close(); addBlock(b.dataset.k); },
+  'n-mods'() { popup('doc mods-pop', html`<h2>加模块</h2><p class="hint">点一下，加到光标后面</p><div class="mods">${mods()}</div>`); },
+  /** 标题、分类、正文、封面、链接全部清掉；日期和置顶留着。能撤销 */
+  async 'n-clear'() {
+    const d = cur.data; if (empty(d) && !d.tag && !d.cover && !d.url) return toast('已经是空的');
+    if (!(await ask({ title: '清空重写？', body: cur.status === 'on' ? '顾客看到的那一篇先不变，保存之后才换' : '标题和正文都会清掉', ok: '清空', danger: true }))) return;
+    const mine = cur, old = structuredClone(d), set = (v) => { if (cur !== mine) return; Object.assign(d, v); for (const n of ['title', 'tag', 'url']) { const x = $(`.desk [name=${n}]`); if (x) x.value = d[n] || ''; } ed?.commands.setContent(d.body || { type: 'doc', content: [{ type: 'paragraph' }] }); drawCover(); touch(); };
+    set({ title: '', tag: '', body: null, ...('cover' in d && { cover: '', url: '' }) }); $('.desk [name=title]').focus();
+    toast('已清空', false, { label: '撤销', run: () => set(old) });
+  },
+  't-fill'(b) { ed?.chain().focus().insertContent(`【${b.dataset.k}】`).run(); },
+  't-save': (b) => busy(b, async () => {
+    const d = cur.data, was = cur;
+    if (!d.name.trim()) { $('[name=name]').focus(); return toast('给模板起个名字', true); }
+    try { const k = key(); await api(was.id ? 'PUT' : 'POST', '/api/admin/post-templates' + (was.id ? '/' + was.id : ''), d); store.del(k); if (cur === was) { cur.changed = false; clearTimeout(dirtyAt); dirtyAt = 0; } toast('模板已保存'); location.hash = '#/posts/tpls'; } catch (e) { fail(e); }
+  }),
+  /** 正在写的这篇存成模板 */
+  't-keep'() { const d = cur.data; if (empty(d)) return toast('先写点内容', true); panel({ title: '存成模板', data: { name: d.title.slice(0, 20) }, body: (p) => field('模板名', input('name', p.name, 'maxlength="20"')), saveText: '保存', async save(p) { if (!p.name.trim()) { toast('给模板起个名字', true); return false; } await api('POST', '/api/admin/post-templates', { name: p.name, title: d.title, tag: d.tag, body: d.body }); toast('存好了，下次写公告时在最上面'); } }); },
+  async 't-del'(b) { const t = tpls.find((x) => x.id === b.dataset.id); if (!(await ask({ title: `删除模板「${t.name}」？`, body: '用它写过的公告不受影响', ok: '删除', danger: true }))) return; try { await api('DELETE', '/api/admin/post-templates/' + t.id); store.del('draft:post:tpl-' + t.id); toast('已删除'); pageTpls(); } catch (e) { fail(e); } },
+  'n-see'() { const d = cur.data; popup('doc notice-pop see', html`<p class="meta">${label(d)}<time>${d.date || ''}</time></p><h2>${d.title || '没写标题'}</h2>${article(d.body)}`); },
   'n-save': (b) => busy(b, async () => {
     const d = { ...cur.data, status: b.dataset.s }, was = cur;
     if (!d.title.trim()) { $('[name=title]').focus(); return toast('还没写标题', true); }
-    if (b.dataset.s === 'on' && /【[^】]*】/.test(d.title + JSON.stringify(d.body || '')) && !(await ask({ title: '还有【】没填', body: '架子里带【】的地方要换成你的内容', ok: '就这样发', cancel: '去填' }))) return;
+    if (b.dataset.s === 'on' && /【[^】]*】/.test(d.title + JSON.stringify(d.body || '')) && !(await ask({ title: '还有【】没填', body: '模板里带【】的地方要换成你的内容', ok: '就这样发', cancel: '去填' }))) return;
     try {
       const k = key(), { post } = await (was.id ? save('/api/admin/posts/' + was.id, { ...d, seen: was.seen }) : api('POST', '/api/admin/posts', d));
       store.del(k); if (cur !== was) return;
-      cur.changed = false; clearTimeout(dirtyAt);
+      cur.changed = false; clearTimeout(dirtyAt); dirtyAt = 0;
       if (post.status === 'on') { toast(was.status === 'on' ? '已保存，前台已更新' : '已发布', false, { label: '去看看', run: () => open(url(post), '_blank') }); location.hash = '#/posts'; } else { toast('已存成草稿，顾客看不到'); if (!was.id) location.replace('#/posts/' + post.id); else { Object.assign(cur, { seen: post.updatedAt, status: 'draft' }); $('#nstate').replaceChildren('已保存 ' + when(Date.now()).slice(11)); } }
     } catch (e) { if (e.stale) { store.del(key()); write(was.id); } fail(e); }
   }),

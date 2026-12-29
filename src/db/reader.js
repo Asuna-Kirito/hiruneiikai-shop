@@ -16,7 +16,8 @@ if (!isMainThread && workerData?.reader) {
   });
 }
 
-export function createReader(file) {
+/** onFault：线程出错时告诉外面，记进异常 */
+export function createReader(file, onFault = () => {}) {
   let worker = null, seq = 0, closed = false;
   const wait = new Map();
   const start = () => {
@@ -27,11 +28,11 @@ export function createReader(file) {
       if (!p) return;
       wait.delete(id);
       clearTimeout(p.timer);
-      if (err) p.no(new Error(err)); else p.ok(out);
+      if (err) p.no(new Error(err)); else p.ok(out instanceof Uint8Array ? Buffer.from(out.buffer, out.byteOffset, out.byteLength) : out);
     });
     // 线程意外退出：让等待中的请求立刻失败，下次调用时重新拉起
     const dead = () => { worker = null; for (const p of wait.values()) { clearTimeout(p.timer); p.no(new HttpError(503, 'BUSY', '统计服务重启中，请重试')); } wait.clear(); };
-    worker.on('error', (e) => { if (!closed) console.error('报表线程出错', e); });
+    worker.on('error', (e) => { if (!closed) { console.error('报表线程出错', e); onFault(e); } });
     worker.on('exit', dead);
   };
   return {
@@ -42,7 +43,7 @@ export function createReader(file) {
       return new Promise((ok, no) => {
         const id = ++seq;
         // 单个查询最多 20 秒，超时就换一个新线程，不会一直占着
-        const timer = setTimeout(() => { wait.delete(id); no(new HttpError(503, 'BUSY', '查询超时，缩小范围再试')); worker?.terminate(); }, 20000);
+        const timer = setTimeout(() => { wait.delete(id); no(new HttpError(503, 'BUSY', '查询超时，缩小范围再试')); onFault(new Error('查询超时 ' + job)); worker?.terminate(); }, 20000);
         wait.set(id, { ok, no, timer });
         worker.postMessage({ id, job, arg });
       });

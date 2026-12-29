@@ -16,5 +16,5 @@ post POST /api/admin/events '{"name":"容器场","status":"on","accepting":true}
 docker compose exec -T shop sh -c 'id -u; touch /app/x 2>/dev/null && exit 1 || true; [ ! -e /usr/local/bin/npm ]' # 不是 root，代码只读
 docker compose restart shop; for _ in $(seq 30); do curl -fsS $B/healthz >/dev/null 2>&1 && break; sleep 1; done
 curl -fsS $B/api/catalog | grep -q 容器场                                          # 重启后数据还在
-for _ in $(seq 30); do sudo ls backups | grep -q '^20' && break; sleep 1; done; sudo ls backups; sudo ls backups | grep -q '^20'
+post POST /api/admin/login '{"user":"admin","password":"linux-pass-1"}' >/dev/null; post POST /api/admin/backup '{}' | grep -q '"ok":true'; curl -fsS -b "$J" $B/api/admin/export | tar -tz | grep -q manifest.json; sudo ls backups; sudo ls backups | grep -q '^20'
 docker image ls hiruneiikai-shop; echo "✓ Docker 通过"

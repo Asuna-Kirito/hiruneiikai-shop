@@ -4,7 +4,8 @@ import { readdirSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { fromText } from '../domain/doc.js';
 
-export const PRIVACY = '邮箱是选填的，只用来找回订单。不发广告，不给任何人，订单结束 30 天后自动从我们这里删除。\n\n订单只记你买了什么、取件码和时间，不需要名字和电话。\n\n为防止刷单，订单里会存一个网络来源标记，从它还原不出 IP 地址。\n\n想提前删除，用「反馈问题」把订单号告诉我们。';
+/** 以前自带的隐私说明。没改过的会换成 domain/privacy.js 里的正式版 */
+export const PRIVACY_V1 = '邮箱是选填的，只用来找回订单。不发广告，不给任何人，订单结束 30 天后自动从我们这里删除。\n\n订单只记你买了什么、取件码和时间，不需要名字和电话。\n\n为防止刷单，订单里会存一个网络来源标记，从它还原不出 IP 地址。\n\n想提前删除，用「反馈问题」把订单号告诉我们。';
 export const VERSION = 5;
 
 const has = (raw, t) => !!raw.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(t);
@@ -84,7 +85,7 @@ const OLD_PRIVACY = '下单只收集你填的称呼和邮箱，用来找回订�
 function toV4(raw) {
   if (has(raw, 'users')) { addColumn(raw, 'users', 'lead', 'INTEGER NOT NULL DEFAULT 0'); addColumn(raw, 'users', 'expires_at', 'INTEGER NOT NULL DEFAULT 0'); }
   const row = raw.prepare("SELECT data FROM config WHERE k='site'").get(), s = row && JSON.parse(row.data), p = s?.pages?.find((x) => x.body?.startsWith(OLD_PRIVACY)); // 没改过的隐私说明换成新的
-  if (p) { p.body = PRIVACY; raw.prepare("UPDATE config SET data=? WHERE k='site'").run(JSON.stringify(s)); }
+  if (p) { p.body = PRIVACY_V1; raw.prepare("UPDATE config SET data=? WHERE k='site'").run(JSON.stringify(s)); }
 }
 
 function columnsV5(raw) {

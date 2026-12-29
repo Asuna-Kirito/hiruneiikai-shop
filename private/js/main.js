@@ -14,6 +14,7 @@ import { mediaActs, pageMedia } from '/admin/js/media.js';
 import { pagePosts, postActs, writing } from '/admin/js/posts.js';
 import { feedbackActs, pageFeedback, refreshFeedback } from '/admin/js/feedback.js';
 import { pageUsers, userActs } from '/admin/js/users.js';
+import { backupActs, pageBackup, uploading } from '/admin/js/backup.js';
 import { forceChange, meActs, nudge, pageMe } from '/admin/js/me.js';
 import { pageSettings } from '/admin/js/settings.js';
 import { pageTr, trActs, trDirty } from '/admin/js/translate.js';
@@ -22,15 +23,17 @@ import { pageTr, trActs, trDirty } from '/admin/js/translate.js';
 const PAGES = {
   orders: ['订单', 'slip', 'staff', pageOrders], products: ['商品', 'grid', 'admin', pageProducts], events: ['展会', 'cal', 'lead', pageEvents], stats: ['数据', 'chart', 'lead', () => pageStats()],
   posts: ['公告', 'news', 'admin', pagePosts], home: ['主页', 'home', 'admin', pageHome], media: ['图片', 'image', 'admin', pageMedia], translate: ['翻译', 'globe', 'admin', pageTr],
-  feedback: ['反馈', 'talk', 'admin', pageFeedback], users: ['账号', 'users', 'admin', pageUsers], settings: ['设置', 'gear', 'admin', pageSettings], me: ['我的', 'user', 'staff', pageMe],
+  feedback: ['反馈', 'talk', 'admin', pageFeedback], users: ['账号', 'users', 'admin', pageUsers], settings: ['设置', 'gear', 'admin', pageSettings], backup: ['备份', 'db', 'super', pageBackup], me: ['我的', 'user', 'staff', pageMe],
 };
 /** 按用途分组：天天用的卖货在最上，其次是顾客看到的内容，最后是偶尔才动的管理 */
-const GROUPS = { 卖货: ['orders', 'products', 'events', 'stats'], 内容: ['posts', 'home', 'media', 'translate'], 管理: ['feedback', 'users', 'settings', 'me'] };
+const GROUPS = { 卖货: ['orders', 'products', 'events', 'stats'], 内容: ['posts', 'home', 'media', 'translate'], 管理: ['feedback', 'users', 'settings', 'backup', 'me'] };
 const acts = {
-  ...statActs, ...orderActs, ...productActs, ...eventActs, ...homeActs, ...postActs, maint, ...mediaActs, ...feedbackActs, ...userActs, ...meActs, ...trActs,
+  ...statActs, ...orderActs, ...productActs, ...eventActs, ...homeActs, ...postActs, maint, ...mediaActs, ...feedbackActs, ...userActs, ...meActs, ...trActs, ...backupActs,
   async logout() {
     if ((dirty() || writing() || trDirty()) && !(await ask({ title: '还有没保存的内容', body: '现在退出，这些修改只留在这台设备上。', ok: '仍然退出', danger: true }))) return;
     if (read().queue.length && !(await ask({ title: `还有 ${read().queue.length} 笔取货没同步`, body: '现在退出会丢掉这些记录。等网络恢复、同步完再退。', ok: '仍然退出', danger: true }))) return; try { await api('POST', '/api/admin/logout', {}); } catch {} forget(); leaving = true; location.reload(); },
+  /** 维护中看看改得怎么样：这台设备半小时内能照常看网站 */
+  peek() { document.cookie = 'peek=1; Path=/; Max-Age=1800; SameSite=Strict' + (location.protocol === 'https:' ? '; Secure' : ''); open('/', '_blank'); },
   more() { $('#menu').classList.toggle('open'); },
 };
 document.addEventListener('click', (e) => {
@@ -45,27 +48,31 @@ ctx.menu = () => {
   const one = (k) => html`<a href="#/${k}" ${raw(k === cur ? 'aria-current="page"' : '')}>${icon(PAGES[k][1])}${PAGES[k][0]}${badge[k] > 0 && html`<span class="dot">${badge[k] > 999 ? '999+' : badge[k]}</span>`}</a>`;
   const [first, ...rest] = Object.entries(GROUPS).map(([n, l]) => [n, l.filter((k) => can(PAGES[k][2]))]);
   put($('#menu'), html`<span class="mark"><b>${ctx.site.name || '后台'}</b></span>${few ? html`${all.map(one)}<button class="maint out" data-act="logout">${icon('exit')}退出</button>` : html`<span class="grp">${first[0]}</span>${first[1].map(one)}<div class="subs">${rest.map(([n, l]) => html`<span class="grp">${n}</span>${l.map(one)}`)}${can('admin') && html`<button class="maint ${on ? 'on' : ''}" data-act="maint" aria-pressed="${String(!!on)}">${icon('tool')}${on ? '维护中' : '一键维护'}</button>`}<button class="${can('admin') ? 'out' : 'maint out'}" data-act="logout">${icon('exit')}退出登录</button></div><button class="more-btn" data-act="more" ${raw(!first[1].includes(cur) ? 'aria-current="page"' : '')}>${icon('more')}更多${ctx.feedback > 0 && html`<span class="dot">${ctx.feedback}</span>`}</button>`}`);
-  put($('#maintbar'), on && can('admin') ? html`<p>${icon('tool')}<span><b>网站维护中</b>，顾客只看得到维护页，不能下单。你登录着，可以照常打开主页检查。</span><button class="btn sm" data-act="maint">恢复开放</button></p>` : '');
+  put($('#maintbar'), on && can('admin') ? html`<p>${icon('tool')}<span><b>网站维护中</b>，所有人打开网站都是维护页，不能下单，你自己打开也是。</span><button class="btn soft sm" data-act="peek">预览网站</button><button class="btn sm" data-act="maint">恢复开放</button></p>` : '');
 };
 /** 一键维护：开的时候可以写一句话，关的时候一点就开放 */
 async function maint() {
   const put1 = async (body) => { ctx.maint = (await api('PUT', '/api/admin/maintenance', body)).maint; ctx.menu(); };
   if (ctx.maint?.on) { if (await ask({ title: '恢复开放？', body: '顾客马上就能看到网站、下单', ok: '恢复', cancel: '先不' })) try { await put1({ on: false }); toast('网站已恢复'); } catch (e) { fail(e); } return; }
   panel({ title: '一键维护', data: { text: ctx.maint?.text || '' }, saveText: '开始维护', body: (p) => html`<p class="hint">打开后，主页和商店都换成“网站升级中”，会显示已经升级了多久，顾客不能下单。已经下好的订单不受影响，后台取货照常。</p>${field('告诉顾客的话（选填）', html`<textarea name="text" maxlength="200" placeholder="例如 预计今晚 10 点恢复。已经下好的订单照常取货">${p.text}</textarea>`)}`,
-    async save(p) { await put1({ on: true, text: p.text }); toast('已进入维护'); } });
+    async save(p) { await put1({ on: true, text: p.text }); document.cookie = 'peek=; Path=/; Max-Age=0';
+      // 不带登录信息去打开一次主页，确认顾客看到的真是维护页
+      const r = await fetch('/', { credentials: 'omit', cache: 'no-store' }).catch(() => null);
+      if (r && r.status !== 503) toast('已进入维护，但前面的 CDN 还在给旧页面，去 CDN 后台清一下缓存', true); else toast('已进入维护，顾客看到的已经是维护页'); } });
 }
 let last = '', leaving = false;
 function render() {
   const { b } = route(), a = where();
   ctx.menu();
   if (a === 'products' && last === 'products' && goods.list.length) { if (b) editProduct(b); else $('dialog.panel')?.close(); return; }
-  $$('dialog.panel').forEach((d) => d.remove());
+  $$('dialog.panel, dialog.pop').forEach((d) => d.remove()); // 换页（包括按返回）时，上一页的弹窗不留着
   last = a; scrollTo(0, 0);
   PAGES[a][3](b);
 }
 addEventListener('hashchange', () => { $('#menu').classList.remove('open'); render(); });
 addEventListener('keydown', (e) => { if (e.key === 'Escape') $('#menu').classList.remove('open'); });
-addEventListener('beforeunload', (e) => { if (!leaving && (dirty() || writing() || trDirty())) e.preventDefault(); });
+addEventListener('leaving', () => { leaving = true; });
+addEventListener('beforeunload', (e) => { if (!leaving && (uploading() || dirty() || writing() || trDirty())) e.preventDefault(); });
 
 /* ---------- 实时 ---------- */
 /** 商品、展会列表换成最新的 */

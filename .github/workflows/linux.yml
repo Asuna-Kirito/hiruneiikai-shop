@@ -39,5 +39,6 @@ jobs:
         with: { node-version: 26.15.1 }
       - run: npm ci && npm run pack
       - run: bash test/linux/deploy.sh
+      - run: bash test/linux/old.sh
       - if: failure()
         run: sudo journalctl -u shop -n 80 --no-pager; sudo ls -la /opt/shop /opt/shop/data
