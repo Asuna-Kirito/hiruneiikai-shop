@@ -71,3 +71,8 @@ test('网站发了新版：存着的旧页面缺文件时改从网上取，不�
   const s = await boot(t), p = s.page; await s.product(); await s.shop(); await cached(p); await nap(500);
   await p.evaluate(async () => { const c = await caches.open('page'), h = await (await c.match('/shop')).text(); await c.put('/shop', new Response(h.replace(/shop-main-\w+/g, 'shop-main-OLD'), { headers: { 'Content-Type': 'text/html', 'X-Page': 'shop' } })); }); await p.goto(s.base + '/shop'); await p.waitForSelector('#list .tile', { timeout: 6000 });
 });
+
+for (const [name, page, sync] of [['页面慢', 700, 0], ['页面和核对都慢', 700, 900], ['核对很慢', 0, 2000]]) test(`以前开过网站的手机，在网很慢的会场扫新一场的摊位码：进的是新的那场（${name}）`, async (t) => {
+  const s = await boot(t), p = s.page; await s.product(); await s.shop(); await cached(p); const [h] = s.app.server.listeners('request'); s.app.server.removeAllListeners('request'); s.app.server.on('request', (q, r) => { const d = q.url.startsWith('/api/sync') ? sync : q.url.startsWith('/shop') ? page : 0; if (d) setTimeout(() => h(q, r), d); else h(q, r); });
+  const e2 = await s.event({ name: '第二场', city: '广州', startsOn: day(3) }); await s.product({ name: '乙', events: [e2.id] }); for (let i = 0; i < 3; i++) { await p.evaluate(() => localStorage.clear()); await p.goto(s.base + '/shop?e=' + e2.id); await p.waitForSelector('#place:has-text("第二场")', { timeout: 8000 }); await p.waitForSelector('.tile:has-text("乙")'); }
+});

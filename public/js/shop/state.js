@@ -7,7 +7,9 @@ import { online, soldAt, stockAt } from '/js/lib/goods.js';
 import { t } from '/js/lib/i18n.js';
 
 /* sure：手上的展会列表是不是刚从服务器来的。页面从本机缓存秒开时带的是上次的，核对完之前不能据此替顾客改选展会 */
-export const S = { sure: !performance.getEntriesByType('navigation')[0]?.workerStart, products: null, events: [], failed: null, mode: 'pickup', event: 0, q: '', cat: '', sort: '', page: 1 };
+/* sure：手上的商品、展会是不是最新的。有离线脚本在管的页面，可能是本机存的旧页，要等核对完。
+   不能看 workerStart：Safari 有时不报，会把旧页当成新的，扫了新一场的摊位码却停在旧的那场 */
+export const S = { sure: !navigator.serviceWorker?.controller, products: null, events: [], failed: null, mode: 'pickup', event: 0, q: '', cat: '', sort: '', page: 1 };
 export const FAV = '♥';
 /* 现场取货和网购各有自己的网址，可以直接分享 */
 export const PATHS = { pickup: '/shop', online: '/shop/online' };

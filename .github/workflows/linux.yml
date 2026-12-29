@@ -45,6 +45,7 @@ jobs:
         with: { node-version: 26.15.1 }
       - run: mkdir -p art && cp public/img/icon-180.png art/home.webp && npm ci && npm run pack
       - run: bash test/linux/docker.sh
+      - run: git clean -xfdq -e node_modules; rm -rf build art && docker build -q . # 直接从 GitHub 下载的源码也构建得起来
   from-live:
     if: ${{ inputs.only == '' || inputs.only == 'from-live' }}
     runs-on: ubuntu-24.04

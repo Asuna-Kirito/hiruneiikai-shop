@@ -39,7 +39,7 @@ npm run test:e2e  # 真浏览器测试，用本机的 Edge
 # 换成 iPhone 用的 Safari 内核再测：先 npx playwright-core install webkit，再设环境变量 E2E_ENGINE=webkit 运行上一条
 TEST_DB_URL=mariadb://root:密码@127.0.0.1:3306/ npm test   # 同一套测试换到 MariaDB 上跑
 npm run build     # 打包前端。改过 public/ 或 private/ 里的文件后要重新运行，再重启网站
-npm run pack      # 把首屏图放在 art/home.webp 会一起打进包里； 打两个安装包：shop.tar.gz 空的，shop-demo.tar.gz 带示例内容
+npm run pack      # 把首屏图放在 art/home.webp 会一起打进包里；打两个安装包：shop.tar.gz 空的，shop-demo.tar.gz 带示例内容
 npm run editor    # 重新打包公告编辑器，升级 Tiptap 后才需要
 npm run backup    # 热备份数据库和图片到 backups/
 ```
@@ -126,7 +126,7 @@ npm run backup    # 热备份数据库和图片到 backups/
 | `private/js/` | 后台，一页一个文件 |
 | `public/vendor/` | GSAP、canvas-confetti、二维码库 |
 | `src/locales/` | 界面文字的繁体、英文、日文，键就是中文原文 |
-| `public/js/lib/scene.js`、`public/img/scene/` | 主页的背景画：镜头位置、翻页散成粒子、灯火。内置的画是 2560 像素宽的压缩版 |
+| `public/js/lib/scene.js`、`pic.js` | 主页的背景画：镜头位置、翻页散成粒子、灯火；没传图时现画的默认夜空 |
 | `tools/demo.js` | 放入、清掉示例内容 |
 | `tools/clean.sh` | 在服务器上一键清空全部数据 |
 | `tools/editor/` | 公告编辑器的源码（Tiptap），打包后是 `private/js/vendor/editor.js` |

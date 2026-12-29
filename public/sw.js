@@ -61,7 +61,7 @@ self.addEventListener('fetch', (e) => {
       if (!(await whole(hit.clone()))) return next.catch(() => hit); // 网站发过新版：存着的页面缺了配套文件，打开会是空白
       // 先等一小会儿网络：网站在维护就直接给维护页，不闪一下旧页面；网慢就先用存着的
       const now = await Promise.race([next.catch(() => null), new Promise((r) => setTimeout(r, 250))]);
-      if (now?.status === 503) return now;
+      if (now?.status === 503 || now?.status === 200) return now; // 这么快就回来了，当然用新的
       e.waitUntil(next.catch(() => {}));
       return hit;
     })());
