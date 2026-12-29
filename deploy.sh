@@ -273,6 +273,8 @@ fi
 # ---------- 代码 ----------
 id "$RUN_USER" >/dev/null 2>&1 || useradd --system --user-group --home-dir "$DIR" --shell "$(command -v nologin || echo /bin/false)" "$RUN_USER"
 mkdir -p "$DIR/data" "$DIR/backups"
+# 有的机器给 /opt 设了“新文件所有人可写”的继承权限：清掉，密码文件才安全，MariaDB 也才认自己的配置
+if have setfacl; then setfacl -b -k "$DIR" "$DIR/data" "$DIR/backups" 2>/dev/null || true; fi
 FIRST=0; [ -f "$DIR/server.js" ] || FIRST=1
 CODE="server.js package.json package-lock.json src build public private tools Dockerfile docker-compose.yml .dockerignore deploy"
 if [ "$FIRST" = 0 ]; then
@@ -328,7 +330,7 @@ if [ "$MODE" = docker ]; then
   mkdir -p "$DIR/nginx/conf.d"
   if ! dc build shop >/tmp/$APP-build.log 2>&1; then tail -n 30 /tmp/$APP-build.log; die "镜像没构建成功。拉不到基础镜像时，给 Docker 配一个镜像加速地址再运行"; fi
   say "启动 MariaDB"
-  mkdir -p "$DIR/mariadb"; dc up -d --wait --wait-timeout 180 db || { dc logs --no-log-prefix db 2>&1 | grep -v "Access denied" | head -n 60; die "MariaDB 没起来，把上面的日志发给我"; }
+  mkdir -p "$DIR/mariadb"; if have setfacl; then setfacl -b -k "$DIR/mariadb" 2>/dev/null || true; fi; dc up -d --wait --wait-timeout 180 db || { dc logs --no-log-prefix db 2>&1 | grep -v "Access denied" | head -n 60; die "MariaDB 没起来，把上面的日志发给我"; }
   CHECK_UP="docker inspect -f {{.State.Running}} \$(docker ps -aqf name=^$APP-shop | head -n 1) 2>/dev/null | grep -q true"; AGAIN="cd $DIR && docker compose restart shop"
 else
   CHECK_UP="systemctl is-active --quiet $APP"; AGAIN="systemctl restart $APP"
