@@ -51,7 +51,8 @@ export function parsePlace(v, ids, extras = []) {
     const num = (x, lo, hi, d) => { if (x === undefined || x === null) return d; if (typeof x !== 'number' || !Number.isFinite(x) || x < lo || x > hi) throw bad('位置不正确'); return Math.round(x * 10) / 10; };
     const o = { x: num(p.x, -100, 100, 0), y: num(p.y, -100, 100, 0), s: num(p.s, 5, 500, 100), r: num(p.r, -180, 180, 0), w: num(p.w, 0, 60, 0), d: Math.sign(num(p.d, -1, 1, 0)) };
     if (p.at !== undefined && p.at !== null) { const lim = [[-50, 150], [-50, 150], [100, 20000], [100, 20000], [0, 2000], [0, 20000]]; if (!Array.isArray(p.at) || p.at.length !== 6 || p.at.some((x, i) => typeof x !== 'number' || !Number.isFinite(x) || x < lim[i][0] || x > lim[i][1])) throw bad('位置不正确'); o.at = p.at.map((x) => Math.round(x * 100) / 100); if (p.z === 1) o.z = 1; }
-    if (o.at || o.x || o.y || o.s !== 100 || o.r || o.w || o.d) (out[k] ??= {})[id] = o;
+    if (p.o === 1) o.o = 1;
+    if (o.at || o.o || o.x || o.y || o.s !== 100 || o.r || o.w || o.d) (out[k] ??= {})[id] = o;
   }
   return out;
 }

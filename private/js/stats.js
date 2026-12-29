@@ -1,7 +1,7 @@
 /* 数据：走势、排行、各场对比、库存预警、服务器状态 */
 import { $, $$, html, icon, put, raw, when, yuan } from '/js/lib/dom.js';
 import { ask, toast } from '/js/lib/ui.js';
-import { api, can, ctx, DAY, dayText, eventBox, fail, loadEvents, rangeBox, span, view } from '/admin/js/core.js';
+import { api, can, ctx, DAY, dayText, eventBox, fail, loadEvents, rangeBox, span, view, route } from '/admin/js/core.js';
 import { chart } from '/admin/js/chart.js';
 
 const f = { range: 'week', from: '', to: '', event: '' };
@@ -9,6 +9,7 @@ let seq = 0;
 export async function pageStats(quiet) {
   if (quiet !== true) {
     if (!ctx.events.length) await loadEvents().catch(() => {});
+    if (route().a !== 'stats') return; // 等的时候已经切到别的页了，别盖上去
     put(view, html`<div class="head"><h1>数据</h1><div class="filters" id="sf"></div></div><div id="sb"></div>`);
     const bar = () => put($('#sf'), html`${ctx.events.length > 1 && eventBox(f.event)}${rangeBox(f, ['today', 'yest', 'week', 'month', 'all', 'pick'])}`);
     bar();
@@ -69,7 +70,7 @@ async function drawLogs(more) {
   if (r.people) people = r.people;
   let day = '';
   put(box, html`<div class="filters"><select id="lw" aria-label="看谁的"><option value="">所有人</option>${people.map((n) => html`<option value="${n}" ${raw(n === logWho ? 'selected' : '')}>${n}</option>`)}</select><a class="btn soft sm" href="/api/admin/audit.xlsx${logWho ? '?who=' + encodeURIComponent(logWho) : ''}" download>${icon('save')}导出 Excel</a></div>${logRows.length ? html`<ul class="kvs log">${logRows.map((x) => { const at = when(x.at), head = at.slice(0, 10) !== day && (day = at.slice(0, 10)); return html`${head && html`<li class="d">${head}</li>`}<li><span>${at.slice(11)}　${x.who || '系统'}</span><span><b>${x.action}</b>${x.times > 1 && html` ×${x.times}`} ${x.detail}</span></li>`; })}</ul>${r.more && html`<button class="btn soft sm" data-act="st-more">再看 10 条</button>`}<p class="hint">满 3 个月自动删除，要留底就导出。Excel 里还有一页「订单经手」，写着每一笔是谁取货、撤回、取消的。</p>` : html`<p class="mute">还没有</p>`}`);
-  $('#lw').onchange = (e) => { logWho = e.target.value; drawLogs(); };
+  if ($('#lw')) $('#lw').onchange = (e) => { logWho = e.target.value; drawLogs(); };
 }
 async function drawFaults(more) {
   const box = $('#faults > div');

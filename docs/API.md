@@ -76,7 +76,8 @@ POST /api/orders        请求头 X-Visitor-Id：浏览器生成的随机 ID（�
 | GET | `/api/admin/sold-out`，PUT `/events/:id/sold-out` `{skuId, on}` | 场次负责人 |
 | GET POST | `/api/admin/posts`，GET PUT PATCH DELETE `/posts/:id` | |
 | GET PUT | `/api/admin/templates` `{templates}` | |
-| PUT | `/api/admin/maintenance` `{on, text?}`，`/image-options` `{keep}` | |
+| PUT | `/api/admin/maintenance` `{on, text?}` | 超级管理员 |
+| PUT | `/api/admin/image-options` `{keep}` | |
 | PATCH | `/api/admin/tr` 只改几条；GET POST `/tr/auto` 自动翻译的进度、开始 | |
 | POST | `/api/admin/users/:id/password` 重置成随机密码，只返回这一次 | |
 | GET POST | `/api/admin/post-templates`，PUT DELETE `/post-templates/:id` 公告模板 | |

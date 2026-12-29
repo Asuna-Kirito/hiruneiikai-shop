@@ -22,7 +22,7 @@ export function adminSiteRoutes({ r, settings, media, feedback, mailer, live, au
   r.add('PUT', '/api/admin/rules', async ({ req }) => { const b = await readJson(req); same(b, 'rules', '修改下单规则'); const rules = settings.saveRules(b); live.siteChanged(); audit(req, '修改下单规则'); return { rules, seen: settings.rev('rules') }; });
 
   /** 一键维护：开着时顾客只看得到维护页，后台和已登录的人照常 */
-  r.add('PUT', '/api/admin/maintenance', async ({ req }) => { const was = settings.getMaint(), maint = settings.setMaint(await readJson(req)); live.siteChanged(); if (was.on !== maint.on) audit(req, maint.on ? '开始维护' : '结束维护', maint.on ? maint.text : ''); return { maint }; });
+  r.add('PUT', '/api/admin/maintenance', async ({ req }) => { const was = settings.getMaint(), maint = settings.setMaint(await readJson(req)); live.siteChanged(); if (was.on !== maint.on) audit(req, maint.on ? '开始维护' : '结束维护', maint.on ? maint.text : ''); return { maint }; }, 'super'); // 全站打不开的事，只有超级管理员能做
 
   const autoView = () => { const { key, ...a } = settings.getAuto(); return { ...a, hasKey: !!key }; };
   r.add('GET', '/api/admin/tr', () => {
