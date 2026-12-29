@@ -1,4 +1,4 @@
-// 发布：npm run release。打一个不带首屏图的包，放到 GitHub 的 Releases，服务器上 sudo shop-update 就能取到。只留最近三个
+// 发布：npm run release。打一个不带首屏图的包，放到 GitHub 的 Releases，服务器上 sudo shop-update 就能取到。只留最近五个
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -10,5 +10,5 @@ run('git', ['fetch', '-q', 'origin']); if (run('git', ['rev-parse', 'HEAD'], tru
 run(process.execPath, ['tools/pack.js', '--github']);
 const v = readFileSync(root + 'VERSION', 'utf8').trim(), notes = /^## [^]*?(?=\n## |$(?![^]))/m.exec(readFileSync(root + 'docs/CHANGES.md', 'utf8'))[0].split('\n').slice(1).join('\n').trim();
 run('gh', ['release', 'create', 'v' + v, ...['shop.tar.gz', 'shop.tar.gz.sha256', 'VERSION'].map((f) => 'dist/github/' + f), '--target', run('git', ['rev-parse', 'HEAD'], true), '--title', v, '--notes', notes, '--latest']);
-for (const { tagName } of JSON.parse(run('gh', ['release', 'list', '--limit', '50', '--json', 'tagName'], true)).slice(3)) run('gh', ['release', 'delete', tagName, '--cleanup-tag', '-y']);
+for (const { tagName } of JSON.parse(run('gh', ['release', 'list', '--limit', '50', '--json', 'tagName'], true)).slice(5)) run('gh', ['release', 'delete', tagName, '--cleanup-tag', '-y']);
 console.log('已发布 ' + v);
