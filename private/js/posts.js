@@ -66,6 +66,8 @@ async function addBlock(k, at) {
   if (k === 'button') return askButton(null, at);
   e.kit.insert(BLOCKS[k][2](), at);
 }
+// 点工具条时光标留在正文里：Safari 点按钮会把焦点抢走，接着打的字就不知道去哪了
+document.addEventListener('mousedown', (e) => { if (e.target.closest?.('.tools-ed button')) e.preventDefault(); });
 let held = ''; // 正在拖的模块。Safari 放手时读不到自定义的拖拽数据，自己记着最稳
 document.addEventListener('dragstart', (e) => { const b = e.target.closest?.('[data-act=n-mod]'); if (b) { held = b.dataset.k; e.dataTransfer.setData('text/x-block', held); e.dataTransfer.effectAllowed = 'copy'; b.classList.add('gone-to'); } });
 document.addEventListener('dragend', (e) => { held = ''; e.target.classList?.remove('gone-to'); });

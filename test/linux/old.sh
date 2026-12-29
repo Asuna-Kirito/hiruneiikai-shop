@@ -6,7 +6,7 @@ for l in 26 24; do mkdir "$W/n$l"; f=$(curl -fsS https://nodejs.org/dist/latest-
 for img in ubuntu:20.04 ubuntu:22.04 debian:11 debian:12 rockylinux:8 rockylinux:9; do
   docker pull -q $img >/dev/null; used=""
   echo "FROM $img
-RUN (apt-get update && apt-get install -y libatomic1) || dnf install -y libatomic" | docker build -q -t "old-$(echo $img | tr -c a-z0-9 -)" - >/dev/null; img="old-$(echo $img | tr -c a-z0-9 -)"   # 和 deploy.sh 一样先补 libatomic
+RUN (apt-get update && apt-get install -y libatomic1) || dnf install -y libatomic" | docker build -q -t "old-$(printf %s "$img" | tr -c a-z0-9 -)" - >/dev/null; img="old-$(printf %s "$img" | tr -c a-z0-9 -)"   # 和 deploy.sh 一样先补 libatomic
   for l in 26 24; do
     m="$(docker run --rm -v "$W/n$l:/opt/node:ro" $img /opt/node/bin/node -v 2>&1 || true)"; echo "    Node $l：${m:0:300}"
     if docker run --rm -v "$W/n$l:/opt/node:ro" $img /opt/node/bin/node -e 'require("node:sqlite")' >/dev/null 2>&1; then used=$l; break; fi
