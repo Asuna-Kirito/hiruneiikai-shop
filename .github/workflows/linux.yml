@@ -1,10 +1,13 @@
 # 在真的 Linux 上走一遍：单元测试、Docker、一键部署、从旧版升级、升级失败退回、清空、示例包。
 # 只在手动点「Run workflow」时跑，平时提交不占用额度
 name: Linux 验证
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs: { only: { description: '只跑哪一项（空着就全跑）', default: '' } }
 permissions: { contents: read }
 jobs:
   test:
+    if: ${{ inputs.only == '' || inputs.only == 'test' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -13,6 +16,7 @@ jobs:
         with: { node-version: 26.15.1 }
       - run: npm ci && npm run build && npm test
   node24:
+    if: ${{ inputs.only == '' || inputs.only == 'node24' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -21,6 +25,7 @@ jobs:
         with: { node-version: 24.24.0 }
       - run: npm ci && npm run build && npm test
   mariadb:
+    if: ${{ inputs.only == '' || inputs.only == 'mariadb' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -31,6 +36,7 @@ jobs:
       - run: npm ci && npm run build && npm test
         env: { TEST_DB_URL: "mariadb://root:test@127.0.0.1:3307/" }
   docker:
+    if: ${{ inputs.only == '' || inputs.only == 'docker' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -40,6 +46,7 @@ jobs:
       - if: always()
         run: docker compose ps; docker compose logs --tail 50
   docker-deploy:
+    if: ${{ inputs.only == '' || inputs.only == 'docker-deploy' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -49,6 +56,7 @@ jobs:
       - run: npm ci && npm run pack
       - run: bash test/linux/docker-deploy.sh
   deploy:
+    if: ${{ inputs.only == '' || inputs.only == 'deploy' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:

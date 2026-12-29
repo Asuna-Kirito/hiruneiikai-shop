@@ -328,7 +328,7 @@ if [ "$MODE" = docker ]; then
   mkdir -p "$DIR/nginx/conf.d"
   if ! dc build shop >/tmp/$APP-build.log 2>&1; then tail -n 30 /tmp/$APP-build.log; die "镜像没构建成功。拉不到基础镜像时，给 Docker 配一个镜像加速地址再运行"; fi
   say "启动 MariaDB"
-  mkdir -p "$DIR/mariadb"; dc up -d --wait --wait-timeout 180 db || { dc logs --tail 30 db; die "MariaDB 没起来，把上面的日志发给我"; }
+  mkdir -p "$DIR/mariadb"; dc up -d --wait --wait-timeout 180 db || { dc logs --no-log-prefix db 2>&1 | grep -v "Access denied" | head -n 60; die "MariaDB 没起来，把上面的日志发给我"; }
   CHECK_UP="docker inspect -f {{.State.Running}} \$(docker ps -aqf name=^$APP-shop | head -n 1) 2>/dev/null | grep -q true"; AGAIN="cd $DIR && docker compose restart shop"
 else
   CHECK_UP="systemctl is-active --quiet $APP"; AGAIN="systemctl restart $APP"

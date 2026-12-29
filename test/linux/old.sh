@@ -6,6 +6,7 @@ for l in 26 24; do mkdir "$W/n$l"; f=$(curl -fsS https://nodejs.org/dist/latest-
 for img in ubuntu:20.04 ubuntu:22.04 debian:11 debian:12 rockylinux:8 rockylinux:9; do
   used=""
   for l in 26 24; do
+    docker run --rm -v "$W/n$l:/opt/node:ro" $img /opt/node/bin/node -v 2>&1 | head -2 | sed "s/^/    Node $l：/"
     if docker run --rm -v "$W/n$l:/opt/node:ro" $img /opt/node/bin/node -e 'require("node:sqlite")' >/dev/null 2>&1; then used=$l; break; fi
   done
   [ -n "$used" ] || { echo "✗ $img 两个版本都跑不了"; exit 1; }

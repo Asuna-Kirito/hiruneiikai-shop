@@ -14,7 +14,7 @@ post PUT /api/admin/me/password "{\"old\":\"$PW\",\"password\":\"linux-pass-1\"}
 post POST /api/admin/login '{"user":"admin","password":"linux-pass-1"}' | grep >/dev/null '"role":"super"'
 post POST /api/admin/events '{"name":"容器场","status":"on","accepting":true}' | grep >/dev/null 容器场
 docker compose exec -T db sh -c 'mariadb -ushop -p"$MARIADB_PASSWORD" -e "SHOW DATABASES"' | grep >/dev/null shop_   # 数据真的在 MariaDB 里
-post GET /api/admin/system '' | grep >/dev/null '"db":"mariadb"'; [ -z "$(sudo ls data | grep 'shop.db$')" ]
+post GET /api/admin/system '' | grep >/dev/null '"db":"mariadb"'; ! sudo ls data | grep 'shop.db$'
 ! docker compose port db 3306 2>/dev/null | grep .                                          # 数据库不对外
 docker compose exec -T shop sh -c 'id -u; touch /app/x 2>/dev/null && exit 1 || true; [ ! -e /usr/local/bin/npm ]' # 不是 root，代码只读
 docker compose restart db; sleep 4; for _ in $(seq 30); do curl -fsS $B/api/catalog 2>/dev/null | grep >/dev/null 容器场 && break; sleep 1; done; curl -fsS $B/api/catalog | grep >/dev/null 容器场      # 数据库重启，网站自己接上
