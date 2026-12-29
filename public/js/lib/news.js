@@ -14,6 +14,12 @@ export function collect(block, events) {
   const own = block?.items || [];
   return [...own.filter((n) => n.pin), ...[...own.filter((n) => !n.pin), ...auto].sort((a, b) => (b.date || '').localeCompare(a.date || ''))];
 }
+/** 主页只放得下几条。展会的日期在以后，按日期排会一直压着刚发的公告：没开始的展会当作今天的，排在今天发的后面；自己写的至少留一半位置 */
+export function pickHome(all, most) {
+  const now = new Date(Date.now() + 288e5).toISOString().slice(0, 10), when = (n) => (n.event && n.date > now ? now : n.date || ''), own = all.filter((n) => !n.event), shows = all.filter((n) => n.event), soon = shows.filter((n) => n.date >= now).reverse(), past = shows.filter((n) => n.date < now);
+  const mine = own.slice(0, Math.max(most - shows.length, Math.ceil(most / 2))), rest = [...soon, ...past].slice(0, most - mine.length), pos = new Map([...mine, ...rest].map((n, i) => [n, i]));
+  return [...pos.keys()].sort((a, b) => !!b.pin - !!a.pin || when(b).localeCompare(when(a)) || pos.get(a) - pos.get(b));
+}
 export const label = (n) => (n.tag ? html`<i class="${tone(n.tag)}">${tx(n.tag)}</i>` : html`<i></i>`);
 
 /* 正文点开才取，取过的留着 */

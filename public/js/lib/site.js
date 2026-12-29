@@ -31,8 +31,9 @@ let here = '';
 export function chrome(cur = here) {
   here = cur;
   const s = conf.site, on = (k) => raw(k === cur ? 'aria-current="page"' : '');
+  const news = s.blocks.some((b) => b.type === 'news'); // 公告这一页关掉了，入口也收起来
   patch($('#brand'), mark());
-  patch($('#nav'), html`<a href="/" ${on('home')}>${icon('home')}${t('主页')}</a><a href="/shop#/" ${on('shop')}>${icon('grid')}${t('商店')}</a>
+  patch($('#nav'), html`<a href="/" ${on('home')}>${icon('home')}${t('主页')}</a><a href="/shop#/" ${on('shop')}>${icon('grid')}${t('商店')}</a>${news && html`<a class="to-news" href="/news" ${on('news')}>${icon('news')}${t('公告')}</a>`}
     ${!calm && html`<button class="fx-btn" data-fx aria-pressed="${String(fxOn())}" aria-label="${t('特效')}" title="${fxOn() ? t('关闭特效') : t('打开特效')}">${icon(fxOn() ? 'spark' : 'spark0')}</button>`}<span class="lang"><button aria-haspopup="true" aria-expanded="false" aria-label="${t('语言')}" data-lang-open>${icon('globe')}<span>${{ 'zh-CN': '简', 'zh-TW': '繁', en: 'EN', ja: '日' }[lang]}</span></button><span class="lang-menu" hidden>${Object.entries(LANGS).map(([k, n]) => html`<button data-lang="${k}" lang="${k}" ${raw(k === lang ? 'aria-current="true"' : '')}>${n}</button>`)}</span></span>`);
   const n = $('#notice'), text = [s.acceptingOrders ? '' : t('暂停接单'), tx(s.notice)].filter(Boolean).join('　');
   n.hidden = !text; n.textContent = text;
@@ -43,7 +44,7 @@ function footer() {
   const s = conf.site, year = new Date().getFullYear(), el = $('#foot');
   if (!el) return;
   patch(el, html`${el.dataset.kind === 'home' && mark()}<div class="legal"><p>© ${year} ${tx(s.name)} ${s.circleName}</p>${s.copyright && html`<p>${tx(s.copyright)}</p>`}</div>
-    <nav aria-label="${t('页脚')}">${s.pages.map((p) => html`<button data-page="${p.id}">${tx(p.title)}</button>`)}<button data-feedback>${t('反馈问题')}</button>${s.statusUrl && html`<a href="${s.statusUrl}" target="_blank" rel="noopener noreferrer">${t('运行状态')}</a>`}${s.icp && html`<a href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer">${s.icp}</a>`}${s.police && html`<a href="https://beian.mps.gov.cn/" target="_blank" rel="noopener noreferrer">${s.police}</a>`}</nav>`);
+    <nav aria-label="${t('页脚')}">${s.blocks.some((b) => b.type === 'news') && html`<a href="/news">${t('全部公告')}</a>`}${s.pages.map((p) => html`<button data-page="${p.id}">${tx(p.title)}</button>`)}<button data-feedback>${t('反馈问题')}</button>${s.statusUrl && html`<a href="${s.statusUrl}" target="_blank" rel="noopener noreferrer">${t('运行状态')}</a>`}${s.icp && html`<a href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer">${s.icp}</a>`}${s.police && html`<a href="https://beian.mps.gov.cn/" target="_blank" rel="noopener noreferrer">${s.police}</a>`}</nav>`);
 }
 
 /* ---------- 弹窗：说明页、反馈、关注、公告共用 ---------- */
