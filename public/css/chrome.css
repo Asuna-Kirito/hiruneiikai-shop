@@ -90,7 +90,7 @@ main { flex: 1 0 auto; overflow-x: clip; }
 /* 顶层：提示、确认框、看图 */
 dialog { padding: 0; border: 0; background: none; color: var(--ink); max-width: none; max-height: none; }
 .toast { position: fixed; inset: auto auto auto 50%; top: calc(18px + env(safe-area-inset-top)); z-index: 90; margin: 0; border: 0; display: flex; align-items: center; gap: 14px; width: max-content; max-width: 88vw; min-height: 46px; padding: 4px 18px; transform: translateX(-50%); background: var(--night); color: #fff; font-size: 15px; clip-path: var(--cut); animation: drop .4s var(--out); }
-.toast.err { background: #a5124f; }
+.toast.err { background: #a5124f; color: #fff; font-size: inherit; }
 .toast button { min-height: 44px; margin-right: -8px; padding: 0 8px; color: #ffc4de; font-weight: 700; }
 @keyframes drop { from { opacity: 0; transform: translate(-50%, -16px); } }
 .net { position: fixed; left: 50%; top: calc(66px + env(safe-area-inset-top)); z-index: 30; transform: translateX(-50%); padding: 5px 14px; background: #a5124f; color: #fff; font-size: 13px; clip-path: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%); }

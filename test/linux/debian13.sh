@@ -18,7 +18,7 @@ if [ "$1" = first ]; then
   mkdir app && tar -xzf shop.tar.gz -C app; (cd app && sudo bash deploy.sh) >a.txt || { tail -40 a.txt; exit 1; }; grep 自动封 a.txt; ! grep 没通过 a.txt; /opt/node/bin/node -v
   P="$(sudo sed -n 's/^ADMIN_PASSWORD=//p' /opt/shop/.env)"; login "$P" >/dev/null; req PUT /api/admin/me/password "{\"old\":\"$P\",\"password\":\"debian-pass-1\"}" >/dev/null; login debian-pass-1 | grep >/dev/null super; guard_test
 elif [ "$1" = docker ]; then
-  (cd app && sudo bash deploy.sh --docker) >b.txt || { tail -40 b.txt; exit 1; }; grep 自动封 b.txt; ! grep 没通过 b.txt; login debian-pass-1 | grep >/dev/null super; req GET '/api/admin/bans?ip=203' | grep >/dev/null 203.0.113.2; req POST /api/admin/bans/allow/drop '{"ip":"203.0.113.6"}' >/dev/null; guard_test
+  (cd app && sudo bash deploy.sh --docker) >b.txt || { tail -40 b.txt; exit 1; }; grep 自动封 b.txt; ! grep 没通过 b.txt; login debian-pass-1 | grep >/dev/null super; req GET '/api/admin/bans?ip=203' | grep >/dev/null 203.0.113.2; guard_test 198.51.100
 else
   for _ in $(seq 60); do curl -fsS -m 3 $B/healthz && break; sleep 2; done; login debian-pass-1 | grep >/dev/null super; systemctl is-active shop-guard.path shop-health.timer; req POST /api/admin/bans '{"ip":"203.0.113.99","hours":0}' >/dev/null; sleep 4; sudo nft list table inet shop_guard | grep >/dev/null 203.0.113.99; echo "✓ 重启后网站和防火墙联动都自己起来了"
 fi
