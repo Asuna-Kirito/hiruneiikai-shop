@@ -29,6 +29,7 @@
     "build": "node tools/build.js",
     "backup": "node tools/backup.js",
     "pack": "node tools/pack.js",
+    "release": "node tools/release.js",
     "editor": "node tools/editor/build.js",
     "vendor": "node tools/vendor-mariadb.mjs"
   }

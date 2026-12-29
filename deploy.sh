@@ -5,7 +5,7 @@
 #   sudo bash deploy.sh --domain a.com --email me@a.com   绑域名并自动申请 HTTPS
 #   sudo bash deploy.sh --cdn                             前面套了 Cloudflare，还原访客真实 IP
 #
-# 更新：传新包，再运行同一条命令。数据和密码保留；新版起不来会自动退回旧版。
+# 更新：运行 sudo shop-update 自动取最新版；或者传新包，再运行同一条命令。数据和密码保留；新版起不来会自动退回旧版。
 # 一条命令全包：检查系统、内存、磁盘、时间、网络、端口 → 系统安全更新 → 装好 Node、Nginx、HTTPS → 开机自启、自检、备份。
 #   --host / --docker                                     直接装（自带数据库）/ Docker（Nginx + MariaDB + 网站）。不写会问一次，以后记住
 #   sudo bash deploy.sh check                             只检查，什么都不改
@@ -90,7 +90,7 @@ case "$CMD" in
     for u in "$APP" "$APP-backup.timer" "$APP-health.timer" "$APP-guard.path" "$APP-cert.timer"; do systemctl disable --now "$u" 2>/dev/null || true; done
     bash "$DIR/deploy/guard.sh" x "$APP" off 2>/dev/null || true
     rm -f "/etc/systemd/system/$APP-guard.service" "/etc/systemd/system/$APP-guard.path" "/etc/systemd/system/$APP.service" "/etc/systemd/system/$APP-backup.service" "/etc/systemd/system/$APP-backup.timer" "/etc/systemd/system/$APP-health.service" "/etc/systemd/system/$APP-health.timer" "/etc/systemd/system/$APP-cert.service" "/etc/systemd/system/$APP-cert.timer"
-    rm -f "/etc/nginx/conf.d/$APP.conf"; systemctl daemon-reload; systemctl reload nginx 2>/dev/null || true
+    rm -f "/etc/nginx/conf.d/$APP.conf" /usr/local/bin/shop-update; systemctl daemon-reload; systemctl reload nginx 2>/dev/null || true
     say "已停用。数据还在 $DIR/data"; exit 0 ;;
 esac
 
@@ -279,7 +279,7 @@ mkdir -p "$DIR/data" "$DIR/backups"
 # 有的机器给 /opt 设了“新文件所有人可写”的继承权限：清掉，密码文件才安全，MariaDB 也才认自己的配置
 if have setfacl; then setfacl -b -k "$DIR" "$DIR/data" "$DIR/backups" 2>/dev/null || true; fi
 FIRST=0; [ -f "$DIR/server.js" ] || FIRST=1
-CODE="server.js package.json package-lock.json src build public private tools Dockerfile docker-compose.yml .dockerignore deploy art"
+CODE="server.js package.json package-lock.json src build public private tools Dockerfile docker-compose.yml .dockerignore deploy art VERSION"
 if [ "$FIRST" = 0 ]; then
   say "更新前先备份数据"
   app_node tools/backup.js >/dev/null || warn "备份没成功，继续更新"
@@ -455,7 +455,7 @@ if ! wait_up; then
     # 新版可能已经把数据库升级过了，旧程序打不开。换回升级前自动留的那份，期间网站没起来，不会丢订单
     bak="$(find "$DIR/data" -maxdepth 1 -name 'shop.db.v*.bak' -newer "$STAMP" | sort | head -n 1)"
     if [ -n "$bak" ]; then warn "数据库也退回升级前"; rm -f "$DIR/data/shop.db-wal" "$DIR/data/shop.db-shm"; cp "$bak" "$DIR/data/shop.db"; chown "$UIDS" "$DIR/data/shop.db"; fi
-    put_code "$DIR/.old"
+    rm -f "$DIR/VERSION"; put_code "$DIR/.old"   # 旧版没有版本号时不能留着新的，不然下次会以为已经是最新
     if [ -f "$DIR/.old/db.json" ] && [ "$MODE" = docker ] && [ "$WAS" = docker ]; then cp -a "$DIR/.old/db.json" "$DIR/data/db.json"; fi
     if [ "$WAS" != "$MODE" ]; then # 换装法没成功：回到原来那种，数据也回到原来的地方
       if [ "$WAS" = host ]; then if [ -f "$DIR/data/shop.db.moved" ] && [ ! -f "$DIR/data/shop.db" ]; then mv "$DIR/data/shop.db.moved" "$DIR/data/shop.db"; fi; rm -f "$DIR/data/db.json"; dc down >/dev/null 2>&1 || true
@@ -470,6 +470,8 @@ fi
 systemctl start "$APP-health.timer"; if [ "$MODE" = host ]; then systemctl start "$APP-backup.timer"; fi
 if have nft && systemctl start "$APP-guard.service"; then systemctl enable -q "$APP-guard.path"; systemctl restart "$APP-guard.path"; fi
 echo "$MODE" > "$DIR/.mode"
+[ -f "$SRC/VERSION" ] || rm -f "$DIR/VERSION"
+if [ -f "$DIR/deploy/update.sh" ]; then printf '#!/bin/sh\nexec bash %s/deploy/update.sh "$@"\n' "$DIR" > /usr/local/bin/shop-update; chmod 755 /usr/local/bin/shop-update; fi
 if [ "$MODE" = docker ]; then rm -f "/etc/systemd/system/$APP.service" "/etc/systemd/system/$APP-backup.service" "/etc/systemd/system/$APP-backup.timer"; systemctl daemon-reload; docker image prune -f >/dev/null 2>&1 || true; fi   # 旧镜像不清，磁盘会越占越多
 say "服务已启动"
 
@@ -631,6 +633,7 @@ fi
 [ ! -f /var/run/reboot-required ] || note "系统更新了内核，找个没人的时候运行 reboot 重启一次，网站会自己起来"
 
 echo; say "部署完成"
+if [ -x /usr/local/bin/shop-update ]; then echo "  以后更新，只要运行  sudo shop-update"; fi
 echo "  主页  $BASE/"
 echo "  后台  $BASE/admin   账号 $(env_get ADMIN_USER)   第一次登录会要求改密码"
 if [ -n "${PW:-}" ]; then echo "  密码  $PW   （只显示这一次，也在 $DIR/.env 里）"; else echo "  密码  没有改动，忘了就运行 sudo bash deploy.sh password"; fi

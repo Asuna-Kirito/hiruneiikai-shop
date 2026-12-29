@@ -227,7 +227,9 @@ mkdir shop && tar -xzf shop.tar.gz -C shop && cd shop
 sudo bash deploy.sh --domain 你的域名 --email 你的邮箱
 ```
 
-脚本会检测系统、安装 Node.js 和 Nginx、申请 HTTPS、检查内存、磁盘、时间、端口、域名，更新系统软件，设置开机自启、定期备份、每分钟自检，最后打印后台密码。没有域名就去掉参数，先用 IP 访问。更新时传新包再运行同一条命令，数据和密码保留，新版起不来会自动退回。
+脚本会检测系统、安装 Node.js 和 Nginx、申请 HTTPS、检查内存、磁盘、时间、端口、域名，更新系统软件，设置开机自启、定期备份、每分钟自检，最后打印后台密码。没有域名就去掉参数，先用 IP 访问。
+
+**更新**：在服务器上运行 `sudo shop-update`，自动取最新版换上，数据和密码保留，新版起不来会自动退回。早先装的还没有这个命令，第一次运行 `curl -fsSL https://raw.githubusercontent.com/Asuna-Kirito/hiruneiikai-shop/main/deploy/update.sh | sudo bash`。发布新版：提交、推送后 `npm run release`。
 
 ```
 sudo bash deploy.sh status     # 看状态

@@ -90,7 +90,21 @@ sudo bash deploy.sh --domain a.com --www --img img.a.com --email 你的邮箱
 | `/opt/shop/backups` | 定期备份 | 更新前自动多备一份 |
 | 其余（`src` `public` `private` `build` 等） | 代码 | 整个换成新的 |
 
-更新就两步：本机 `npm run pack` 打包，传上去再运行一次第三步那条命令。后台传的商品、图片、订单，填过的设置、邮箱、翻译全都在：新版只往数据库里加列、加表，不改已有的内容。更新前脚本会先备份一次，升级数据库前再留一份原样的（`data/shop.db.v*.bak`）；新版起不来，程序和数据库一起退回。
+**一键更新**（推荐）：
+
+```bash
+sudo shop-update
+```
+
+它到 GitHub 取最新版、核对没下坏、备份、换上，新版起不来自动退回；已经是最新就什么都不做。`--check` 只看有没有新版，`--file shop.tar.gz` 用自己传上来的包。第一次还没有这个命令，先运行一次：
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Asuna-Kirito/hiruneiikai-shop/main/deploy/update.sh | sudo bash
+```
+
+直接装、`--docker`、自己 `docker compose up` 三种都认得。不用 git：程序整个换新，数据在别的目录，没有“冲突”要处理。
+
+**自己传包**更新也是两步：本机 `npm run pack` 打包，传上去再运行一次第三步那条命令。后台传的商品、图片、订单，填过的设置、邮箱、翻译全都在：新版只往数据库里加列、加表，不改已有的内容。更新前脚本会先备份一次，升级数据库前再留一份原样的（`data/shop.db.v*.bak`）；新版起不来，程序和数据库一起退回。
 
 - **GitHub** 用来存代码和历史，不放数据。别在服务器上 `git pull` 到 `/opt/shop`：仓库里没有打包好的前端，也没有自动退回。
 - **Docker** 可以用，见下面，但没有必要：网站只有一个程序，没有要装的依赖。
@@ -130,7 +144,7 @@ docker compose up -d
 
 第一次要几分钟。然后打开 `http://服务器IP`，后台在 `/admin`，账号 `admin`，初始密码看 `sudo cat data/.env`。数据库密码自动生成，图片、数据库、备份都在当前目录的 `data`、`mariadb`、`backups`、`secrets` 里。
 
-- **更新**：换上新代码，这几个文件夹别动，运行 `docker compose up -d --build`。
+- **更新**：同样是上面的一键更新，会自己找到这个目录。
 - **80 端口已经有 OpenResty、Nginx**：运行 `docker compose up -d shop`，再把域名反向代理到 `127.0.0.1:3000`，写法照抄 `nginx/conf.d/shop.conf` 里的 `location`。
 - **关掉**：`docker compose down`，数据还在。
 
