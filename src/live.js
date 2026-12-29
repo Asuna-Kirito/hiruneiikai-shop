@@ -6,16 +6,17 @@ import { collect, createTranslator, unique } from './domain/translate.js';
 
 export function createLive({ catalog, events, settings, posts, pub, adm, fetcher }) {
   const tagOf = (s) => createHash('sha1').update(s).digest('base64url').slice(0, 12);
-  let cache = null, cacheTag = '', known = catalog.stocks(), stockTimer = 0, keyTimer = 0;
+  let cache = null, cacheTag = '', last = '', site = null, known = catalog.stocks(), stockTimer = 0, keyTimer = 0;
   const keys = new Set();
   const day = () => Math.floor((Date.now() + 288e5) / 864e5);
   let cachedDay = 0;
   function stockChanged() {
     cache = null;
     // 下单只影响库存：把变化的数字直接推下去，不让几百台手机同时来重新拉商品
-    stockTimer ||= setTimeout(() => {
+    stockTimer ||= setTimeout(function push() {
       stockTimer = 0;
-      const now = catalog.stocks(), diff = [...now].filter(([k, n]) => known.get(k) !== n);
+      let now; try { now = catalog.stocks(); } catch { stockTimer = setTimeout(push, 5000); return; } // 数据库正好在重启：过会儿再推，不能让网站跟着倒
+      const diff = [...now].filter(([k, n]) => known.get(k) !== n);
       known = now;
       if (diff.length) { pub.emit('stock', Object.fromEntries(diff)); adm.emitSoon('catalog'); }
     }, 500);
@@ -31,12 +32,13 @@ export function createLive({ catalog, events, settings, posts, pub, adm, fetcher
     mailOrder() {}, // 由访客接口那边装上真正的发信函数
     catalogJson() {
       if (cachedDay !== day()) { cache = null; cachedDay = day(); } // 过了零点，结束的展会要消失
-      if (!cache) { cache = JSON.stringify({ events: events.listPublic(), products: catalog.list() }); cacheTag = tagOf(cache); }
+      if (!cache) try { cache = last = JSON.stringify({ events: events.listPublic(), products: catalog.list() }); cacheTag = tagOf(cache); } catch (e) { if (last) return last; throw e; } // 数据库正好在重启：先给上一份，页面照样打得开
       return cache;
     },
     /** 页面首屏要的全部数据，和它们各自的版本号 */
     async snapshot(lang) {
-      const site = JSON.stringify(settings.getPublic()), tr1 = await tr.json(lang), text = this.catalogJson();
+      site ??= JSON.stringify(settings.getPublic()); // 每个访客都要，没改过就不重新查
+      const tr1 = await tr.json(lang), text = this.catalogJson();
       return { site, tr: tr1, catalog: text, tag: { c: cacheTag, s: tagOf(site + tr1) } }; // 都是 JSON 文本，直接拼进页面，不反复解析
     },
     /** 页面拿着版本号来问“变了没”：没变的不重发，几十个字节就够 */
@@ -49,8 +51,8 @@ export function createLive({ catalog, events, settings, posts, pub, adm, fetcher
     /** 一篇公告，连同这一篇要用的译文 */
     async post(id, lang) { const post = posts.open(id); return { post, tr: await tr.table(lang, posts.strings(id)) }; },
     publicProduct(id) { const { status, sort, updatedAt, ...p } = catalog.get(id, true); return { ...p, off: status !== 'on' }; },
-    catalogChanged() { cache = null; tr.reset(); known = catalog.stocks(); pub.emitSoon('catalog'); adm.emitSoon('catalog'); auto.soon(); },
-    siteChanged() { tr.reset(); pub.emit('site'); auto.soon(); },
+    catalogChanged() { cache = null; site = null; tr.reset(); known = catalog.stocks(); pub.emitSoon('catalog'); adm.emitSoon('catalog'); auto.soon(); },
+    siteChanged() { site = null; tr.reset(); pub.emit('site'); auto.soon(); },
     orderChanged(o, isNew = false) {
       keys.add(o.watchKey);
       keyTimer ||= setTimeout(() => { keyTimer = 0; pub.emit('order', { keys: [...keys] }); keys.clear(); }, 300); // 合并推送，刷改单也放大不了

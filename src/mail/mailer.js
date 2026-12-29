@@ -17,7 +17,7 @@ export function createMailer(db, settings, { send = sendMail, onFault = () => {}
     return true;
   }
   const kick = (ms = 0) => { if (closed) return; clearTimeout(timer); timer = setTimeout(run, ms); timer.unref(); };
-  function run() { running ||= flush().finally(() => { running = null; }); return running; }
+  function run() { running ||= flush().catch((e) => { lastError = e.message; kick(60000); }).finally(() => { running = null; }); return running; }
   async function flush() {
     while (!closed && ready()) {
       const m = db.get('SELECT * FROM outbox WHERE next_at<=? ORDER BY id LIMIT 1', Date.now());

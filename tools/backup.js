@@ -6,6 +6,8 @@ import { DatabaseSync } from 'node:sqlite';
 import { copyFileSync, existsSync, linkSync, mkdirSync, readdirSync, renameSync, rmSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { openReader } from '../src/db/index.js';
+import { connect, dump, pointer } from '../src/db/transfer.js';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 if (existsSync(path.join(root, '.env'))) process.loadEnvFile(path.join(root, '.env'));
@@ -15,14 +17,16 @@ try {
   mkdirSync(dir, { recursive: true });
   const all = () => readdirSync(dir).filter((d) => /^\d{4}-\d\d-\d\dT/.test(d)).sort();
   for (const d of readdirSync(dir)) if (d.startsWith('.tmp') && Date.now() - statSync(path.join(dir, d)).mtimeMs > 36e5) rmSync(path.join(dir, d), { recursive: true, force: true }); // 上次断在半路的
-  const db = new DatabaseSync(path.join(data, 'shop.db'));
-  db.exec('PRAGMA busy_timeout=10000');
-  let set = {}; try { set = JSON.parse(db.prepare("SELECT data FROM config WHERE k='backup'").get()?.data || '{}'); } catch { /* 很老的库没有这张表 */ }
-  const { every = 7, keep = 2 } = set, last = all().at(-1), at = last ? Date.parse(last.replace(/T(\d\d)-(\d\d)-(\d\d)-(\d+)Z/, 'T$1:$2:$3.$4Z')) : 0;
-  if (process.argv.includes('--auto') && (!every || Date.now() - at < every * 864e5 - 2 * 36e5)) { db.close(); console.log('还没到时间'); process.exit(0); }
-  mkdirSync(path.join(tmp, 'uploads'), { recursive: true });
-  db.prepare('VACUUM INTO ?').run(path.join(tmp, 'shop.db'));
+  const url = process.env.DB_URL || '', file = path.join(data, 'shop.db'), db = openReader(file, url);
+  let set = {}; try { set = JSON.parse(db.get("SELECT data FROM config WHERE k='backup'")?.data || '{}'); } catch { /* 很老的库没有这张表 */ }
   db.close();
+  const { every = 7, keep = 2 } = set, last = all().at(-1), at = last ? Date.parse(last.replace(/T(\d\d)-(\d\d)-(\d\d)-(\d+)Z/, 'T$1:$2:$3.$4Z')) : 0;
+  if (process.argv.includes('--auto') && (!every || Date.now() - at < every * 864e5 - 2 * 36e5)) { console.log('还没到时间'); process.exit(0); }
+  mkdirSync(path.join(tmp, 'uploads'), { recursive: true });
+  if (url) { const c = await connect(url, pointer(data)); try { await dump(c, path.join(tmp, 'shop.db')); } finally { await c.end(); } } // MariaDB 也存成 SQLite 文件：一份就是一个文件，哪种装法都能恢复
+  else { const d = new DatabaseSync(file); d.exec('PRAGMA busy_timeout=10000'); d.prepare('VACUUM INTO ?').run(path.join(tmp, 'shop.db')); d.close(); }
+  const copy = new DatabaseSync(path.join(tmp, 'shop.db'), { readOnly: true }), sound = copy.prepare('PRAGMA quick_check').get().quick_check; copy.close();
+  if (sound !== 'ok') throw new Error('存出来的这份没通过检查，旧的都留着：' + sound);
   const up = path.join(data, 'uploads');
   if (existsSync(up)) {
     for (const f of readdirSync(up)) {

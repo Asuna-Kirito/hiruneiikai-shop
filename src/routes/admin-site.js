@@ -59,8 +59,8 @@ export function adminSiteRoutes({ r, settings, media, feedback, mailer, live, au
     const disk = await statfs(dataDir).catch(() => null);
     const last = (await readdir(backupDir).catch(() => [])).filter((d) => /^\d{4}-/.test(d)).sort().at(-1) || '';
     return {
-      uptime: Math.round(process.uptime()), node: process.version, ...(({ rss, cpu, lag }) => ({ memory: rss, cpu, lagMs: lag }))(vitals.now()), trend: vitals.trend(), faults: faults.recent(7 * 864e5),
-      dbSize: (await size(path.join(dataDir, 'shop.db'))) + (await size(path.join(dataDir, 'shop.db-wal'))),
+      uptime: Math.round(process.uptime()), checked: Number(db.get("SELECT v FROM meta WHERE k='checked'")?.v || 0), check: db.get("SELECT v FROM meta WHERE k='check'")?.v || '', node: process.version, ...(({ rss, cpu, lag }) => ({ memory: rss, cpu, lagMs: lag }))(vitals.now()), trend: vitals.trend(), faults: faults.recent(7 * 864e5),
+      db: db.kind, dbSize: db.size ? db.size() : (await size(path.join(dataDir, 'shop.db'))) + (await size(path.join(dataDir, 'shop.db-wal'))),
       diskFree: disk ? disk.bavail * disk.bsize : null, orders: db.get('SELECT COUNT(*) n FROM orders').n, online: pub.clients.size, healthy: health.ok, backup: last, mail: mailer.ready() ? mailer.status() : null,
     };
   });

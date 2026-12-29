@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
 import { createApp } from '../src/app.js';
+import { dbUrl, dropDb } from './db.js';
 
 export const PASS = 'test-pass-9';
 export const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
@@ -12,10 +13,10 @@ export const day = (n = 0) => new Date(Date.now() + 288e5 + n * 864e5).toISOStri
 
 export async function boot(t, opts = {}) {
   const dataDir = opts.dataDir || mkdtempSync(path.join(os.tmpdir(), 'stall-'));
-  const app = createApp({ dataDir, backupDir: dataDir + '-bk', adminPassword: PASS, withSeed: false, forceChange: false, ...opts });
+  const app = createApp({ dataDir, dbUrl: dbUrl(dataDir), backupDir: dataDir + '-bk', adminPassword: PASS, withSeed: false, forceChange: false, ...opts });
   await new Promise((r) => app.server.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${app.server.address().port}`;
-  t.after(async () => { await app.close(); if (!opts.dataDir) rmSync(dataDir, { recursive: true, force: true }); rmSync(dataDir + '-bk', { recursive: true, force: true }); });
+  t.after(async () => { await app.close(); if (!opts.dataDir) await dropDb(dataDir); if (!opts.dataDir) rmSync(dataDir, { recursive: true, force: true }); rmSync(dataDir + '-bk', { recursive: true, force: true }); });
 
   /** 带着自己的 cookie 发请求；登录后会记住新的 cookie */
   const client = (jar = {}) => {

@@ -1,0 +1,53 @@
+-- MariaDB 的表。和 schema.sql 一一对应，改表时两边一起改（有一项测试会核对列名）。
+-- 不分大小写的列用 general_nopad_ci，其余全部按字节比较，和 SQLite 一致。
+-- SQLite 的“只对部分行唯一”在这里用隐藏的计算列实现：不满足条件时是 NULL，NULL 之间不算重复。
+CREATE TABLE products (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY, name TEXT NOT NULL, description MEDIUMTEXT NOT NULL DEFAULT '', category VARCHAR(190) NOT NULL DEFAULT '', images MEDIUMTEXT NOT NULL DEFAULT '[]', links MEDIUMTEXT NOT NULL DEFAULT '{}',
+  status VARCHAR(16) NOT NULL DEFAULT 'on' CHECK (status IN ('on','off','deleted')), sort BIGINT NOT NULL DEFAULT 0, buy_limit BIGINT NOT NULL DEFAULT 0, listed BIGINT NOT NULL DEFAULT 0, online BIGINT NOT NULL DEFAULT 0, created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL,
+  KEY ix_products_list (status, sort DESC, id DESC)
+);
+CREATE TABLE skus (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY, product_id BIGINT NOT NULL, spec_name TEXT NOT NULL, price BIGINT NOT NULL CHECK (price >= 0), position BIGINT NOT NULL DEFAULT 0, deleted BIGINT NOT NULL DEFAULT 0,
+  KEY ix_skus_product (product_id, deleted, position), CONSTRAINT fk_skus_product FOREIGN KEY (product_id) REFERENCES products(id)
+);
+CREATE TABLE events (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY, name TEXT NOT NULL, city TEXT NOT NULL DEFAULT '', place TEXT NOT NULL DEFAULT '', booth TEXT NOT NULL DEFAULT '', hours TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '', starts_on VARCHAR(16) NOT NULL DEFAULT '', ends_on VARCHAR(16) NOT NULL DEFAULT '',
+  status VARCHAR(16) NOT NULL DEFAULT 'on' CHECK (status IN ('on','off','deleted')), accepting BIGINT NOT NULL DEFAULT 1, created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL
+);
+CREATE TABLE event_skus (
+  event_id BIGINT NOT NULL, sku_id BIGINT NOT NULL, stock BIGINT CHECK (stock IS NULL OR stock >= 0), out_at BIGINT NOT NULL DEFAULT 0, was BIGINT,
+  PRIMARY KEY (event_id, sku_id), KEY ix_event_skus_sku (sku_id), CONSTRAINT fk_es_event FOREIGN KEY (event_id) REFERENCES events(id), CONSTRAINT fk_es_sku FOREIGN KEY (sku_id) REFERENCES skus(id)
+);
+CREATE TABLE orders (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY, order_no VARCHAR(32) NOT NULL, event_id BIGINT NOT NULL DEFAULT 0, pickup_code VARCHAR(8) NOT NULL CHECK (CHAR_LENGTH(pickup_code) = 4), watch_key VARCHAR(64) NOT NULL, visitor_id VARCHAR(64) NOT NULL DEFAULT '', ip_tag VARCHAR(64) NOT NULL DEFAULT '', customer_label VARCHAR(190) NOT NULL DEFAULT '', email VARCHAR(254) NOT NULL DEFAULT '',
+  total_amount BIGINT NOT NULL CHECK (total_amount >= 0), status VARCHAR(16) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','picked_up','cancelled')), version BIGINT NOT NULL DEFAULT 1, idempotency_key VARCHAR(190) NOT NULL, request_hash VARCHAR(128) NOT NULL, created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL, pending_since BIGINT NOT NULL DEFAULT 0,
+  picked_up_at BIGINT, cancelled_at BIGINT, cancel_by VARCHAR(16) NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '', lang VARCHAR(16) NOT NULL DEFAULT 'zh-CN', archived_at BIGINT NOT NULL DEFAULT 0,
+  live_code VARCHAR(40) AS (IF(status = 'pending', CONCAT(event_id, '-', pickup_code), NULL)) PERSISTENT INVISIBLE, tail VARCHAR(32) AS (SUBSTR(order_no, 8)) PERSISTENT INVISIBLE,
+  UNIQUE KEY ux_order_no (order_no), UNIQUE KEY ux_idempotency (idempotency_key), UNIQUE KEY ux_orders_event_code (live_code),
+  KEY ix_orders_state (status, id DESC, total_amount), KEY ix_orders_event (event_id, status, id DESC, total_amount), KEY ix_orders_time (created_at, status, total_amount, picked_up_at, event_id), KEY ix_orders_amount (total_amount, id), KEY ix_orders_label (customer_label), KEY ix_orders_email (email, id DESC), KEY ix_orders_picked (picked_up_at, total_amount, event_id),
+  KEY ix_orders_tail (tail), KEY ix_orders_visitor (visitor_id, status), KEY ix_orders_ip (ip_tag, status), KEY ix_orders_code (pickup_code), KEY ix_orders_shelf (archived_at, status, id DESC, total_amount, event_id)
+);
+CREATE TABLE order_items (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY, order_id BIGINT NOT NULL, sku_id BIGINT NOT NULL, product_id BIGINT NOT NULL, name TEXT NOT NULL, spec TEXT NOT NULL, image TEXT NOT NULL DEFAULT '', price BIGINT NOT NULL, qty BIGINT NOT NULL CHECK (qty > 0), held BIGINT NOT NULL DEFAULT 1,
+  KEY ix_items_sum (order_id, product_id, qty, price), KEY ix_items_product (product_id, order_id), CONSTRAINT fk_items_order FOREIGN KEY (order_id) REFERENCES orders(id)
+);
+CREATE TABLE order_log (id BIGINT AUTO_INCREMENT PRIMARY KEY, order_id BIGINT NOT NULL, at BIGINT NOT NULL, who VARCHAR(190) NOT NULL DEFAULT '', action TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '', KEY ix_order_log (order_id, id));
+CREATE TABLE posts (
+  id VARCHAR(16) PRIMARY KEY, title TEXT NOT NULL, tag VARCHAR(64) NOT NULL DEFAULT '', date VARCHAR(16) NOT NULL DEFAULT '', cover TEXT NOT NULL DEFAULT '', url TEXT NOT NULL DEFAULT '', body LONGTEXT NOT NULL DEFAULT '', pin BIGINT NOT NULL DEFAULT 0, status VARCHAR(16) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft','on')), created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL,
+  KEY ix_posts (status, pin DESC, date DESC)
+);
+CREATE TABLE config (k VARCHAR(64) PRIMARY KEY, data LONGTEXT NOT NULL);
+CREATE TABLE meta (k VARCHAR(64) PRIMARY KEY, v TEXT NOT NULL);
+CREATE TABLE users (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY, username VARCHAR(190) COLLATE utf8mb4_general_nopad_ci NOT NULL, name TEXT NOT NULL DEFAULT '', email VARCHAR(254) COLLATE utf8mb4_general_nopad_ci NOT NULL DEFAULT '', role VARCHAR(16) NOT NULL CHECK (role IN ('super','admin','staff')), password TEXT NOT NULL DEFAULT '', disabled BIGINT NOT NULL DEFAULT 0, `lead` BIGINT NOT NULL DEFAULT 0, expires_at BIGINT NOT NULL DEFAULT 0, must_change BIGINT NOT NULL DEFAULT 0, nudge BIGINT NOT NULL DEFAULT 0, created_at BIGINT NOT NULL, login_at BIGINT NOT NULL DEFAULT 0,
+  mail_key VARCHAR(254) COLLATE utf8mb4_general_nopad_ci AS (NULLIF(email, '')) PERSISTENT INVISIBLE, UNIQUE KEY ux_users_name (username), UNIQUE KEY ux_users_email (mail_key)
+);
+CREATE TABLE user_events (user_id BIGINT NOT NULL, event_id BIGINT NOT NULL, PRIMARY KEY (user_id, event_id), CONSTRAINT fk_ue_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE, CONSTRAINT fk_ue_event FOREIGN KEY (event_id) REFERENCES events(id));
+CREATE TABLE sessions (token_hash VARCHAR(128) PRIMARY KEY, user_id BIGINT NOT NULL, agent TEXT NOT NULL DEFAULT '', created_at BIGINT NOT NULL, seen_at BIGINT NOT NULL, expires_at BIGINT NOT NULL, KEY ix_sessions_user (user_id), CONSTRAINT fk_sessions_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE);
+CREATE TABLE tokens (hash VARCHAR(128) PRIMARY KEY, kind VARCHAR(16) NOT NULL, subject VARCHAR(254) NOT NULL, data TEXT NOT NULL DEFAULT '', tries BIGINT NOT NULL DEFAULT 0, expires_at BIGINT NOT NULL, KEY ix_tokens_subject (kind, subject));
+CREATE TABLE outbox (id BIGINT AUTO_INCREMENT PRIMARY KEY, mail_to TEXT NOT NULL, subject TEXT NOT NULL, body MEDIUMTEXT NOT NULL, tries BIGINT NOT NULL DEFAULT 0, next_at BIGINT NOT NULL, expires_at BIGINT NOT NULL);
+CREATE TABLE feedback (id BIGINT AUTO_INCREMENT PRIMARY KEY, at BIGINT NOT NULL, kind VARCHAR(16) NOT NULL, body TEXT NOT NULL, contact TEXT NOT NULL DEFAULT '', page TEXT NOT NULL DEFAULT '', agent TEXT NOT NULL DEFAULT '', errors TEXT NOT NULL DEFAULT '', done BIGINT NOT NULL DEFAULT 0, KEY ix_feedback (done, id DESC));
+CREATE TABLE audit (id BIGINT AUTO_INCREMENT PRIMARY KEY, at BIGINT NOT NULL, who VARCHAR(190) NOT NULL DEFAULT '', action VARCHAR(190) NOT NULL, detail TEXT NOT NULL DEFAULT '', times BIGINT NOT NULL DEFAULT 1, KEY ix_audit_at (at));
+CREATE TABLE faults (id BIGINT AUTO_INCREMENT PRIMARY KEY, at BIGINT NOT NULL, kind VARCHAR(190) NOT NULL, detail TEXT NOT NULL DEFAULT '', times BIGINT NOT NULL DEFAULT 1);
+CREATE TABLE vitals (at BIGINT PRIMARY KEY, rss BIGINT NOT NULL, cpu DOUBLE NOT NULL, lag DOUBLE NOT NULL, online BIGINT NOT NULL);
+CREATE TABLE media (name VARCHAR(190) PRIMARY KEY, original TEXT NOT NULL DEFAULT '', size BIGINT NOT NULL, created_at BIGINT NOT NULL, KEY ix_media_time (created_at DESC, name));

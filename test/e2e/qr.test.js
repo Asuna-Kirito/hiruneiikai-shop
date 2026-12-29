@@ -1,7 +1,7 @@
 /* 二维码好看，更要扫得出：用独立写的解码器真的读一遍；缩小、模糊、歪着、暗光都要能读 */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { boot, DESK } from './helpers.js';
 import { readQr } from './qr-read.js';
 
@@ -23,5 +23,10 @@ test('二维码：短网址、长网址都读得出，纠错还有富余；缩�
 test('摊位海报：带社团名、场次、摊位号，码扫得出；能存图', async (t) => {
   const s = await boot(t); await s.admin('PUT', '/events/' + s.E, { name: '广州萤火虫漫展', city: '广州', place: '保利世贸', booth: 'TI15', hours: '10:00', startsOn: '2027-01-01', endsOn: '2027-01-02', status: 'on', accepting: true }); const p = await s.adminPage('#/settings/booth', { viewport: { width: 1500, height: 950 } }); await p.waitForSelector('.qrbox canvas >> nth=1'); const url = await p.textContent('.link-url');
   await p.evaluate(() => { [window.poster, window.one] = document.querySelectorAll('.qrbox canvas'); }); assert.equal((await shoot(p, { from: 'one', size: 600 })).text, url); assert.equal((await shoot(p, { from: 'poster', size: 1100 })).text, url); assert.equal((await shoot(p, { from: 'poster', size: 620, blur: .6 })).text, url);
-  const [d] = await Promise.all([p.waitForEvent('download'), p.click('[data-q=poster]')]); assert.match(d.suggestedFilename(), /摊位海报 广州萤火虫漫展\.png/); if (process.env.SHOTS) await d.saveAs(process.env.SHOTS + '/poster.png');
+  const ready = (w, h) => p.waitForFunction(([a, b]) => document.querySelector('#ps').textContent.startsWith(`${a} × ${b} 毫米，`) && /像素/.test(document.querySelector('#ps').textContent), [w, h]), read = async (size) => { await p.evaluate(() => { window.poster = document.querySelector('.qrbox canvas'); }); assert.equal((await shoot(p, { from: 'poster', size })).text, url); };
+  await p.selectOption('#pk', 'a4'); await ready(210, 297); assert.deepEqual(await p.evaluate(() => { const c = document.querySelector('.qrbox canvas'); return [c.width, c.height]; }), [2480, 3508]); await read(1000); await p.selectOption('#pw', '1'); await ready(297, 210); await read(1100); if (process.env.SHOTS) writeFileSync(process.env.SHOTS + '/poster-wide.jpg', Buffer.from((await p.evaluate(() => window.poster.toDataURL('image/jpeg', .8))).split(',')[1], 'base64'));
+  const [f] = await Promise.all([p.waitForEvent('download'), p.click('[data-q=pdf]')]), pdf = readFileSync(await f.path()).toString('latin1'); assert.match(f.suggestedFilename(), /297×210mm\.pdf$/); assert.match(pdf, /^%PDF-1\.4[\s\S]*MediaBox\[0 0 841\.89 595\.28\][\s\S]*%%EOF\s*$/); const xref = Number(/startxref\n(\d+)/.exec(pdf)[1]); assert.equal(pdf.slice(xref, xref + 4), 'xref'); for (const [i, l] of pdf.slice(xref).split('\n').slice(3, 8).entries()) assert.ok(pdf.slice(Number(l.slice(0, 10))).startsWith(`${i + 1} 0 obj`));
+  await p.selectOption('#pk', 'own'); for (const [w, h] of [[100, 100], [80, 200], [180, 70], [600, 900], [54, 90]]) { await p.fill('[name=pmw]', String(w)); await p.fill('[name=pmh]', String(h)); await ready(w, h); await read(w > h ? 1100 : 700); if (process.env.SHOTS) writeFileSync(`${process.env.SHOTS}/poster-${w}.jpg`, Buffer.from((await p.evaluate(() => { const c = window.poster, k = 700 / Math.max(c.width, c.height), d = document.createElement('canvas'); d.width = c.width * k; d.height = c.height * k; d.getContext('2d').drawImage(c, 0, 0, d.width, d.height); return d.toDataURL('image/jpeg', .85); })).split(',')[1], 'base64')); }
+  await p.fill('[name=pmw]', '5'); assert.match(await p.textContent('#ps'), /40 到 1200/); await p.reload(); await p.waitForSelector('#pk'); assert.equal(await p.inputValue('#pk'), 'own', '记住上次选的'); await p.selectOption('#pk', 'a5'); await p.selectOption('#pw', ''); await ready(148, 210);
+  const [d] = await Promise.all([p.waitForEvent('download'), p.click('[data-q=poster]')]); assert.match(d.suggestedFilename(), /摊位海报 广州萤火虫漫展 148×210mm\.png/); if (process.env.SHOTS) await d.saveAs(process.env.SHOTS + '/poster.png');
 });

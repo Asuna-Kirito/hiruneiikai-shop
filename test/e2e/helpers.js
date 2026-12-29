@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { chromium, webkit } from 'playwright-core';
 import { createApp } from '../../src/app.js';
+import { dbUrl, dropDb } from '../db.js';
 
 let browser;
 /** 苹果的内核。模拟限速、真实触摸要用 Chromium 的调试接口，那几项在它上面跳过 */
@@ -20,7 +21,7 @@ export const day = (n = 0) => new Date(Date.now() + 288e5 + n * 864e5).toISOStri
 
 export async function boot(t, { context = PHONE, app = {}, noEvent = false } = {}) {
   const dataDir = mkdtempSync(path.join(os.tmpdir(), 'e2e-'));
-  const start = (port) => new Promise((ok) => { const a = createApp({ dataDir, backupDir: dataDir + '-bk', adminPassword: PASS, withSeed: false, forceChange: false, ...app }); a.server.listen(port, '127.0.0.1', () => ok(a)); });
+  const start = (port) => new Promise((ok) => { const a = createApp({ dataDir, dbUrl: dbUrl(dataDir), backupDir: dataDir + '-bk', adminPassword: PASS, withSeed: false, forceChange: false, ...app }); a.server.listen(port, '127.0.0.1', () => ok(a)); });
   const s = { app: await start(0) }, port = s.app.server.address().port;
   s.base = `http://127.0.0.1:${port}`;
   s.stop = () => s.app.close();
@@ -53,7 +54,7 @@ export async function boot(t, { context = PHONE, app = {}, noEvent = false } = {
   s.ticket = async (page = s.page) => { await page.waitForSelector('.slip'); await page.waitForFunction(() => !document.querySelector('#sheet').dataset.printing); await nap(50); return page.locator('.code').getAttribute('aria-label').then((x) => x.slice(-4)); };
   t.after(async () => {
     await Promise.all(ctxs.map((c) => c.close()));
-    await s.app.close();
+    await s.app.close(); await dropDb(dataDir);
     rmSync(dataDir, { recursive: true, force: true }); rmSync(dataDir + '-bk', { recursive: true, force: true });
     assert.deepEqual(errors, [], '页面不应有未捕获的脚本错误：' + errors.join(' | '));
   });

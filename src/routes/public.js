@@ -53,7 +53,7 @@ export function publicRoutes({ r, faults, orders, settings, users, feedback, lim
       throw new HttpError(403, 'BOOTH_ONLY', '请扫摊位上的二维码再下单');
     }
     // 会场里很多人共用一个出口 IP，所以单 IP 上限放得比较宽；全站再加一道总闸
-    limiter.check('order:' + ip, 60, MIN); limiter.check('order-h:' + ip, 600, HOUR); limiter.check('order-all', 300, MIN);
+    limiter.check('order:' + ip, 60, MIN); limiter.check('order-h:' + ip, 600, HOUR); limiter.check('order-all', 3000, MIN);
     const vid = String(req.headers['x-visitor-id'] || '');
     const out = orders.create(body, { visitorId: /^[\w-]{8,64}$/.test(vid) ? vid : '', ipTag: ipTag(ip), maxPending: rules.maxPending, maxPerIp: rules.maxPerIp, maxQty: rules.maxQty });
     if (!out.replayed) {

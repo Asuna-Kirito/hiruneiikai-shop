@@ -34,6 +34,7 @@ import { adminPostRoutes } from './routes/admin-posts.js';
 import { adminSiteRoutes } from './routes/admin-site.js';
 import { adminBackupRoutes } from './routes/admin-backup.js';
 import { olds } from './backup/swap.js';
+import { work } from './backup/job.js';
 import { CDN_PATH, createPages } from './routes/pages.js';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
@@ -50,10 +51,10 @@ export function createApp(opts) {
   if (imgHost && !/^https?:\/\/[\w.-]+(:\d+)?$/.test(imgHost)) throw new Error('IMG_HOST 要写成 https://img.example.com，后面不带斜杠');
   if (!adminPassword) throw new Error('缺少 ADMIN_PASSWORD');
   mkdirSync(dataDir, { recursive: true });
-  const dbFile = path.join(dataDir, 'shop.db'), db = openDb(dbFile);
+  const dbFile = path.join(dataDir, 'shop.db'), db = openDb(dbFile, opts.dbUrl); // 给了 dbUrl 就用 MariaDB，没给用这个 SQLite 文件
   try { return assemble(opts, db, dbFile); } catch (e) { db.close(); throw e; }
 }
-function assemble({ dataDir, adminUser = 'admin', adminPassword, trustProxy = false, withSeed = true, orderOptions, mailOptions, imgHost = '', fetcher, forceChange = true, backupDir = path.join(root, 'backups'), autoBackup = false, onSwap = null }, db, dbFile) {
+function assemble({ dataDir, adminUser = 'admin', adminPassword, trustProxy = false, withSeed = true, orderOptions, mailOptions, imgHost = '', fetcher, forceChange = true, backupDir = path.join(root, 'backups'), autoBackup = false, onSwap = null, dbUrl = '' }, db, dbFile) {
   db.run('INSERT OR IGNORE INTO meta(k,v) VALUES(?,?)', 'salt', randomBytes(16).toString('hex'));
   const salt = db.get("SELECT v FROM meta WHERE k='salt'").v; // 盐只在本机数据库里
 
@@ -63,7 +64,7 @@ function assemble({ dataDir, adminUser = 'admin', adminPassword, trustProxy = fa
   const users = createUsers(db, { envUser: adminUser, envPassword: adminPassword, limiter, salt, forceChange });
   const media = createMedia(db, path.join(dataDir, 'uploads'), settings, posts), feedback = createFeedback(db), faults = createFaults(db), mailer = createMailer(db, settings, { ...mailOptions, onFault: (m) => faults.add('邮件发不出去', m) });
   if (withSeed) seed(db, catalog, events);
-  const reader = createReader(dbFile, (e) => faults.add('统计出错', e.message)); // 后台的重查询都走独立线程
+  const reader = createReader(dbFile, (e) => faults.add('统计出错', e.message), dbUrl); // 后台的重查询都走独立线程
   const live = createLive({ catalog, events, settings, posts, pub, adm, fetcher });
 
   const secure = (req) => trustProxy && req.headers['x-forwarded-proto'] === 'https';
@@ -82,7 +83,7 @@ function assemble({ dataDir, adminUser = 'admin', adminPassword, trustProxy = fa
   db.run("INSERT INTO meta(k,v) VALUES('alive','1') ON CONFLICT(k) DO UPDATE SET v='1'");
 
   const r = new Router();
-  const ctx = { r, db, dataDir, root, limiter, pub, adm, settings, events, catalog, posts, orders, users, media, feedback, mailer, reader, live, secure, ipTag, audit, faults, vitals, health, imgHost, peeking, backupDir, onSwap };
+  const ctx = { r, db, dataDir, root, limiter, pub, adm, settings, events, catalog, posts, orders, users, media, feedback, mailer, reader, live, secure, ipTag, audit, faults, vitals, health, imgHost, peeking, backupDir, onSwap, dbUrl };
   for (const routes of [publicRoutes, accountRoutes, adminOrderRoutes, adminGoodsRoutes, adminPostRoutes, adminSiteRoutes]) routes(ctx);
   const backups = adminBackupRoutes(ctx);
   const servePage = createPages(ctx);
@@ -158,7 +159,15 @@ function assemble({ dataDir, adminUser = 'admin', adminPassword, trustProxy = fa
       users.sweep();
       vitals.sample();
       if (autoBackup && !closed) await backups.auto();
+      const seen = Number(db.get("SELECT v FROM meta WHERE k='checked'")?.v || 0);
+      if (!closed && Date.now() - seen > 7 * 864e5) { // 每周一次
+        const r = await work('verify', { file: dbFile, url: dbUrl }).catch((e) => ({ result: e.message }));
+        if (closed) return;
+        db.run("INSERT INTO meta(k,v) VALUES('checked',?),('check',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", String(Date.now()), r.result);
+        if (r.result !== 'ok') { console.error('数据库体检没通过', r.result); faults.add('数据库体检没通过', '马上导出一份数据，再从最近的备份恢复。' + r.result); }
+      }
       for (const d of olds(dataDir)) if (Date.now() - Number(d.slice(7)) > 30 * 864e5) await rm(path.join(dataDir, d), { recursive: true, force: true }); // 导入前的旧数据，留 30 天
+      db.sweep?.(); // 换下来超过 30 天的旧库
       const disk = await statfs(dataDir).catch(() => null);
       if (disk && disk.bavail * disk.bsize < 1e9) faults.add('磁盘快满了', '剩余不到 1 GB');
       db.optimize();

@@ -2,8 +2,9 @@
 import { $, $$, html, icon, put, raw } from '/js/lib/dom.js';
 import { ask, busy, copy, toast } from '/js/lib/ui.js';
 import { api, save, can, ctx, fail, field, input, loadEvents, opts, route, sw, view } from '/admin/js/core.js';
+import { store } from '/js/lib/store.js';
 import { pics } from '/admin/js/pics.js';
-import { artQr, poster } from '/js/lib/qr.js';
+import { artQr, poster, toPdf } from '/js/lib/qr.js';
 import { eventDays } from '/js/lib/goods.js';
 
 const TABS = { rules: '下单规则', booth: '摊位码', follow: '关注', mail: '邮箱服务', translator: '翻译接口' }, TOP = ['mail', 'translator'];
@@ -44,24 +45,48 @@ function rules(el) {
     <section class="box"><h2>提醒和防刷</h2><div class="two">${n('lowStock', '库存剩几件时提醒', '显示在「数据」里')}${n('maxPerIp', '同一网络最多几笔没取的订单', '会场 WiFi 人多就调大')}</div></section>`,
   (x) => putRules({ maxQty: whole(x, 'maxQty', '件数'), maxPending: whole(x, 'maxPending', '笔数'), expireHours: whole(x, 'expireHours', '小时数'), keepDays: whole(x, 'keepDays', '天数'), mailDays: whole(x, 'mailDays', '天数'), archiveDays: whole(x, 'archiveDays', '天数'), lowStock: whole(x, 'lowStock', '件数'), maxPerIp: whole(x, 'maxPerIp', '笔数') }));
 }
-let ev = '', pic = null;
+let ev = '', pic = null, drawing = 0;
+const PAPER = { a5: ['A5', 148, 210], a4: ['A4', 210, 297], a3: ['A3', 297, 420], card: ['卡片 90×54', 54, 90] };
+/** 选好的纸：{ kind, wide 横版, w, h 自定义毫米 } → [宽, 高] */
+const paper = () => ({ kind: 'a5', wide: false, w: 100, h: 150, ...store.get('poster', {}) });
+const sizeOf = (p) => { if (p.kind === 'own') return [p.w, p.h]; const [, a, b] = PAPER[p.kind] || PAPER.a5; return p.wide ? [b, a] : [a, b]; };
 function booth(el) {
   pic = null;
   const r = set.rules, evs = ctx.events.filter((e) => !e.ended);
   if (!evs.some((e) => String(e.id) === ev)) ev = String(evs[0]?.id || '');
   const q = new URLSearchParams({ ...(ev ? { e: ev } : {}), ...(r.boothOn ? { k: r.boothKey } : {}) }), url = `${location.origin}/shop${q.size ? '?' + q : ''}`;
-  put(el, html`<section class="box"><h2>打印出来贴在摊位上</h2><p class="hint">顾客扫了直接进这一场。海报是 A5 大小，打 A4 也清楚；背景用的是主页第一张图。</p>${evs.length > 1 && field('哪一场', html`<select id="bev">${opts(evs.map((e) => [e.id, e.name]), ev)}</select>`)}<div class="qrbox"><div><p class="mute sel link-url">${url}</p><div class="add"><button class="btn sm" data-q="print">${icon('print')}打印海报</button><button class="btn soft sm" data-q="poster">${icon('save')}存海报</button><button class="btn soft sm" data-q="save">${icon('save')}只存二维码</button><button class="btn soft sm" data-q="copy">${icon('copy')}链接</button></div></div></div></section>
+  put(el, html`<section class="box"><h2>打印出来贴在摊位上</h2><p class="hint">顾客扫了直接进这一场。背景用的是主页第一张图。拿去打印店印，存 PDF 最省事，尺寸已经写在里面。</p>${evs.length > 1 && field('哪一场', html`<select id="bev">${opts(evs.map((e) => [e.id, e.name]), ev)}</select>`)}<div class="qrbox"><div><p class="mute sel link-url">${url}</p><div class="sizes">${field('纸张', html`<select id="pk">${opts([...Object.entries(PAPER).map(([k, [n]]) => [k, n]), ['own', '自定义']], paper().kind)}</select>`)}<div id="pd" ${raw(paper().kind === 'own' ? 'hidden' : '')}>${field('方向', html`<select id="pw">${opts([['', '竖版'], ['1', '横版']], paper().wide ? '1' : '')}</select>`)}</div><div id="po" class="two" ${raw(paper().kind === 'own' ? '' : 'hidden')}>${field('宽（毫米）', input('pmw', paper().w, 'inputmode="numeric" maxlength="4"'))}${field('高（毫米）', input('pmh', paper().h, 'inputmode="numeric" maxlength="4"'))}</div></div><p class="hint" id="ps"></p><div class="add"><button class="btn sm" data-q="print">${icon('print')}打印</button><button class="btn soft sm" data-q="pdf">${icon('save')}存 PDF</button><button class="btn soft sm" data-q="poster">${icon('save')}存图片</button><button class="btn soft sm" data-q="save">${icon('save')}只存二维码</button><button class="btn soft sm" data-q="copy">${icon('copy')}链接</button></div></div></div></section>
     <section class="box"><h2>防止乱下单</h2>${sw('boothOn', r.boothOn, '只有扫码的人能下单')}<p class="hint">打开后，没扫过码的人只能看不能下单。遇到有人恶意占库存时用，展前预订要关掉。</p>${r.boothOn && html`<button class="btn warn sm" data-q="new">换一个新码</button>`}</section>`);
   const e0 = evs.find((e) => String(e.id) === ev), size = e0 ? eventDays(e0) : '';
-  Promise.all([artQr(url, 1200), poster(url, { name: ctx.site.name, sub: ctx.site.circleName, event: e0?.name, when: size, booth: e0?.booth, art: ctx.site.slides?.[0]?.image })]).then(([c, p]) => { if (!el.isConnected || !$('.qrbox', el)) return; pic = { qr: c, poster: p }; p.setAttribute('role', 'img'); p.setAttribute('aria-label', '摊位海报'); c.setAttribute('role', 'img'); c.setAttribute('aria-label', '二维码'); $('.qrbox', el).prepend(p, c); }).catch(() => toast('二维码没画出来，刷新再试', true));
+  const draw = async () => {
+    const me = ++drawing, [w, h] = sizeOf(paper()); pic = null; $('#ps', el).textContent = `${w} × ${h} 毫米，正在画…`;
+    try {
+      const [c, p] = await Promise.all([artQr(url, 1200), poster(url, { name: ctx.site.name, sub: ctx.site.circleName, event: e0?.name, when: size, booth: e0?.booth, art: ctx.site.slides?.[0]?.image, w, h })]);
+      if (me !== drawing || !el.isConnected || !$('.qrbox', el)) return;
+      pic = { qr: c, poster: p, w, h }; for (const [x, n] of [[p, '摊位海报'], [c, '二维码']]) { x.setAttribute('role', 'img'); x.setAttribute('aria-label', n); } $$('.qrbox > canvas', el).forEach((x) => x.remove()); $('.qrbox', el).prepend(p, c); $('#ps', el).textContent = `${w} × ${h} 毫米，${p.width} × ${p.height} 像素`;
+    } catch { if (me === drawing) toast('二维码没画出来，刷新再试', true); }
+  };
+  draw();
+  let wait = 0;
+  $('.sizes', el).oninput = () => {
+    const mm = (n) => Number($(`[name=${n}]`, el).value), p = { kind: $('#pk', el).value, wide: $('#pw', el).value === '1', w: mm('pmw'), h: mm('pmh') }; $('#pd', el).hidden = p.kind === 'own'; $('#po', el).hidden = p.kind !== 'own';
+    clearTimeout(wait); if (![p.w, p.h].every((x) => Number.isInteger(x) && x >= 40 && x <= 1200) || Math.max(p.w / p.h, p.h / p.w) > 3) { drawing++; pic = null; $('#ps', el).textContent = '宽和高填 40 到 1200 的整数，长边别超过短边的 3 倍'; return; }
+    store.set('poster', p); wait = setTimeout(draw, p.kind === 'own' ? 500 : 0);
+  };
   if ($('#bev')) $('#bev').onchange = (e) => { ev = e.target.value; booth(el); };
   $('[name=boothOn]', el).onchange = async (e) => { try { await putRules({ boothOn: e.target.checked }); toast('已保存'); } catch (x) { fail(x); } booth(el); };
   el.onclick = async (e) => {
     const b = e.target.closest('[data-q]')?.dataset.q;
     if (b === 'copy') copy(url);
-    if (['save', 'poster', 'print'].includes(b) && !pic) return toast('还在画，等一下');
-    if (b === 'save' || b === 'poster') pic[b === 'save' ? 'qr' : 'poster'].toBlob((x) => { const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(x), download: `${b === 'save' ? '摊位二维码' : '摊位海报'} ${e0?.name || ''}.png` }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); });
-    if (b === 'print') { const i = Object.assign(new Image(), { className: 'print-me', src: pic.poster.toDataURL('image/jpeg', .95) }); await i.decode(); document.body.append(i); document.body.classList.add('printing-one'); addEventListener('afterprint', () => { document.body.classList.remove('printing-one'); i.remove(); }, { once: true }); print(); }
+    if (['save', 'poster', 'print', 'pdf'].includes(b) && !pic) return toast('还在画，等一下');
+    const give = (x, name) => { const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(x), download: name }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); }, tail = `${e0?.name || ''}${b === 'save' ? '' : ` ${pic?.w}×${pic?.h}mm`}`;
+    if (b === 'save') pic.qr.toBlob((x) => give(x, `摊位二维码 ${tail}.png`));
+    if (b === 'poster') pic.poster.toBlob((x) => give(x, `摊位海报 ${tail}.png`));
+    if (b === 'pdf') give(await toPdf(pic.poster, pic.w, pic.h), `摊位海报 ${tail}.pdf`);
+    if (b === 'print') {
+      const i = Object.assign(new Image(), { className: 'print-me', src: pic.poster.toDataURL('image/jpeg', .95) }), st = document.createElement('style'); st.textContent = `@page { size: ${pic.w}mm ${pic.h}mm; margin: 0 }`; await i.decode();
+      document.head.append(st); document.body.append(i); document.body.classList.add('printing-one'); addEventListener('afterprint', () => { document.body.classList.remove('printing-one'); i.remove(); st.remove(); }, { once: true }); print();
+    }
     if (b === 'new' && await ask({ title: '换新码？', body: '旧二维码立刻不能下单，要重新打印', ok: '换新', danger: true })) { try { await putRules({ renewKey: true }); toast('已换新'); } catch (x) { fail(x); } booth(el); }
   };
 }

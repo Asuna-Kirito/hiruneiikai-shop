@@ -7,7 +7,8 @@ import { isMainThread, parentPort, Worker, workerData } from 'node:worker_thread
 import { fileURLToPath } from 'node:url';
 import { createGunzip } from 'node:zlib';
 import { VERSION } from '../db/migrate.js';
-import { openDb } from '../db/index.js';
+import { openSqlite as openDb } from '../db/sqlite.js';
+import { connect, dump, pointer, verify } from '../db/transfer.js';
 import { unpack } from './tar.js';
 
 const IMG = /^[a-f0-9]{32}\.(?:jpg|png|webp|gif)(?:\.(?:thumb|xs|mid))?$/;
@@ -17,8 +18,9 @@ class Told extends Error {}
 
 const JOBS = {
   /** 数据库的一致快照。去掉登录状态、一次性链接、待发的信：换了服务器不该还能用 */
-  snapshot({ file, out }) {
-    const a = new DatabaseSync(file); try { a.exec('PRAGMA busy_timeout=10000'); a.prepare('VACUUM INTO ?').run(out); } finally { a.close(); }
+  async snapshot({ file, out, url }) {
+    if (url && !existsSync(file)) { const c = await connect(url, pointer(path.dirname(file))); try { await dump(c, out); } finally { await c.end(); } } // MariaDB：在一个快照里搬成 SQLite 文件，两种装法的数据包就是一样的
+    else { const a = new DatabaseSync(file); try { a.exec('PRAGMA busy_timeout=10000'); a.prepare('VACUUM INTO ?').run(out); } finally { a.close(); } }
     const b = new DatabaseSync(out);
     try {
       b.exec('PRAGMA journal_mode=DELETE; PRAGMA secure_delete=ON; DELETE FROM sessions; DELETE FROM tokens; DELETE FROM outbox;');
@@ -46,6 +48,8 @@ const JOBS = {
     if (Object.keys(m.files).length !== Object.keys(seen).length || Object.entries(m.files).some(([k, [n, h]]) => seen[k]?.[0] !== n || seen[k][1] !== h) || !seen['shop.db']) throw new Told('校验没通过，包在传输时坏了，重新导出、重新传一次');
     return { ...ready(dir), at: m.at, from: m.from || '' };
   },
+  /** 体检：从头到尾读一遍，硬盘悄悄坏掉也能早发现。只读，不挡下单 */
+  async verify({ file, url }) { const t = performance.now(); if (url) { const c = await connect(url, pointer(path.dirname(file))); try { return { result: await verify(c), ms: Math.round(performance.now() - t) }; } finally { await c.end(); } } const db = new DatabaseSync(file, { readOnly: true }); try { db.exec('PRAGMA busy_timeout=10000'); return { result: db.prepare('PRAGMA quick_check(3)').all().map((x) => Object.values(x)[0]).join('；'), ms: Math.round(performance.now() - t) }; } finally { db.close(); } },
   /** 从服务器上的某一份备份恢复 */
   stage({ from, dir }) {
     rmSync(dir, { recursive: true, force: true }); mkdirSync(path.join(dir, 'uploads'), { recursive: true });

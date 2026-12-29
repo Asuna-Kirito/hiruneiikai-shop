@@ -15,7 +15,7 @@ const root = fileURLToPath(new URL('..', import.meta.url)), here = path.join(roo
 if (existsSync(path.join(root, '.env'))) process.loadEnvFile(path.join(root, '.env'));
 const dir = path.resolve(root, process.argv.find((a) => a.startsWith('--data='))?.slice(7) || process.env.DATA_DIR || './data');
 mkdirSync(path.join(dir, 'uploads'), { recursive: true });
-const db = openDb(path.join(dir, 'shop.db')), events = createEvents(db), catalog = createCatalog(db, events), posts = createPosts(db), settings = createSettings(db, posts), orders = createOrders(db, events, { rules: settings.getRules });
+const db = openDb(path.join(dir, 'shop.db'), process.env.DB_URL), events = createEvents(db), catalog = createCatalog(db, events), posts = createPosts(db), settings = createSettings(db, posts), orders = createOrders(db, events, { rules: settings.getRules });
 const DAY = 864e5, day = (n) => new Date(Date.now() + 288e5 + n * DAY).toISOString().slice(0, 10), isDemo = (s) => s.includes('示例');
 
 /* ---------- 先清掉上次放的 ---------- */

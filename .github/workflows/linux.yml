@@ -20,12 +20,22 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 24.24.0 }
       - run: npm ci && npm run build && npm test
+  mariadb:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 26.15.1 }
+      - run: docker run -d --name db -e MARIADB_ROOT_PASSWORD=test -p 127.0.0.1:3307:3306 mariadb:11.8 --collation-server=utf8mb4_nopad_bin && for _ in $(seq 60); do docker exec db healthcheck.sh --connect --innodb_initialized && break; sleep 1; done
+      - run: npm ci && npm run build && npm test
+        env: { TEST_DB_URL: "mariadb://root:test@127.0.0.1:3307/" }
   docker:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - run: mkdir -p data backups && sudo chown 1000:1000 data backups && docker compose up -d --build --wait --wait-timeout 120
+      - run: mkdir -p data backups && sudo chown 1000:1000 data backups && echo "DB_PASSWORD=$(openssl rand -hex 16)" >> .env && docker compose up -d --build --wait --wait-timeout 120
       - run: bash test/linux/docker.sh
       - if: always()
         run: docker compose ps; docker compose logs --tail 50

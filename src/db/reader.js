@@ -8,7 +8,7 @@ import { createOrderQuery } from '../domain/order-query.js';
 import { HttpError } from '../lib/http.js';
 
 if (!isMainThread && workerData?.reader) {
-  const db = openReader(workerData.reader);
+  const db = openReader(workerData.reader, workerData.url);
   const rules = () => ({ expireHours: 168, ...JSON.parse(db.get("SELECT data FROM config WHERE k='rules'")?.data || '{}') });
   const jobs = createOrderQuery(db, createOrders(db, null, { rules }).view);
   parentPort.on('message', ({ id, job, arg }) => {
@@ -17,11 +17,11 @@ if (!isMainThread && workerData?.reader) {
 }
 
 /** onFault：线程出错时告诉外面，记进异常 */
-export function createReader(file, onFault = () => {}) {
+export function createReader(file, onFault = () => {}, url = '') {
   let worker = null, seq = 0, closed = false;
   const wait = new Map();
   const start = () => {
-    worker = new Worker(fileURLToPath(import.meta.url), { workerData: { reader: file } });
+    worker = new Worker(fileURLToPath(import.meta.url), { workerData: { reader: file, url } });
     worker.unref();
     worker.on('message', ({ id, out, err }) => {
       const p = wait.get(id);

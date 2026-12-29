@@ -13,7 +13,7 @@ import { olds, READY } from '../backup/swap.js';
 
 const NAME = /^\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-\d{3}Z$/, PIECE = 4 * 1024 * 1024;
 const when = (d) => Date.parse(d.replace(/T(\d\d)-(\d\d)-(\d\d)-(\d+)Z/, 'T$1:$2:$3.$4Z'));
-export function adminBackupRoutes({ r, root, dataDir, backupDir, users, settings, audit, faults, onSwap }) {
+export function adminBackupRoutes({ r, root, dataDir, backupDir, users, settings, audit, faults, onSwap, dbUrl, db }) {
   const box = path.join(dataDir, '.restore'), file = path.join(box, 'pack.tgz');
   const size = async (dir) => { let n = 0; for (const f of await readdir(dir, { withFileTypes: true, recursive: true }).catch(() => [])) if (f.isFile()) n += await stat(path.join(f.parentPath, f.name)).then((x) => x.size, () => 0); return n; };
   const one = (name) => { if (!NAME.test(name)) throw new HttpError(404, 'NOT_FOUND', '没有这份备份'); return path.join(backupDir, name); };
@@ -21,14 +21,14 @@ export function adminBackupRoutes({ r, root, dataDir, backupDir, users, settings
   const swapping = () => { if (got.step === 'swap') throw new HttpError(409, 'BUSY', '正在换数据，等几秒'); };
 
   /** 备份另开一个进程做，出什么问题都不影响网站 */
-  const backup = (auto) => (running ||= new Promise((ok, no) => execFile(process.execPath, [path.join(root, 'tools/backup.js'), ...(auto ? ['--auto'] : [])], { cwd: root, timeout: 30 * 60000, env: { ...process.env, DATA_DIR: dataDir, BACKUP_DIR: backupDir } }, (e, out, err) => (e ? no(new Error(String(err || e.message).trim().slice(0, 200))) : ok()))).finally(() => { running = null; }));
+  const backup = (auto) => (running ||= new Promise((ok, no) => execFile(process.execPath, [path.join(root, 'tools/backup.js'), ...(auto ? ['--auto'] : [])], { cwd: root, timeout: 30 * 60000, env: { ...process.env, DATA_DIR: dataDir, BACKUP_DIR: backupDir, DB_URL: dbUrl } }, (e, out, err) => (e ? no(new Error(String(err || e.message).trim().slice(0, 200))) : ok()))).finally(() => { running = null; }));
 
   r.add('GET', '/api/admin/backup', async () => {
     const list = [];
     for (const d of (await readdir(backupDir).catch(() => [])).filter((x) => NAME.test(x)).sort().reverse()) { if (!sizes.has(d)) sizes.set(d, await size(path.join(backupDir, d))); list.push({ name: d, at: when(d), size: sizes.get(d) }); }
     for (const k of sizes.keys()) if (!list.some((x) => x.name === k)) sizes.delete(k);
     const disk = await statfs(dataDir).catch(() => null), { every, keep } = settings.getBackup(), before = olds(dataDir).at(-1);
-    return { list, every, keep, next: every && list[0] ? list[0].at + every * 864e5 : 0, running: !!running, data: await size(path.join(dataDir, 'uploads')) + await stat(path.join(dataDir, 'shop.db')).then((x) => x.size, () => 0), free: disk ? disk.bavail * disk.bsize : 0, restore: got, undo: before ? Number(before.slice(7)) : 0 };
+    return { list, every, keep, next: every && list[0] ? list[0].at + every * 864e5 : 0, running: !!running, data: await size(path.join(dataDir, 'uploads')) + (db.size ? db.size() : await stat(path.join(dataDir, 'shop.db')).then((x) => x.size, () => 0)), free: disk ? disk.bavail * disk.bsize : 0, restore: got, undo: before ? Number(before.slice(7)) : 0 };
   }, 'super');
   r.add('PUT', '/api/admin/backup', async ({ req }) => { const b = settings.saveBackup(await readJson(req)); audit(req, '修改自动备份', b.every ? `每 ${b.every} 天一次，留 ${b.keep} 份` : '关闭'); return b; }, 'super');
   r.add('POST', '/api/admin/backup', async ({ req }) => { try { await backup(false); } catch (e) { faults.add('备份失败', e.message); throw new HttpError(500, 'BACKUP_FAILED', '备份没成功：' + e.message); } audit(req, '立即备份'); return { ok: true }; }, 'super');
@@ -38,10 +38,10 @@ export function adminBackupRoutes({ r, root, dataDir, backupDir, users, settings
   r.add('GET', '/api/admin/export', async ({ req, res, query }) => {
     if (packing) throw new HttpError(409, 'BUSY', '正在导出，等这次下完');
     const name = query.get('name'), from = name ? one(name) : dataDir, tmp = path.join(dataDir, `.export-${randomBytes(4).toString('hex')}.db`);
-    if (!(await stat(path.join(from, 'shop.db')).catch(() => null))) throw new HttpError(404, 'NOT_FOUND', '没有这份备份');
+    if (name && !(await stat(path.join(from, 'shop.db')).catch(() => null))) throw new HttpError(404, 'NOT_FOUND', '没有这份备份');
     packing = true;
     try {
-      const { version, ...n } = await work('snapshot', { file: path.join(from, 'shop.db'), out: tmp }), at = name ? when(name) : Date.now(), up = path.join(from, 'uploads');
+      const { version, ...n } = await work('snapshot', { file: path.join(from, 'shop.db'), out: tmp, url: name ? '' : dbUrl }), at = name ? when(name) : Date.now(), up = path.join(from, 'uploads');
       const files = [['shop.db', tmp], ...(await readdir(up).catch(() => [])).filter(isUpload).map((f) => ['uploads/' + f, path.join(up, f)])];
       audit(req, '导出全部数据', `${n.orders} 笔订单、${n.products} 个商品`);
       const day = new Date(at + 288e5).toISOString().slice(0, 16).replace(/[-:]/g, '').replace('T', '-');

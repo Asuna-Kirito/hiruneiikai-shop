@@ -1,12 +1,28 @@
-# 两个容器：shop 网站（数据库在它里面，文件在 ./data），web 是 Nginx（HTTPS、限流）。
-# 推荐用 sudo bash deploy.sh --docker，证书、配置、开机自启、自检都会弄好。
-# 只想手动起网站：mkdir -p data backups && sudo chown 1000:1000 data backups && docker compose up -d --build
-#   初始密码：docker compose exec shop cat /data/.env      更新：换上新代码再运行一次上面最后一条
+# 三个容器：web 是 Nginx（HTTPS、限流），shop 是网站，db 是 MariaDB（InnoDB）。
+# 推荐用 sudo bash deploy.sh --docker：密码、证书、开机自启、自检、内存分配都会弄好。
+# 手动起（不带 Nginx，网站只开在 127.0.0.1:3000）：
+#   mkdir -p data backups && sudo chown 1000:1000 data backups && echo "DB_PASSWORD=$(openssl rand -hex 16)" >> .env
+#   docker compose up -d --build
+#   初始密码：docker compose exec shop cat /data/.env      更新：换上新代码，再运行一次 docker compose up -d --build
 services:
+  db:
+    image: mariadb:11.8 # 长期支持版
+    restart: unless-stopped
+    # 不开端口，只有 shop 连得到。root 用随机密码，谁也不用知道
+    environment: { MARIADB_RANDOM_ROOT_PASSWORD: "1", MARIADB_DATABASE: shop, MARIADB_USER: shop, MARIADB_PASSWORD: "${DB_PASSWORD:?先把 DB_PASSWORD=一串密码 写进 .env}", MARIADB_AUTO_UPGRADE: "1", TZ: Asia/Shanghai }
+    volumes: ["./mariadb:/var/lib/mysql", "./deploy/mariadb.sql:/docker-entrypoint-initdb.d/shop.sql:ro"]
+    # 每笔都落盘（断电不丢）；内存按小机器调过
+    command: ["--innodb-flush-log-at-trx-commit=1", "--innodb-buffer-pool-size=${DB_POOL:-256M}", "--max-connections=40", "--performance-schema=OFF", "--skip-log-bin", "--skip-name-resolve", "--character-set-server=utf8mb4", "--collation-server=utf8mb4_nopad_bin", "--max-allowed-packet=64M", "--wait-timeout=31536000"]
+    healthcheck: { test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"], interval: 5s, timeout: 5s, retries: 30, start_period: 60s }
+    stop_grace_period: 60s
+    security_opt: ["no-new-privileges:true", "label=disable"]
+    mem_limit: ${DB_MEM:-768m}
+    logging: { driver: json-file, options: { max-size: "10m", max-file: "3" } }
   shop:
     build: .
     image: hiruneiikai-shop
     restart: unless-stopped
+    depends_on: { db: { condition: service_healthy } }
     init: true
     read_only: true
     tmpfs: ["/tmp:size=64m"]
@@ -16,11 +32,11 @@ services:
     # 只开给本机，前面放 Nginx。想直接用 IP 访问时，把 BIND 设成 0.0.0.0、TRUST_PROXY 设成 0
     ports: ["${BIND:-127.0.0.1}:${PORT:-3000}:3000"]
     env_file: [{ path: .env, required: false }]
-    environment: { HOST: 0.0.0.0, PORT: "3000", DATA_DIR: /data, TRUST_PROXY: "${TRUST_PROXY:-1}", IMG_HOST: "${IMG_HOST:-}" }
-    stop_grace_period: 15s
-    mem_limit: ${SHOP_MEM:-1g}
+    environment: { HOST: 0.0.0.0, PORT: "3000", DATA_DIR: /data, TRUST_PROXY: "${TRUST_PROXY:-1}", IMG_HOST: "${IMG_HOST:-}", DB_URL: "mariadb://shop:${DB_PASSWORD}@db:3306/shop" }
+    stop_grace_period: 20s
+    mem_limit: ${SHOP_MEM:-768m}
     logging: { driver: json-file, options: { max-size: "10m", max-file: "3" } }
-    # 备份由网站自己做，存在 ./backups。隔几天一次、留几份，在后台「备份」里设
+    # 备份由网站自己做，存在 ./backups，一份就是一个文件。隔几天一次、留几份，在后台「备份」里设
   web:
     profiles: [web]
     image: ${WEB_IMAGE:-nginx:stable-alpine} # 想用 OpenResty：WEB_IMAGE=openresty/openresty:alpine

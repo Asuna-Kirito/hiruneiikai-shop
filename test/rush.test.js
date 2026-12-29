@@ -1,0 +1,16 @@
+/* 一千个人同一秒抢三百件：不多卖、不重码，每个人都有明确的结果；同时后台在改库存、取货、退单，账要平 */
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import http from 'node:http';
+import { boot } from './helpers.js';
+
+test('一千人同时下单，后台同时改库存、取货、退单', { timeout: 60000 }, async (t) => {
+  const s = await boot(t, { trustProxy: true }), a = (await s.product({ name: '限量', skus: [{ specName: 'A', price: 1000, stock: 300 }] })), b = (await s.product({ name: '常规', skus: [{ specName: 'B', price: 500, stock: 100000 }] })), A = a.skus[0].id, C = b.skus[0].id, agent = new http.Agent({ keepAlive: true, maxSockets: 1000 }), u = new URL(s.base);
+  const post = async (i) => { const key = randomUUID(); for (let k = 0; ; k++) { const x = await once(i, key); if (x.s || k > 60) return x; await new Promise((ok) => setTimeout(ok, 30 + Math.random() * 120)); } }; // 系统来不及接的连接，像浏览器那样再连；同一个编号，不会下成两单
+  const once = (i, key) => new Promise((ok) => { const d = JSON.stringify({ eventId: s.E, idempotencyKey: key, items: [{ skuId: A, qty: 1, price: 1000 }, ...(i % 2 ? [{ skuId: C, qty: 2, price: 500 }] : [])] }), t0 = performance.now(), q = http.request({ host: u.hostname, port: u.port, path: '/api/orders', method: 'POST', agent, headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(d), 'X-Forwarded-For': `10.${i >> 8}.${i & 255}.7`, 'X-Visitor-Id': randomUUID() } }, (r) => { const l = []; r.on('data', (x) => l.push(x)); r.on('end', () => ok({ s: r.statusCode, j: JSON.parse(Buffer.concat(l)), ms: performance.now() - t0 })); }); q.on('error', (e) => ok({ s: 0, e: e.code, ms: 0 })); q.end(d); });
+  const buying = Promise.all(Array.from({ length: 1000 }, (_, i) => post(i))), done = []; let busy = true; const staff = (async () => { while (busy) { const l = (await s.admin('GET', '/api/admin/orders?status=pending&shelf=0')).json.orders.filter((o) => !done.includes(o.id)).slice(0, 4); for (const [k, o] of l.entries()) { done.push(o.id); if (k % 4) await s.admin('POST', `/api/admin/orders/${o.id}/pickup`, { version: o.version }); else await s.admin('POST', `/api/admin/orders/${o.id}/cancel`, { note: '' }); } await s.admin('PATCH', `/api/admin/products/${b.id}/status`, { status: 'on' }); } })();
+  const r = await buying; busy = false; await staff; const by = Object.groupBy(r, (x) => x.s), ms = r.map((x) => x.ms).sort((x, y) => x - y), { db } = s.app; assert.deepEqual(Object.keys(by).filter((k) => !['201', '409'].includes(k)), [], JSON.stringify(Object.entries(by).map(([k, l]) => [k, l.length, l[0].j || l[0].e]))); assert.ok(by[201].length >= 300, '至少卖出三百（退单会放出名额）');
+  for (const [sku, total] of [[A, 300], [C, 100000]]) { const held = Number(db.get("SELECT COALESCE(SUM(i.qty),0) n FROM order_items i JOIN orders o ON o.id=i.order_id WHERE o.status<>'cancelled' AND i.sku_id=?", sku).n); assert.equal(held + await s.stock(sku), total, '库存 + 卖出 = 总数'); assert.ok(await s.stock(sku) >= 0); }
+  const live = db.all("SELECT pickup_code c FROM orders WHERE status='pending'").map((x) => x.c); assert.equal(new Set(live).size, live.length); assert.equal(db.get('SELECT COUNT(*) n FROM orders').n, by[201].length); console.log(`${db.kind}：1000 人同时下单，成功 ${by[201].length}，中位 ${Math.round(ms[500])} 毫秒，最慢 ${Math.round(ms[999])} 毫秒`);
+});

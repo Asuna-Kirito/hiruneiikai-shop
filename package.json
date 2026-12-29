@@ -17,6 +17,7 @@
     "canvas-confetti": "^1.9.4",
     "esbuild": "^0.28.2",
     "gsap": "^3.15.1",
+    "mariadb": "^3.5.6",
     "playwright-core": "^1.66.0"
   },
   "scripts": {
@@ -26,6 +27,7 @@
     "build": "node tools/build.js",
     "backup": "node tools/backup.js",
     "pack": "node tools/pack.js",
-    "editor": "node tools/editor/build.js"
+    "editor": "node tools/editor/build.js",
+    "vendor": "node tools/vendor-mariadb.mjs"
   }
 }

@@ -7,7 +7,7 @@ export async function run({ port, host = '0.0.0.0', ...opts }) {
   const h = { app: null, port, busy: false };
   const open = () => {
     const app = createApp({ ...opts, onSwap: (from) => { if (h.busy) return; h.busy = true; setTimeout(() => change(from).catch((e) => { console.error('换数据失败，网站没能重新打开', e); process.exit(1); }), 300).unref?.(); } });
-    return new Promise((ok, no) => { app.server.once('error', async (e) => { await app.close().catch(() => {}); no(e); }); app.server.listen(h.port, host, () => { h.port = app.server.address().port; h.app = app; ok(app); }); });
+    return new Promise((ok, no) => { app.server.once('error', async (e) => { await app.close().catch(() => {}); no(e); }); app.server.listen({ port: h.port, host, backlog: 4096 }, () => { h.port = app.server.address().port; h.app = app; ok(app); }); });
   };
   async function change(from) {
     try {
@@ -17,7 +17,8 @@ export async function run({ port, host = '0.0.0.0', ...opts }) {
         console.error('新数据开不起来，退回原来的', e);
         rollback(opts.dataDir); await open(); h.app.faults.add('恢复数据没成功，已退回', e.message); return;
       }
-      settle(opts.dataDir, keep); h.app.note('换上新数据', '原来的数据留了一份，在「备份」里可以换回来');
+      settle(opts.dataDir, keep); try { h.app.db.sweep?.(); } catch (e) { console.error('清理旧库', e); }
+      h.app.note('换上新数据', '原来的数据留了一份，在「备份」里可以换回来');
     } finally { h.busy = false; }
   }
   await open();

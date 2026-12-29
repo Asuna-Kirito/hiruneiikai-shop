@@ -5,15 +5,16 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { DatabaseSync } from 'node:sqlite';
+import { openReader } from '../src/db/index.js';
+import { dbUrl, dropDb, MARIA } from './db.js';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const nap = (ms) => new Promise((r) => setTimeout(r, ms)), ROUNDS = Number(process.env.CRASH_ROUNDS || 6), TOTAL = 100000;
 test(`写到一半强杀 ${ROUNDS} 次：订单不丢，库存不多不少，自动恢复`, { timeout: 120000 }, async (t) => {
-  const dir = mkdtempSync(path.join(os.tmpdir(), 'crash-')), file = path.join(dir, 'srv.mjs'), port = 20000 + Math.floor(Math.random() * 20000), base = `http://127.0.0.1:${port}`; let child; t.after(async () => { child?.kill('SIGKILL'); await nap(300); rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); });
-  writeFileSync(file, `import { run } from ${JSON.stringify(pathToFileURL(path.resolve('src/run.js')).href)}; await run({ port: ${port}, host: '127.0.0.1', dataDir: ${JSON.stringify(path.join(dir, 'data'))}, backupDir: ${JSON.stringify(path.join(dir, 'bk'))}, adminPassword: 'test-pass-9', withSeed: false, forceChange: false });`);
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'crash-')), file = path.join(dir, 'srv.mjs'), port = 20000 + Math.floor(Math.random() * 20000), base = `http://127.0.0.1:${port}`; let child; t.after(async () => { child?.kill('SIGKILL'); await nap(300); await dropDb(path.join(dir, 'data')); rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); });
+  writeFileSync(file, `import { run } from ${JSON.stringify(pathToFileURL(path.resolve('src/run.js')).href)}; await run({ port: ${port}, host: '127.0.0.1', dataDir: ${JSON.stringify(path.join(dir, 'data'))}, backupDir: ${JSON.stringify(path.join(dir, 'bk'))}, dbUrl: ${JSON.stringify(dbUrl(path.join(dir, 'data')))}, adminPassword: 'test-pass-9', withSeed: false, forceChange: false });`);
   const start = async () => { const t0 = Date.now(); child = spawn(process.execPath, [file], { stdio: 'inherit' }); for (let i = 0; i < 200; i++) { if ((await fetch(base + '/healthz').catch(() => null))?.ok) return Date.now() - t0; await nap(50); } throw new Error('没起来'); };
   await start(); const login = async () => (await fetch(base + '/api/admin/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"user":"admin","password":"test-pass-9"}' })).headers.getSetCookie()[0].split(';')[0]; let ck = await login();
   const call = async (m, u, b, admin) => { try { const r = await fetch(base + u, { method: m, headers: { 'Content-Type': 'application/json', 'X-Visitor-Id': randomUUID(), ...(admin && { Cookie: ck }) }, body: b && JSON.stringify(b) }); return { status: r.status, json: await r.json() }; } catch { return { status: 0 }; } }, adm = (m, u, b) => call(m, '/api/admin' + u, b, true);
@@ -26,9 +27,9 @@ test(`写到一半强杀 ${ROUNDS} 次：订单不丢，库存不多不少，自
     const keeper = async () => { while (on) { await adm('PATCH', `/products/${p.id}/status`, { status: 'on' }); await adm('GET', '/orders'); await nap(5); } };
     const jobs = [...Array(12)].map(buyer).concat([staff(), staff(), staff(), keeper()]); await nap(350 + Math.random() * 500); child.kill('SIGKILL'); on = false; await Promise.all(jobs);
     slowest = Math.max(slowest, await start()); ck = await login();
-    const db = new DatabaseSync(path.join(dir, 'data', 'shop.db'), { readOnly: true }); assert.equal(db.prepare('PRAGMA integrity_check').get().integrity_check, 'ok');
-    const rows = new Map(db.prepare('SELECT order_no, status FROM orders').all().map((o) => [o.order_no, o.status])); for (const [no, st] of told) { assert.ok(rows.has(no), `第 ${k + 1} 次强杀后丢了 ${no}`); if (st !== 'any' && st !== 'pending') assert.equal(rows.get(no), st, no); }
-    const held = db.prepare("SELECT COALESCE(SUM(i.qty),0) n FROM order_items i JOIN orders o ON o.id=i.order_id WHERE o.status<>'cancelled'").get().n, left = db.prepare('SELECT stock FROM event_skus WHERE sku_id=?').get(sku).stock; assert.equal(held + left, TOTAL, '库存对不上'); assert.equal(db.prepare('SELECT COUNT(*) n FROM orders o WHERE NOT EXISTS (SELECT 1 FROM order_items WHERE order_id=o.id)').get().n, 0, '有订单没有明细'); assert.equal(db.prepare("SELECT COUNT(*) n FROM (SELECT 1 FROM orders WHERE status='pending' GROUP BY event_id, pickup_code HAVING COUNT(*)>1)").get().n, 0); added = rows.size; db.close();
+    const db = openReader(path.join(dir, 'data', 'shop.db'), dbUrl(path.join(dir, 'data'))); if (!MARIA) assert.equal(db.get('PRAGMA integrity_check').integrity_check, 'ok');
+    const rows = new Map(db.all('SELECT order_no, status FROM orders').map((o) => [o.order_no, o.status])); for (const [no, st] of told) { assert.ok(rows.has(no), `第 ${k + 1} 次强杀后丢了 ${no}`); if (st !== 'any' && st !== 'pending') assert.equal(rows.get(no), st, no); }
+    const held = db.get("SELECT COALESCE(SUM(i.qty),0) n FROM order_items i JOIN orders o ON o.id=i.order_id WHERE o.status<>'cancelled'").n, left = db.get('SELECT stock FROM event_skus WHERE sku_id=?', sku).stock; assert.equal(held + left, TOTAL, '库存对不上'); assert.equal(db.get('SELECT COUNT(*) n FROM orders o WHERE NOT EXISTS (SELECT 1 FROM order_items WHERE order_id=o.id)').n, 0, '有订单没有明细'); assert.equal(db.get("SELECT COUNT(*) n FROM (SELECT 1 FROM orders WHERE status='pending' GROUP BY event_id, pickup_code HAVING COUNT(*)>1) x").n, 0); added = rows.size; db.close();
   }
   console.log(`强杀 ${ROUNDS} 次，${added} 笔订单，最慢 ${slowest} 毫秒恢复`); assert.ok(added > 100);
 });

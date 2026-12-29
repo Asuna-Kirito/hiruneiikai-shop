@@ -7,7 +7,7 @@
 #
 # 更新：传新包，再运行同一条命令。数据和密码保留；新版起不来会自动退回旧版。
 # 一条命令全包：检查系统、内存、磁盘、时间、网络、端口 → 系统安全更新 → 装好 Node、Nginx、HTTPS → 开机自启、自检、备份。
-#   --host / --docker                                     直接装在系统里 / 装成 Docker 容器。不写会问一次，以后记住
+#   --host / --docker                                     直接装（自带数据库）/ Docker（Nginx + MariaDB + 网站）。不写会问一次，以后记住
 #   sudo bash deploy.sh check                             只检查，什么都不改
 #   加 --no-upgrade                                       这次不更新系统软件
 # 日常：sudo bash deploy.sh status | logs | restart | backup | password | uninstall
@@ -68,7 +68,7 @@ app_start()   { if [ "$NOW" = docker ]; then dc up -d --no-build shop; else syst
 app_stop()    { if [ "$NOW" = docker ]; then dc stop shop; else systemctl stop "$APP"; fi; }
 app_restart() { if [ "$NOW" = docker ]; then dc up -d --no-build --force-recreate shop; else systemctl restart "$APP"; fi; }
 app_logs()    { if [ "$NOW" = docker ]; then dc logs --tail "${1:-30}" shop; else journalctl -u "$APP" -n "${1:-30}" --no-pager; fi; }
-app_node()    { if [ "$NOW" = docker ]; then dc run --rm --no-deps -T shop node "$@"; else (cd "$DIR" && setpriv --reuid="$RUN_USER" --regid="$RUN_USER" --clear-groups /opt/node/bin/node "$@"); fi; }
+app_node()    { if [ "$NOW" = docker ]; then dc run --rm -T shop node "$@"; else (cd "$DIR" && setpriv --reuid="$RUN_USER" --regid="$RUN_USER" --clear-groups /opt/node/bin/node "$@"); fi; }
 
 # ---------- 日常命令 ----------
 case "$CMD" in
@@ -118,6 +118,7 @@ case "${ID:-}:${VERSION_ID:-}" in
 esac
 mem="$(awk '/MemTotal/{print int($2/1024)}' /proc/meminfo)"; swap="$(awk '/SwapTotal/{print int($2/1024)}' /proc/meminfo)"
 if [ "$mem" -lt 350 ]; then stop "内存只有 ${mem}MB，至少要 512MB 的机器"; elif [ "$mem" -lt 1100 ] && [ "$swap" -lt 200 ]; then note "内存 ${mem}MB，没有交换分区，安装时会补 1GB"; NEED_SWAP=1; else good "内存 ${mem}MB，交换 ${swap}MB，$(nproc) 核"; fi
+if [ "$MODE" = docker ] && [ "$mem" -lt 1500 ]; then note "Docker 方式要同时跑 MariaDB，${mem}MB 内存偏紧，建议 2GB 以上，或者用 --host"; fi
 at="$DIR"; while [ ! -d "$at" ]; do at="$(dirname "$at")"; done
 free="$(df -Pm "$at" | awk 'NR==2{print $4}')"; inode="$(df -Pi "$at" | awk 'NR==2{print $4}')"
 if [ "$free" -lt 1024 ]; then stop "磁盘只剩 ${free}MB，至少要 1GB"; elif [ "$free" -lt 3000 ]; then note "磁盘剩 ${free}MB，图片多了会不够"; else good "磁盘剩 $((free / 1024))GB"; fi
@@ -150,8 +151,9 @@ if [ "$CMD" = check ]; then echo; if [ "$BAD" = 0 ]; then say "可以部署"; ex
 if [ -z "$MODE" ] && [ -n "$WAS" ]; then MODE="$WAS"; fi
 if [ -z "$MODE" ] && [ -t 0 ]; then
   echo; echo "装成哪种？"
-  echo "  1) 直接装在系统里：省内存，更新快（推荐）"
-  echo "  2) Docker：网站和 Nginx 各一个容器，和系统隔开"
+  echo "  1) 直接装在系统里：数据库用自带的 SQLite，省内存，下单最快"
+  echo "  2) Docker：Nginx、MariaDB、网站各一个容器，和系统隔开，内存建议 2GB 以上"
+  echo "  以后想换，加 --host 或 --docker 再运行一次，数据会自动搬过去"
   read -r -p "输入 1 或 2，直接回车选 1：" a
   case "$a" in ''|1) MODE=host ;; 2) MODE=docker ;; *) die "只能输入 1 或 2" ;; esac
 fi
@@ -272,17 +274,18 @@ fi
 id "$RUN_USER" >/dev/null 2>&1 || useradd --system --user-group --home-dir "$DIR" --shell "$(command -v nologin || echo /bin/false)" "$RUN_USER"
 mkdir -p "$DIR/data" "$DIR/backups"
 FIRST=0; [ -f "$DIR/server.js" ] || FIRST=1
-CODE="server.js package.json package-lock.json src build public private tools Dockerfile docker-compose.yml .dockerignore"
+CODE="server.js package.json package-lock.json src build public private tools Dockerfile docker-compose.yml .dockerignore deploy"
 if [ "$FIRST" = 0 ]; then
   say "更新前先备份数据"
   app_node tools/backup.js >/dev/null || warn "备份没成功，继续更新"
   if [ "$WAS" = docker ]; then docker tag hiruneiikai-shop hiruneiikai-shop:old 2>/dev/null || true; fi
   if [ "$WAS" != "$MODE" ]; then # 换一种装法：数据、密码、证书都接着用
     say "从${WAS/host/直接安装}换成${MODE/host/直接安装}"
-    if [ "$WAS" = docker ]; then dc --profile web down; else for u in "$APP-health.timer" "$APP-backup.timer" "$APP"; do systemctl disable --now "$u" 2>/dev/null || true; done; fi
+    if [ "$WAS" = docker ]; then dc stop shop; app_node tools/db.js to-sqlite || die "MariaDB 的数据没搬出来，什么都没改，网站照旧。先运行：sudo bash deploy.sh restart"; dc --profile web down; else for u in "$APP-health.timer" "$APP-backup.timer" "$APP"; do systemctl disable --now "$u" 2>/dev/null || true; done; fi
   fi
   rm -rf "$DIR/.old"; mkdir -p "$DIR/.old"
   for x in $CODE; do if [ -e "$DIR/$x" ]; then cp -a "$DIR/$x" "$DIR/.old/"; fi; done
+  if [ -f "$DIR/data/db.json" ]; then cp -a "$DIR/data/db.json" "$DIR/.old/db.json"; fi   # 现在用的是 MariaDB 里的哪个库
 fi
 put_code() { for x in $CODE; do [ -e "$1/$x" ] || continue; rm -rf "${DIR:?}/$x"; cp -a "$1/$x" "$DIR/"; done; }
 put_code "$SRC"
@@ -308,7 +311,8 @@ BOX=0; if [ "$MODE" = docker ] && [ "$WEB" = nginx ] && [ -z "$owner" ]; then BO
 if [ "$MODE" = docker ]; then # 容器里固定监听 0.0.0.0，开给谁由 BIND 决定
   if [ "$WEB" = nginx ]; then env_set BIND 127.0.0.1; env_set TRUST_PROXY 1; else [ -n "$(env_get BIND)" ] || env_set BIND 0.0.0.0; [ -n "$(env_get TRUST_PROXY)" ] || env_set TRUST_PROXY 0; fi
   [ -n "$(env_get HOST)" ] || env_set HOST 127.0.0.1
-  env_set SHOP_MEM "$((mem * 6 / 10))m"
+  [ -n "$(env_get DB_PASSWORD)" ] || env_set DB_PASSWORD "$(head -c 32 /dev/urandom | base64 | tr -d '/+=' | cut -c1-28)"
+  env_set SHOP_MEM "$((mem * 45 / 100))m"; env_set DB_MEM "$((mem * 45 / 100))m"; pool=$((mem / 7)); [ "$pool" -ge 96 ] || pool=96; [ "$pool" -le 2048 ] || pool=2048; env_set DB_POOL "${pool}M"
 elif [ "$WEB" = nginx ]; then env_set HOST 127.0.0.1; env_set TRUST_PROXY 1
 else # 已经按提示改成走面板反代的，更新时不要改回去
   [ -n "$(env_get HOST)" ] || env_set HOST 0.0.0.0
@@ -323,6 +327,8 @@ if [ "$MODE" = docker ]; then
   say "构建镜像"
   mkdir -p "$DIR/nginx/conf.d"
   if ! dc build shop >/tmp/$APP-build.log 2>&1; then tail -n 30 /tmp/$APP-build.log; die "镜像没构建成功。拉不到基础镜像时，给 Docker 配一个镜像加速地址再运行"; fi
+  say "启动 MariaDB"
+  mkdir -p "$DIR/mariadb"; dc up -d --wait --wait-timeout 180 db || { dc logs --tail 30 db; die "MariaDB 没起来，把上面的日志发给我"; }
   CHECK_UP="docker inspect -f {{.State.Running}} \$(docker ps -aqf name=^$APP-shop | head -n 1) 2>/dev/null | grep -q true"; AGAIN="cd $DIR && docker compose restart shop"
 else
   CHECK_UP="systemctl is-active --quiet $APP"; AGAIN="systemctl restart $APP"
@@ -425,7 +431,10 @@ if ! wait_up; then
     bak="$(find "$DIR/data" -maxdepth 1 -name 'shop.db.v*.bak' -newer "$STAMP" | sort | head -n 1)"
     if [ -n "$bak" ]; then warn "数据库也退回升级前"; rm -f "$DIR/data/shop.db-wal" "$DIR/data/shop.db-shm"; cp "$bak" "$DIR/data/shop.db"; chown "$UIDS" "$DIR/data/shop.db"; fi
     put_code "$DIR/.old"
-    if [ "$WAS" != "$MODE" ]; then # 换装法没成功：回到原来那种
+    if [ -f "$DIR/.old/db.json" ] && [ "$MODE" = docker ] && [ "$WAS" = docker ]; then cp -a "$DIR/.old/db.json" "$DIR/data/db.json"; fi
+    if [ "$WAS" != "$MODE" ]; then # 换装法没成功：回到原来那种，数据也回到原来的地方
+      if [ "$WAS" = host ]; then if [ -f "$DIR/data/shop.db.moved" ] && [ ! -f "$DIR/data/shop.db" ]; then mv "$DIR/data/shop.db.moved" "$DIR/data/shop.db"; fi; rm -f "$DIR/data/db.json"; dc --profile web down >/dev/null 2>&1 || true
+      elif [ -f "$DIR/data/db.json.moved" ]; then rm -f "$DIR/data/shop.db" "$DIR/data/shop.db-wal" "$DIR/data/shop.db-shm"; mv "$DIR/data/db.json.moved" "$DIR/data/db.json"; fi
       NOW="$WAS"; if [ "$WAS" = host ]; then chown -R "$RUN_USER:$RUN_USER" "$DIR/data" "$DIR/backups"; systemctl enable -q "$APP" "$APP-backup.timer"; systemctl start "$APP-backup.timer"; else chown -R 1000:1000 "$DIR/data" "$DIR/backups"; fi
     elif [ "$MODE" = docker ]; then if docker image inspect hiruneiikai-shop:old >/dev/null 2>&1; then docker tag hiruneiikai-shop:old hiruneiikai-shop; else dc build shop >/dev/null 2>&1 || true; fi; fi
     app_restart
@@ -491,24 +500,27 @@ $REAL
     proxy_set_header X-Forwarded-For \$remote_addr;
     proxy_set_header X-Forwarded-Proto \$scheme;
     location ~ ^/api/(admin/)?stream\$ {
-        proxy_pass http://127.0.0.1:$PORT;
+        proxy_pass http://shop_up;
         proxy_buffering off;
         proxy_read_timeout 1h;
     }
     location = /api/admin/login {
         limit_req zone=shop_login burst=5 nodelay;
-        proxy_pass http://127.0.0.1:$PORT;
+        proxy_pass http://shop_up;
     }
     location /api/ {
         limit_req zone=shop_api burst=600 nodelay;
-        proxy_pass http://127.0.0.1:$PORT;
+        proxy_pass http://shop_up;
     }
-    location / { proxy_pass http://127.0.0.1:$PORT; }
+    location / { proxy_pass http://shop_up; }
 N
   }
   zones='limit_req_zone $binary_remote_addr zone=shop_login:5m rate=10r/m;
 limit_req_zone $binary_remote_addr zone=shop_api:10m rate=100r/s;
 limit_conn_zone $binary_remote_addr zone=shop_conn:10m;'
+  zones="$zones
+# 到网站的连接留着反复用：几百人一起下单时，省掉每次重新连接
+upstream shop_up { server 127.0.0.1:$PORT; keepalive 64; keepalive_timeout 55s; }"
   conf="$CONFD/$APP.conf"
   cert="/etc/letsencrypt/live/$DOMAIN"
   if [ -z "$WWW" ] && grep -qs "^# www=1" "$conf"; then WWW=1; fi   # www 开头的一律跳到主域名
@@ -577,6 +589,7 @@ if [ "$WEB" = none ]; then BASE="http://$IP:$PORT"; elif [ -n "$DOMAIN" ] && [ -
 say "最后检查"
 try() { if eval "$2" >/dev/null 2>&1; then good "$1"; else note "$1：没通过，$3"; fi; }
 try "网站有响应" health "看 sudo bash deploy.sh logs"
+if [ "$MODE" = docker ]; then try "MariaDB 正常" "dc exec -T db healthcheck.sh --connect --innodb_initialized" "看 cd $DIR && docker compose logs db"; fi
 try "数据库能写" "curl -fsS -m 5 http://127.0.0.1:$PORT/healthz | grep -q '\"ok\":true'" "多半是磁盘满了"
 if [ "$MODE" = docker ]; then try "开机自启" "systemctl is-enabled docker" "运行 systemctl enable docker"; try "每分钟自检" "systemctl is-active $APP-health.timer" "重新运行一次部署"
 else try "开机自启" "systemctl is-enabled $APP" "运行 systemctl enable $APP"; try "每分钟自检、定期备份" "systemctl is-active $APP-health.timer && systemctl is-active $APP-backup.timer" "重新运行一次部署"; fi
