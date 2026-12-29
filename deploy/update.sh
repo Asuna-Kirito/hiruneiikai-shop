@@ -11,6 +11,7 @@
 #
 # 不用 git：程序和数据本来就分开放，程序整个换新，不会有“冲突”要处理
 set -Eeuo pipefail
+trap 'printf "\033[1;31m[x]\033[0m 第 %s 行出错：%s。把上面的输出发给我\n" "$LINENO" "$BASH_COMMAND" >&2' ERR
 main() {
   umask 022; export LC_ALL=C PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
   local REPO="${SHOP_REPO:-Asuna-Kirito/hiruneiikai-shop}" BASE KIND="" AT="" CHECK=0 FORCE=0 FILE="" have="" new="" x; local pass=()
@@ -66,7 +67,7 @@ main() {
 # 自己 docker compose up 的那种：换程序文件，重新构建。data、mariadb、secrets、backups、.env、nginx 都不碰
 compose_update() {
   local at="$1" from="$2" code="server.js package.json package-lock.json src build public private tools Dockerfile .dockerignore deploy docs deploy.sh art VERSION README.md LICENSE NOTICE.md" x port
-  cd "$at"; port="$(sed -n 's/^PORT=//p' .env 2>/dev/null | tail -n 1)"; port="${port:-3000}"
+  cd "$at"; port="$({ sed -n 's/^PORT=//p' .env 2>/dev/null || true; } | tail -n 1)"; port="${port:-3000}"
   up() { for _ in $(seq 60); do curl -fsS -m 5 -o /dev/null "http://127.0.0.1:$port/healthz" 2>/dev/null && return 0; sleep 2; done; return 1; }
   put() { for x in $code; do [ -e "$1/$x" ] || continue; rm -rf "${at:?}/$x"; cp -a "$1/$x" "$at/"; done; }
   say "先备份数据"; docker compose exec -T shop node tools/backup.js >/dev/null 2>&1 || warn "备份没成功，继续更新"
