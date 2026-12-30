@@ -12,6 +12,7 @@ import { bad, cookies, HttpError, Router } from './lib/http.js';
 import { sendJson } from './lib/send.js';
 import { Hub } from './lib/hub.js';
 import { Limiter } from './lib/limiter.js';
+import { createBadIps } from './domain/badips.js';
 import { createGuard, ipKey } from './domain/guard.js';
 import { createEvents } from './domain/events.js';
 import { createCatalog } from './domain/catalog.js';
@@ -79,7 +80,7 @@ function assemble({ dataDir, adminUser = 'admin', adminPassword, trustProxy = fa
   const notify = createNotify({ settings, mailer, limiter }), push = createPush({ db, settings, faults, ...pushOptions });
   if (withSeed) seed(db, catalog, events);
   posts.ensure();
-  const guard = createGuard(db, { dataDir, faults, trustProxy, imgHost, on: guardOn, streams: (ip) => pub.ips.get(ip) || 0 });
+  const badIps = createBadIps(dataDir, { fetcher, on: autoBackup }), guard = createGuard(db, { bad: badIps, dataDir, faults, trustProxy, imgHost, on: guardOn, streams: (ip) => pub.ips.get(ip) || 0 });
   placeArt(db, settings, dataDir, artFile);
   const reader = createReader(dbFile, (e) => faults.add('统计出错', e.message), dbUrl); // 后台的重查询都走独立线程
   const live = createLive({ catalog, events, settings, posts, pub, adm, push, fetcher });
@@ -238,7 +239,7 @@ function assemble({ dataDir, adminUser = 'admin', adminPassword, trustProxy = fa
   return {
     server, db, maintain, beat, mailer, faults, note: (action, detail) => audit({}, action, detail),
     close: () => ending ||= new Promise((ok) => {
-      closed = true; timers.forEach(clearInterval); clearTimeout(dueTimer); live.close(); push.close(); backups.stop(); lag.disable(); pub.close(); adm.close(); limiter.close();
+      closed = true; timers.forEach(clearInterval); clearTimeout(dueTimer); live.close(); push.close(); badIps.close(); backups.stop(); lag.disable(); pub.close(); adm.close(); limiter.close();
       server.close(async () => { await mailer.close(); await reader.close(); guard.close(); db.run("UPDATE meta SET v='0' WHERE k='alive'"); db.close(); ok(); });
       server.closeAllConnections();
     }),

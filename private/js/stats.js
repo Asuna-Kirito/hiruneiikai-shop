@@ -1,7 +1,7 @@
 /* 数据：走势、排行、各场对比、库存预警、服务器状态 */
 import { $, $$, html, icon, put, raw, when, yuan } from '/js/lib/dom.js';
 import { ask, toast } from '/js/lib/ui.js';
-import { api, can, ctx, DAY, dayText, eventBox, fail, loadEvents, rangeBox, span, view, route } from '/admin/js/core.js';
+import { api, opts, sw, can, ctx, DAY, dayText, eventBox, fail, loadEvents, rangeBox, span, view, route } from '/admin/js/core.js';
 import { oneDay } from '/js/lib/goods.js';
 import { chart } from '/admin/js/chart.js';
 
@@ -101,6 +101,8 @@ async function drawBans(more) {
   }
   put($('#bl'), html`${r.busy.length > 0 && html`<h3 class="mute">这一分钟请求最多</h3><ul class="kvs bans">${r.busy.map((x) => html`<li><span><b class="sel">${x.ip}</b><small>${x.reqs} 次，开着 ${x.open} 个网页</small></span>${!x.safe && html`<button class="btn soft sm" data-act="ban-add" data-ip="${x.ip}">封禁</button>`}</li>`)}</ul>`}
     ${banRows.length ? html`<ul class="kvs bans">${banRows.map((b) => html`<li class="${b.on ? 'on' : ''}"><span><b class="sel">${b.ip}</b><small>${when(b.at)}　${b.who ? b.who + ' 手动' : '自动'}${b.reason && '　' + b.reason}${b.hits > 0 && `　挡住 ${b.hits} 次`}</small></span><span class="${b.on ? 'bad' : ''}">${state(b)}</span>${b.on && html`<button class="btn soft sm" data-act="ban-end" data-id="${b.id}">解封</button>`}</li>`)}</ul>` : html`<p class="mute">${banFind ? '没查到这个 IP' : '没有封过谁'}</p>`}${r.more && html`<button class="btn soft sm" data-act="ban-more">再看 10 条</button>`}
+    <h3 class="mute">自动封多久</h3><div class="filters banconf"><label>扫漏洞<select data-c="scan">${opts([[60, '1 小时'], [1440, '1 天'], [10080, '7 天'], [43200, '30 天']], r.conf.scan)}</select></label><label>猜密码、狂刷<select data-c="other">${opts([[10, '10 分钟'], [60, '1 小时'], [360, '6 小时'], [1440, '1 天']], r.conf.other)}</select></label>${sw('lists', r.conf.lists, '参考公开的攻击者名单', 'data-c="lists"')}</div>
+    <p class="mute">再犯会成倍加长，扫漏洞最长一年。${r.conf.list.size > 0 ? `名单上有 ${r.conf.list.size} 条，${when(r.conf.list.at).slice(5, 16)} 更新，在服务器本机比对。` : '名单一天下载一次，在服务器本机比对。'}光是在名单上不会封，动手扫了才封。</p>
     <p class="mute">你现在的 IP 是 <span class="sel">${r.mine}</span>，登录着后台的 IP 不会被封</p>
     ${r.allow.length > 0 && html`<h3 class="mute">白名单，永远不封</h3><ul class="kvs bans">${r.allow.map((x) => html`<li><span><b class="sel">${x.ip}</b><small>${when(x.at)}　${x.who}</small></span><button class="btn soft sm" data-act="allow-drop" data-ip="${x.ip}">移出</button></li>`)}</ul>`}`);
 }
@@ -120,5 +122,6 @@ const banActs = {
   async 'allow-drop'(b) { try { await api('POST', '/api/admin/bans/allow/drop', { ip: b.dataset.ip }); toast('已移出'); drawBans(); } catch (e) { fail(e); } },
   async 'ban-end'(b) { try { await api('DELETE', '/api/admin/bans/' + b.dataset.id); toast('已解封，一天内不会再自动封'); drawBans(); } catch (e) { fail(e); } },
 };
+document.addEventListener('change', async (e) => { const box = e.target.matches?.('[data-c]') && e.target.closest('.banconf'); if (!box) return; const v = (k) => $(`[data-c=${k}]`, box); try { await api('PUT', '/api/admin/bans/conf', { scan: Number(v('scan').value), other: Number(v('other').value), lists: v('lists').checked }); toast('已保存，下次封的时候按新的来'); } catch (x) { fail(x); } });
 document.addEventListener('toggle', (e) => { if (e.target.id === 'bans' && e.target.open) drawBans(); if (e.target.id === 'logs' && e.target.open) drawLogs(); if (e.target.id === 'faults' && e.target.open) drawFaults(); if (e.target.matches?.('.oldshows')) oldOpen = e.target.open; }, true);
 export const statActs = { ...banActs, 'st-more': () => drawLogs(true), 'st-faults': () => drawFaults(true), 'st-go'(b) { const r = $('.showgrid', b.parentElement); r.scrollBy({ left: b.dataset.d * r.clientWidth * .8, behavior: 'smooth' }); }, 'st-ev'(b) { f.event = f.event === b.dataset.id ? '' : b.dataset.id; pageStats(); } };

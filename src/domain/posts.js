@@ -8,7 +8,7 @@ import { parseDoc, summary, walk } from './doc.js';
 
 /** 进度标签。空的 = 展会按日期自己算，普通公告不显示 */
 export const STATES = ['', 'soon', 'on', 'done', 'changed', 'delayed', 'off'];
-const LOUD = ['changed', 'delayed', 'off'], KEEP = 50, FLASH = 7 * 864e5; // 这几种要让顾客再看一眼，排到前面去
+const LOUD = ['changed', 'delayed', 'off'], KEEP = 50, FLASH = 7 * 864e5, SOON = 14 * 864e5; // 这几种要让顾客再看一眼，排到前面去
 export function createPosts(db) {
   const parse = (v, no) => (v ? JSON.parse(v) : no), gone = () => new HttpError(404, 'POST_NOT_FOUND', '公告不存在或已被删除');
   const eventOf = (id) => { const e = id && db.get("SELECT * FROM events WHERE id=? AND status<>'deleted'", id); return e ? eventView(e) : null; };
@@ -23,15 +23,17 @@ export function createPosts(db) {
     const p = get(id); if (p.status !== 'on' || (p.event && p.event.status !== 'on')) throw gone();
     const { status, updatedAt, touched, bumped, eventId, event, flash, ...o } = p; return { ...o, title: o.title || event?.name || '' };
   }
-  /** 置顶在最前，其余新的在前。日期相同的，刚更新过的在前 */
-  const newest = (l) => { const k = new Map(l.map((p) => { const b = p.bumped ? today(p.bumped) : ''; return [p, [b > p.date ? b : p.date, Math.max(p.bumped, p.created_at)]]; })); return l.sort((a, b) => b.pin - a.pin || k.get(b)[0].localeCompare(k.get(a)[0]) || k.get(b)[1] - k.get(a)[1]); };
-  const list = () => { const at = events(); return newest(db.all('SELECT * FROM posts')).map((p) => view(p, false, at.get(p.event_id) || null)); };
+  /** 置顶 → 正在办和两周内要开的展会（近的在前）→ 其余新的在前。
+      普通公告按公告日期和最近更新里晚的那天排；结束了的展会不再因为更新过就往前跑。日期相同的，刚更新过的在前 */
+  const near = (p, e) => !!e?.startsOn && !e.ended && e.startsOn <= today(Date.now() + SOON);
+  const newest = (l, at) => { const k = new Map(l.map((p) => { const e = at.get(p.event_id), bump = e?.ended ? 0 : p.bumped, b = bump ? today(bump) : ''; return [p, [b > p.date ? b : p.date, Math.max(bump, p.created_at), near(p, e) ? e.startsOn : '~']]; })); return l.sort((a, b) => b.pin - a.pin || (k.get(a)[2] < k.get(b)[2] ? -1 : k.get(a)[2] > k.get(b)[2] ? 1 : 0) || k.get(b)[0].localeCompare(k.get(a)[0]) || k.get(b)[1] - k.get(a)[1]); };
+  const list = () => { const at = events(); return newest(db.all('SELECT * FROM posts'), at).map((p) => view(p, false, at.get(p.event_id) || null)); };
   /** 随页面一起发的目录：只有标题这些，正文点开再取 */
   function index() {
     const at = events();
-    return newest(db.all("SELECT id, title, tag, date, cover, url, pin, state, flash, event_id, bumped, created_at, body<>'' OR log<>'' AS more FROM posts WHERE status='on'")).filter((p) => !p.event_id || at.get(p.event_id)?.status === 'on').slice(0, 200).map((p) => {
+    return newest(db.all("SELECT id, title, tag, date, cover, url, pin, state, flash, event_id, bumped, created_at, body<>'' OR log<>'' AS more FROM posts WHERE status='on'"), at).filter((p) => !p.event_id || at.get(p.event_id)?.status === 'on').slice(0, 200).map((p) => {
       const e = at.get(p.event_id), { status, accepting, updatedAt, ended, ...ev } = e || {};
-      return { id: p.id, date: p.date, tag: p.tag, text: p.title || e?.name || '', ...(p.cover && { image: p.cover }), ...(p.url && { url: p.url }), ...(p.pin && { pin: true }), ...(p.state && { state: p.state }), ...(p.bumped && { at: p.bumped }), ...(p.flash && { flash: p.flash }), ...(e && { event: ev }), ...(p.more && { more: true }) };
+      return { id: p.id, date: p.date, tag: p.tag, text: p.title || e?.name || '', ...(p.cover && { image: p.cover }), ...(p.url && { url: p.url }), ...(p.pin && { pin: true }), ...(p.state && { state: p.state }), ...(p.bumped && { at: p.bumped }), ...(p.flash && { flash: p.flash }), ...(e && { event: { ...ev, ...(!accepting && { shut: true }) } }), ...(near(p, e) && !p.pin && { near: true }), ...(p.more && { more: true }) };
     });
   }
   /* ---------- 展会的公告 ---------- */

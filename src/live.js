@@ -9,7 +9,7 @@ export function createLive({ catalog, events, settings, posts, pub, adm, push, f
   let cache = null, cacheTag = '', last = '', site = null, known = catalog.stocks(), stockTimer = 0, keyTimer = 0;
   const keys = new Set();
   const day = () => Math.floor((Date.now() + 288e5) / 864e5);
-  let cachedDay = 0;
+  let cachedDay = 0, siteDay = 0;
   function stockChanged() {
     cache = null;
     // 下单只影响库存：把变化的数字直接推下去，不让几百台手机同时来重新拉商品
@@ -37,6 +37,7 @@ export function createLive({ catalog, events, settings, posts, pub, adm, push, f
     },
     /** 页面首屏要的全部数据，和它们各自的版本号 */
     async snapshot(lang) {
+      if (siteDay !== day()) { site = null; siteDay = day(); } // 过了零点，公告里哪场快开、哪场结束要重新排
       site ??= JSON.stringify(settings.getPublic()); // 每个访客都要，没改过就不重新查
       const tr1 = await tr.json(lang), text = this.catalogJson();
       return { site, tr: tr1, catalog: text, tag: { c: cacheTag, s: tagOf(site + tr1) } }; // 都是 JSON 文本，直接拼进页面，不反复解析

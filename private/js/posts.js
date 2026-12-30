@@ -4,7 +4,7 @@ import { store } from '/js/lib/store.js';
 import { ask, busy, copy, toast } from '/js/lib/ui.js';
 import { article } from '/js/lib/article.js';
 import { eachDay, eventDays, eventPlace, oneDay } from '/js/lib/goods.js';
-import { facts, label, mark, stateOf, updates } from '/js/lib/news.js';
+import { facts, label, mark, stateOf, updates, eventDoc } from '/js/lib/news.js';
 import { api, ctx, dayText, fail, field, input, loadEvents, none, opts, panel, popup, route, save, sw, view } from '/admin/js/core.js';
 import { pickImages, pics } from '/admin/js/pics.js';
 
@@ -54,7 +54,7 @@ const spot = (e) => (e?.place ? [{ type: 'place', attrs: { name: e.place, addres
 const per = (e, k) => { if (!e) return ''; const l = eachDay(e), all = new Set(l.map((x) => x[k])); return !e.days?.length || all.size < 2 ? l[0]?.[k] ?? e[k] : l.map((x) => `${oneDay(x.date)} ${x[k] || '待定'}`).join('，'); };
 const spell = (e) => [`日期：${(e && eventDays(e)) || '【几月几日】'}`, `时间：${per(e, 'hours') || '【几点到几点】'}`, `摊位：${per(e, 'booth') || '【摊位号】'}`];
 const START = {
-  event: ['参展公告', (e) => ({ tag: '参展', title: e ? `${e.name} 参展公告` : '参展公告', body: doc(P('我们会参加 ', B(e?.name || '【展会名】'), '，欢迎来摊位玩。'), ...(e ? [] : [H('时间和地点'), UL(...spell())]), ...spot(e), H('带什么来'), T(['制品', '价格', '备注'], ['【名称】', '¥', ''], ['', '', '']), H('怎么取货'), P('可以先在网站下单，到摊位报四位取件码，付款取货。')) })],
+  event: ['参展公告', (e) => ({ tag: '参展', title: e ? '' : '参展公告', body: doc(...(e ? eventDoc(e).content : [P('我们会参加 ', B('【展会名】'), '，欢迎来摊位玩。'), H('时间和地点'), UL(...spell()), H('怎么取货'), P('可以先在网站下单，到摊位报四位取件码，付款取货。')]), H('带什么来'), T(['制品', '价格', '备注'], ['【名称】', '¥', ''], ['', '', ''])) })],
   sale: ['发售公告', () => ({ tag: '发售', title: '新品发售', body: doc(P('【一句话介绍这次出什么】'), H('内容'), UL('【制品名】  ¥'), H('怎么买'), UL('现场：【哪一场】', '网购：【哪家店】【几月几日几点开售】'), H('说明'), P('')) })],
   maint: ['维护公告', () => ({ tag: '维护', state: 'soon', title: '网站维护通知', body: doc(P('网站会在下面的时间维护，期间打不开属于正常。'), T(['开始', '结束'], ['【几月几日 几点】', '【几月几日 几点】']), H('影响'), UL('维护时不能下单和修改订单', '已经下好的订单不受影响，到摊位报取件码照常取货'), P('提前完成会提前开放。')) })],
 };
@@ -133,6 +133,7 @@ async function write(id) {
   try { if (id !== 'new') p = (await api('GET', '/api/admin/posts/' + id)).post; await Promise.all([loadEvents(), loadTpls()]); } catch (e) { fail(e); return void location.replace('#/posts'); }
   if (route().b !== (start ? 'new-' + start : id)) return;
   const saved = store.get('draft:post:' + id), { updatedAt, id: pid, event, log, touched, bumped, ...data } = p;
+  if (event && !touched && !event.ended && !data.body) data.body = eventDoc(event); // 还没人动过的：把顾客现在看到的那份摆出来，直接改
   cur = { id: pid || '', seen: saved?.seen ?? updatedAt, status: p.status, data: saved ? { ...data, ...saved } : data, changed: !!saved, log: log || [], was: p.state }; delete cur.data.seen;
   const d = cur.data;
   put(view, html`<div class="head"><a class="ico" href="#/posts" aria-label="返回公告列表">${icon('left')}</a><h1>${pid ? '改公告' : '写公告'}</h1><span class="mute" id="nstate">${saved ? '有没保存的内容' : ''}</span><span class="acts"><button class="btn soft sm" data-act="n-clear">${icon('trash')}清空重写</button><button class="btn soft sm" data-act="n-see">${icon('eye')}预览</button><button class="btn soft sm" data-act="n-save" data-s="draft">${p.status === 'on' ? '撤下，存草稿' : '存草稿'}</button><button class="btn sm" data-act="n-save" data-s="on">${p.status === 'on' ? '保存' : '发布'}</button></span></div>
@@ -150,7 +151,7 @@ const eventNow = () => ctx.events.find((e) => e.id === cur?.data.eventId);
 /** 连着展会的公告：正文上面有一块资料，跟着展会自动变；右边是进度标签和更新记录 */
 function drawEvent() {
   const e = eventNow(), d = cur.data; if (!$('#nev')) return;
-  $('[name=title]').placeholder = e ? e.name : '标题';
+  $('[name=title]').placeholder = e ? `${e.name}（不填就用展会名）` : '标题';
   put($('#nev'), e && html`<div class="from-ev">${facts(e)}<p class="hint">这一块自动显示在公告最上面，展会改了它就跟着变。<a href="#/events/${e.id}">改日期、摊位、时间</a></p></div>`);
   put($('#nprog'), html`<h2>进度和更新</h2>${field('标题后面的标签', html`<select name="state">${progs(e, d.state)}</select>`)}${field('对应哪场展会', html`<select name="eventId">${opts([[0, '不对应'], ...ctx.events.filter((x) => !x.ended || x.id === d.eventId).map((x) => [x.id, x.name])], d.eventId)}</select>`)}${cur.id && html`<button class="btn soft sm" data-act="n-say" data-id="${cur.id}">${icon('talk')}加一条更新</button>${cur.log.length > 0 && html`<div class="had">${updates(cur.log)}<button class="btn soft sm" data-act="n-unsay">删掉写错的</button></div>`}`}`);
 }

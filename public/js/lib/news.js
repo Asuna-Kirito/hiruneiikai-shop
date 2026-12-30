@@ -19,8 +19,8 @@ export const mark = (n) => { const s = stateOf(n); return s && html`<small class
 /** 还挂着的快讯：七天内标的，事情完了、展会结束了就不再闪 */
 export const hot = (n) => n.flash > Date.now() - 7 * 864e5 && stateOf(n)?.[0] !== 'done';
 export const siren = (n) => hot(n) && html`<u class="siren" aria-label="${t('快讯')}">BREAKING</u>`;
-/** 右边的日期。更新过的写最近一次更新的日子 */
-export const stamp = (n) => { const d = n.at ? new Date(n.at + 288e5).toISOString().slice(0, 10) : ''; return d > n.date ? html`<time>${shortDate(d)} ${t('更新')}</time>` : html`<time>${shortDate(n.date)}</time>`; };
+/** 右边的日期。快开的展会写哪天开；更新过的写最近一次更新的日子 */
+export const stamp = (n) => { if (n.near) return html`<time class="at">${eventDays(n.event)}</time>`; const d = n.at ? new Date(n.at + 288e5).toISOString().slice(0, 10) : ''; return d > n.date ? html`<time>${shortDate(d)} ${t('更新')}</time>` : html`<time>${shortDate(n.date)}</time>`; };
 export const label = (n) => (n.tag ? html`<i class="${tone(n.tag)}">${tx(n.tag)}</i>` : html`<i></i>`);
 
 /* 正文点开才取，取过的留着 */
@@ -35,6 +35,14 @@ export function facts(e) {
   const same = !e.days?.length, l = [[t('日期'), eventDays(e) || t('待定')], [t('时间'), same && tx(e.hours)], [t('地点'), [e.city, same && e.place].filter(Boolean).map(tx).join(' ')], [t('摊位'), same && tx(e.booth)]];
   return html`<div class="facts"><dl>${l.map(([k, v]) => v && html`<div><dt>${k}</dt><dd>${v}</dd></div>`)}</dl>${dayTable(e)}${e.note && html`<p class="pre">${tx(e.note)}</p>`}</div>`;
 }
+/** 参展公告的正文。自动生成的、套模板的、点开来改的，都是这一份，只在这里写一次 */
+export function eventDoc(e, T = (s) => s) {
+  const p = (...c) => ({ type: 'paragraph', content: c.map((x) => (typeof x === 'string' ? { type: 'text', text: x } : x)) }), h = (s) => ({ type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text: s }] });
+  return { type: 'doc', content: [p(T('欢迎来摊位玩。时间、地点、摊位号看上面。')), ...(e.place && !e.days?.some((d) => d.place) ? [{ type: 'place', attrs: { name: e.place, address: '', city: e.city || '' } }] : []), ...(e.shut || e.accepting === false ? [] : [h(T('怎么取货')), p(T('可以先在网站下单，到摊位报四位取件码，付款取货。'))])] };
+}
+const past = (n) => (n.event.endsOn && n.event.endsOn < todayText()) || n.state === 'off';
+/** 没写过正文的参展公告，用上面那份 */
+const own = (n, body) => (body ? '' : n.event && !past(n) ? article(eventDoc({ ...n.event, place: tx(n.event.place), city: tx(n.event.city) }, t)) : '');
 /** 更新记录，新的在上 */
 export function updates(log, tr = {}) {
   if (!log?.length) return '';
@@ -45,5 +53,5 @@ export function updates(log, tr = {}) {
 /** 展开后的内容：封面、展会资料、更新记录、正文、按钮 */
 export function detail(n) {
   const p = got.get(n.id);
-  return html`${n.image && pic(n.image, tx(n.text), false)}${n.event && facts(n.event)}${n.more && (p ? html`${updates(p.post.log, p.tr)}${p.post.body && article(p.post.body, p.tr)}` : html`<p class="wait mute">${t('正在加载')}</p>`)}${n.event && !(n.event.endsOn && n.event.endsOn < todayText()) && n.state !== 'off' && html`<a class="btn" href="/shop?e=${n.event.id}#/">${t('看这场卖什么')}</a>`}${n.url && html`<a class="btn" href="${n.url}" target="_blank" rel="noopener noreferrer">${t('打开链接')}${icon('out')}</a>`}`;
+  return html`${n.image && pic(n.image, tx(n.text), false)}${n.event && facts(n.event)}${n.more && (p ? html`${updates(p.post.log, p.tr)}${p.post.body && article(p.post.body, p.tr)}${own(n, p.post.body)}` : html`<p class="wait mute">${t('正在加载')}</p>`)}${!n.more && own(n)}${n.event && !past(n) && html`<a class="btn" href="/shop?e=${n.event.id}#/">${t('看这场卖什么')}</a>`}${n.url && html`<a class="btn" href="${n.url}" target="_blank" rel="noopener noreferrer">${t('打开链接')}${icon('out')}</a>`}`;
 }

@@ -3,6 +3,8 @@
    - 浏览太多：只要这个 IP 上有人真开着网页（有实时连接），就只限流几秒，不封；一个人都没有却狂发的，才封
    - 明确的恶意行为才封：猜密码、猜订单号、刷下单、乱扫网址。在场的人越多，要攒得越多才封
    - 白名单、有人登录着后台的 IP、内网、Cloudflare 的地址，从来不自动封
+   - 扫漏洞单独算：一天里试过三个「只有黑客才会去找」的网址（.env、wp-login 这些，本站根本没有）就封，慢慢扫也躲不掉
+   - 公开的攻击者名单只用来加重，不单凭它封人
    - 刚被手动解封的，一天内不再自动封
    封的时候先由网站回一句“稍后再来”；还接着冲的、屡犯的、手动封的，写进 data/ban.txt，由服务器防火墙直接丢掉（deploy/guard.sh） */
 import { renameSync, writeFileSync } from 'node:fs';
@@ -17,9 +19,14 @@ const FREE = 4000, EACH = 150, SLOW = 5000;
 const EVIL = 100, EVIL_EACH = 10, SPAN = 10 * MIN;
 /** /healthz 每分钟这么多次以内不计数、不拦：外部监控一两分钟才来一次，和别人共用 IP 也不能被连累 */
 const PROBES = 60, HEALTH = /^\/healthz(\?|$)/;
-const ROOM = 600, STEPS = [10 * MIN, 30 * MIN, 2 * HOUR], HARD = 500, MAX = 50000;
+/** 封多久，后台能改（分钟）。再犯按倍数加：别的七天内算再犯，扫漏洞三十天内算 */
+export const DEFAULT_GUARD = { scan: 1440, other: 10, lists: true }, SCAN_FOR = [60, 1440, 10080, 43200], OTHER_FOR = [10, 60, 360, 1440];
+const TIMES = { scan: [1, 7, 30], other: [1, 3, 12] }, LONGEST = 365 * DAY, SURE_NEED = 3;
+const ROOM = 600, HARD = 500, MAX = 50000;
 export const FOREVER = 253402300799000;
-const STATIC = /^\/(uploads|img|fonts|a)\//, PROBE = /\.(php|env|git|aspx?|jsp|cgi|sql|bak|ya?ml)\b|\/(wp-|phpmyadmin|cgi-bin|\.)/i;
+const STATIC = /^\/(uploads|img|fonts|a)\//, PROBE = /\.(php|env|git|aspx?|jsp|cgi|sql|bak|ya?ml)\b|\/(wp-|phpmyadmin|cgi-bin|\.(?!well-known\/))/i; // .well-known 是浏览器、证书续期正常要看的
+/** 正常的浏览器、搜索引擎绝不会来要的：密码文件、别家程序的后门和管理页 */
+const SURE = /\/\.(env|git|aws|ssh|svn|hg|docker|kube|npmrc|htpasswd|vscode)\b|\/(wp-login\.php|wp-config|xmlrpc\.php|phpmyadmin|pma\/|phpinfo|phpunit|eval-stdin|cgi-bin\/|boaform|hnap1|actuator\b|solr\/|manager\/html|server-status|telescope\/|_ignition|id_rsa|shell\.php|owa\/|autodiscover\/|geoserver|druid\/)|etc\/passwd|\.(sql|bak)(\.gz|\.zip)?$/i;
 
 /* 封了会把所有人挡在外面的地址：内网、本机、Cloudflare 的出口（https://www.cloudflare.com/ips） */
 const LOCAL = ['127.0.0.0/8', '10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', '169.254.0.0/16', '100.64.0.0/10', '0.0.0.0/8', '::/127', 'fc00::/7', 'fe80::/10'];
@@ -34,9 +41,9 @@ export function ipKey(raw) {
 }
 export const ipText = (key) => (key.includes(':') ? key + '::/64' : key);
 
-export function createGuard(db, { dataDir, streams, faults, on = true, trustProxy = false, imgHost = '' }) {
+export function createGuard(db, { dataDir, streams, faults, on = true, trustProxy = false, imgHost = '', bad: badIps = null }) {
   const imgName = imgHost && new URL(imgHost).host; // 图片域名套着 CDN 是正常用法，从那边来的看到 CDN 的 IP 不奇怪
-  const never = new BlockList(), cdn = new BlockList(), seen = new Map(), evil = new Map(), probes = new Map(), rooms = new Map(), staff = new Map(), banned = new Map();
+  const never = new BlockList(), cdn = new BlockList(), seen = new Map(), evil = new Map(), scans = new Map(), probes = new Map(), rooms = new Map(), staff = new Map(), banned = new Map();
   const put = (list, x) => { const [ip, n] = x.split('/'), v = isIP(ip); if (!v) return false; try { list.addSubnet(ip, n === undefined ? (v === 4 ? 32 : 128) : Number(n), 'ipv' + v); return true; } catch { return false; } };
   for (const x of LOCAL) put(never, x);
   for (const x of CDN) { put(never, x); put(cdn, x); }
@@ -53,6 +60,9 @@ export function createGuard(db, { dataDir, streams, faults, on = true, trustProx
     if (n && (!r || n >= r.n || now - r.at > SPAN)) { if (!r && rooms.size >= MAX) rooms.delete(rooms.keys().next().value); rooms.set(key, { n, at: now }); return Math.min(ROOM, n); }
     return r && now - r.at <= SPAN ? Math.min(ROOM, r.n) : 0;
   }
+  /* 封多久 */
+  let conf = DEFAULT_GUARD; const loadConf = () => { conf = { ...DEFAULT_GUARD, ...JSON.parse(db.get("SELECT data FROM config WHERE k='guard'")?.data || '{}') }; }; loadConf();
+  const listed = (key) => conf.lists && !!badIps?.has(key);
   const isStaff = (key) => Date.now() - (staff.get(key) || 0) < 12 * HOUR;
 
   /* ---------- 交给防火墙的名单 ---------- */
@@ -72,22 +82,22 @@ export function createGuard(db, { dataDir, streams, faults, on = true, trustProx
 
   function ban(key, ms, reason, who = '', hard = false) {
     const now = Date.now(), until = ms ? now + ms : FOREVER, id = Number(db.run('INSERT INTO bans(at,ip,until,reason,who) VALUES(?,?,?,?,?)', now, key, until, reason, who).lastInsertRowid);
-    banned.set(key, { id, until, hits: 0, saved: 0, hard }); seen.delete(key); evil.delete(key); if (hard) soon();
+    banned.set(key, { id, until, hits: 0, saved: 0, hard }); seen.delete(key); evil.delete(key); scans.delete(key); if (hard) soon();
     return id;
   }
   let minute = 0, many = 0;
-  function trip(key, s, reason) {
+  function trip(key, s, reason, kind = 'other', more = '') {
     s.done = true; // 这一轮不再重复判断
     const now = Date.now();
     if (!on || isStaff(key) || safe(key)) return;
     if (now - minute > MIN) { minute = now; many = 0; }
     try {
-      if (++many > 200) { banned.set(key, { id: 0, until: now + STEPS[0], hits: 0, saved: 0, hard: true }); seen.delete(key); return soon(); } // 成百上千个 IP 一起来：只封不记，别让数据库跟着忙
+      if (++many > 200) { banned.set(key, { id: 0, until: now + conf[kind] * MIN, hits: 0, saved: 0, hard: true }); seen.delete(key); return soon(); } // 成百上千个 IP 一起来：只封不记，别让数据库跟着忙
       if (db.get('SELECT 1 x FROM bans WHERE ip=? AND lifted_at>? LIMIT 1', key, now - DAY)) return;
-      const again = db.get("SELECT COUNT(*) n FROM bans WHERE ip=? AND who='' AND lifted_at=0 AND at>?", key, now - 7 * DAY).n;
-      ban(key, STEPS[Math.min(again, 2)], reason, '', again > 0); past.set(key, now);
+      const again = db.get("SELECT COUNT(*) n FROM bans WHERE ip=? AND who='' AND lifted_at=0 AND at>?", key, now - (kind === 'scan' ? 30 : 7) * DAY).n;
+      ban(key, Math.min(LONGEST, conf[kind] * MIN * TIMES[kind][Math.min(again, 2)]), reason + more, '', kind === 'scan' || again > 0); past.set(key, now);
       faults.add('自动封了刷网站的 IP', reason.replace(/\d+/, '很多') + '。到时间自己放开，名单在下面的「封禁」里');
-    } catch (e) { console.error('封禁没记上', e.message); banned.set(key, { id: 0, until: now + STEPS[0], hits: 0, saved: 0, hard: false }); }
+    } catch (e) { console.error('封禁没记上', e.message); banned.set(key, { id: 0, until: now + conf[kind] * MIN, hits: 0, saved: 0, hard: false }); }
   }
   function entry(map, key, span) {
     const now = Date.now(); let s = map.get(key);
@@ -104,8 +114,14 @@ export function createGuard(db, { dataDir, streams, faults, on = true, trustProx
   }
   /** 几种恶意行为加在一起算：猜密码、猜订单、扫漏洞各来一点也会攒够。七天内被封过的，门槛减半 */
   function harm(key, n, reason) {
-    const s = entry(evil, key, SPAN), why = (s.why ||= {}), most = past.has(key) ? EVIL / 2 : EVIL; s.n += n; why[reason] = (why[reason] || 0) + n;
+    const s = entry(evil, key, SPAN), why = (s.why ||= {}), most = past.has(key) || listed(key) ? EVIL / 2 : EVIL; s.n += n; why[reason] = (why[reason] || 0) + n;
     if (!s.done && s.n > most && s.n > most + EVIL_EACH * room(key)) trip(key, s, Object.entries(why).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k]) => k).join('、'));
+  }
+  /** 扫漏洞：数一天里试过几个不同的。这个 IP 上开着网页的人越多，要得越多；名单里的、又没人开着网页的，一个就够 */
+  function scan(key, what) {
+    const s = entry(scans, key, DAY), l = (s.what ||= new Set()); if (l.size < 80) l.add(what); if (s.done) return;
+    const people = room(key), listing = !people && listed(key); if (l.size < (listing ? 1 : SURE_NEED + 2 * people)) return;
+    trip(key, s, '扫网站的漏洞', 'scan', `：找 ${[...l].slice(0, 4).join('、')}${l.size > 4 ? ' 等' : ''}${listing ? '，在公开的攻击者名单上' : ''}`); if (!banned.has(key)) s.done = false; // 没封成（白名单、刚解封）的，过后还要看
   }
   const live = (key) => { const b = banned.get(key); if (b && b.until <= Date.now()) { save(b); banned.delete(key); soon(); return null; } return b || null; };
   const save = (b) => { if (b.id && b.hits !== b.saved) { db.run('UPDATE bans SET hits=hits+? WHERE id=?', b.hits - b.saved, b.id); b.saved = b.hits; } };
@@ -127,10 +143,13 @@ export function createGuard(db, { dataDir, streams, faults, on = true, trustProx
     leave(key, req, res) {
       if (banned.has(key) || (!trustProxy && req.headers['x-forwarded-for'])) return;
       const size = Number(res.getHeader('content-length') || 0), c = res.statusCode, u = req.url.split('?')[0]; if (size > 20000) browse(key, size / 2e5);
+      const lured = req.headers['sec-fetch-site'] === 'cross-site'; // 别的网站故意在自己页面里塞本站的怪网址，想害访客被封：不算在访客头上
+      const sure = !lured && SURE.exec(u); if (sure) { harm(key, 5, '扫网站的漏洞'); return scan(key, sure[0].replace(/^\//, '').slice(0, 24).toLowerCase()); }
       if (c < 400 || c >= 500 || STATIC.test(u)) return;
       if (u === '/api/admin/login') { if (c === 401 || c === 429) harm(key, 3, '猜后台密码'); }
       else if (u === '/api/orders') { if (c === 429) harm(key, 1, '刷下单'); }
       else if (/^\/api\/(orders\/|quote$)/.test(u)) { if (c === 404 || c === 429) harm(key, 1, '猜别人的订单'); }
+      else if (lured) return;
       else if (PROBE.test(u)) harm(key, 5, '扫网站的漏洞');
       else if ([400, 404, 405, 413, 415].includes(c)) harm(key, 0.3, '乱试网址');
     },
@@ -147,6 +166,11 @@ export function createGuard(db, { dataDir, streams, faults, on = true, trustProx
       return x;
     },
     allowDrop(x) { const l = allow.filter((o) => o.ip !== x); if (l.length === allow.length) return false; db.run("UPDATE config SET data=? WHERE k='allow'", JSON.stringify(l)); loadAllow(); return true; },
+    conf: () => ({ ...conf, list: badIps?.info() || { size: 0, at: 0 } }),
+    setConf(b) {
+      if (!SCAN_FOR.includes(b.scan) || !OTHER_FOR.includes(b.other) || typeof b.lists !== 'boolean') throw bad('封禁时长不正确');
+      db.run("INSERT INTO config(k,data) VALUES('guard',?) ON CONFLICT(k) DO UPDATE SET data=excluded.data", JSON.stringify({ scan: b.scan, other: b.other, lists: b.lists })); loadConf(); return this.conf();
+    },
     staff(key) { if (staff.size > 5000) staff.clear(); staff.set(key, Date.now()); },
     /** 手动封 */
     ban(raw, hours, reason, who, mine) {
@@ -161,7 +185,7 @@ export function createGuard(db, { dataDir, streams, faults, on = true, trustProx
       return key;
     },
     end(key, who) {
-      const b = banned.get(key); if (b) { save(b); banned.delete(key); soon(); } seen.delete(key); evil.delete(key); past.delete(key);
+      const b = banned.get(key); if (b) { save(b); banned.delete(key); soon(); } seen.delete(key); evil.delete(key); scans.delete(key); past.delete(key);
       return db.run('UPDATE bans SET lifted_at=?, lifted_by=? WHERE ip=? AND lifted_at=0 AND until>?', Date.now(), who, key, Date.now()).changes;
     },
     list({ ip = '', before = Number.MAX_SAFE_INTEGER, limit = 10 }) {
@@ -173,7 +197,7 @@ export function createGuard(db, { dataDir, streams, faults, on = true, trustProx
     find: (id) => db.get('SELECT ip FROM bans WHERE id=?', id)?.ip,
     /** 这一分钟请求最多的几个，方便手动封 */
     busy() { const now = Date.now(); return [...seen].filter(([, s]) => now - s.at < MIN && s.reqs >= 200).sort((a, b) => b[1].reqs - a[1].reqs).slice(0, 5).map(([k, s]) => ({ ip: ipText(k), reqs: s.reqs, open: room(k), safe: safe(k) || isStaff(k) })); },
-    flush() { for (const [k, b] of banned) { save(b); live(k); } const now = Date.now(); for (const [m, span] of [[seen, MIN], [probes, MIN], [evil, SPAN], [rooms, SPAN]]) for (const [k, s] of m) if (now - s.at > span) m.delete(k); for (const [k, at] of past) if (now - at > 7 * DAY) past.delete(k); },
+    flush() { for (const [k, b] of banned) { save(b); live(k); } const now = Date.now(); for (const [m, span] of [[seen, MIN], [probes, MIN], [evil, SPAN], [scans, DAY], [rooms, SPAN]]) for (const [k, s] of m) if (now - s.at > span) m.delete(k); for (const [k, at] of past) if (now - at > 7 * DAY) past.delete(k); },
     purge(before) { db.run('DELETE FROM bans WHERE at<? AND (lifted_at>0 OR until<?)', before, Date.now()); },
     close() { closed = true; clearTimeout(timer); try { for (const b of banned.values()) save(b); } catch { /* 数据库已经不在了 */ } write(); },
   };

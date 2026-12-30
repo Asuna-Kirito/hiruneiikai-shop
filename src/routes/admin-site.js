@@ -74,7 +74,8 @@ export function adminSiteRoutes({ r, settings, media, feedback, mailer, live, au
   });
 
   /* ---------- 封禁 ---------- */
-  r.add('GET', '/api/admin/bans', ({ query, ip }) => ({ ...guard.list({ ip: String(query.get('ip') || '').slice(0, 60), before: Number(query.get('before')) || undefined }), busy: guard.busy(), allow: guard.allow(), mine: ipText(ip) }));
+  r.add('GET', '/api/admin/bans', ({ query, ip }) => ({ ...guard.list({ ip: String(query.get('ip') || '').slice(0, 60), before: Number(query.get('before')) || undefined }), busy: guard.busy(), allow: guard.allow(), mine: ipText(ip), conf: guard.conf() }));
+  r.add('PUT', '/api/admin/bans/conf', async ({ req }) => { const conf = guard.setConf(await readJson(req)); audit(req, '改封禁时长', `扫漏洞 ${conf.scan / 60} 小时，其他 ${conf.other} 分钟，公开名单${conf.lists ? '开' : '关'}`); return { conf }; });
   r.add('POST', '/api/admin/bans/allow', async ({ req }) => { const b = await readJson(req), x = guard.allowAdd(b.ip, String(b.note || '').replace(/\s+/g, ' ').trim().slice(0, 40), req.user.username); audit(req, '加 IP 白名单', x); return { ok: true }; });
   r.add('POST', '/api/admin/bans/allow/drop', async ({ req }) => { const { ip } = await readJson(req); if (guard.allowDrop(ip)) audit(req, '移出 IP 白名单', String(ip)); return { ok: true }; });
   r.add('POST', '/api/admin/bans', async ({ req, ip }) => {
