@@ -17,6 +17,8 @@ login() { req POST /api/admin/login "{\"user\":\"admin\",\"password\":\"$1\"}"; 
 if [ "$1" = first ]; then
   mkdir app && tar -xzf shop.tar.gz -C app; (cd app && sudo bash deploy.sh) >a.txt || { tail -40 a.txt; exit 1; }; grep 自动封 a.txt; ! grep 没通过 a.txt; /opt/node/bin/node -v
   P="$(sudo sed -n 's/^ADMIN_PASSWORD=//p' /opt/shop/.env)"; login "$P" >/dev/null; req PUT /api/admin/me/password "{\"old\":\"$P\",\"password\":\"debian-pass-1\"}" >/dev/null; login debian-pass-1 | grep >/dev/null super; guard_test
+elif [ "$1" = maria ]; then
+  sudo shop-update --to-mariadb || { sudo tail -30 /tmp/shop-mariadb.log; exit 1; }; login debian-pass-1 | grep >/dev/null super; req GET /api/admin/system | grep -o '"db":"mariadb"'; mariadb --version; free -m | head -2
 elif [ "$1" = docker ]; then
   (cd app && sudo bash deploy.sh --docker) >b.txt || { tail -40 b.txt; exit 1; }; grep 自动封 b.txt; ! grep 没通过 b.txt; login debian-pass-1 | grep >/dev/null super; req GET '/api/admin/bans?ip=203' | grep >/dev/null 203.0.113.2; guard_test 198.51.100
 else
@@ -37,5 +39,6 @@ vm "sudo mkdir /var/tmp/shop-update.stale1; sudo touch -d '3 days ago' /var/tmp/
 cut_off 'cd app && sudo bash deploy.sh --no-upgrade' 检查环境; echo "✓ 直接运行 deploy.sh 断线照样做完"
 cut_off 'sudo bash old-update.sh --file shop.tar.gz' 检查环境 old; echo "✓ 用上一版的更新命令，断线也做完"
 (sleep 6; printf '\003'; sleep 6) | ssh "${o[@]}" -tt -p 2222 me@127.0.0.1 'sudo SHOP_BASE=http://10.255.255.1 shop-update' >"$W/int.txt" 2>&1 || true; cat "$W/int.txt"; grep >/dev/null 已取消 "$W/int.txt"; vm 'sudo tail -1 /var/log/shop-update.log' | grep 没更新成; vm 'curl -fsS http://127.0.0.1/healthz'; echo "✓ 下载时按 Ctrl+C 能取消"
+echo "### Debian 13：换成 MariaDB，重启，再从 MariaDB 换成 Docker"; vm 'bash in.sh maria'; vm 'sudo reboot' || true; sleep 8; up; vm 'bash in.sh again'; vm "sudo grep -c ^DB_URL=mariadb /opt/shop/.env"
 echo "### Debian 13：换成 Docker"; vm 'bash in.sh docker'; vm 'sudo reboot' || true; sleep 8; up; vm 'bash in.sh again'
 echo "✓ Debian 13 全部通过"

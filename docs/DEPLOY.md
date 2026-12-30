@@ -160,8 +160,22 @@ sudo bash deploy.sh --docker --domain a.com --www --img img.a.com --email 你的
 - **MariaDB 不对外开端口**，密码第一次启动时随机生成，在 `secrets/db_password`。每笔订单都落盘才算成功。
 - **想用 OpenResty**：在 `/opt/shop/.env` 加一行 `WEB_IMAGE=openresty/openresty:alpine`，再运行一次部署。
 - **80 端口已经有 Nginx 在用**（同一台机器上还有别的网站）：不会再起一个 Nginx 容器，直接用现成的。
-- **直接装也想用 MariaDB**：在 `/opt/shop/.env` 写 `DB_URL=mariadb://用户:密码@地址/shop`，这个用户要能管理 `shop_` 开头的库，再重启。
+- **直接装也想用 MariaDB**：看下面「直接装的换成 MariaDB」。
 - **换服务器不要直接拷 `mariadb` 文件夹**，用后台的「导出、导入」，跨版本、跨装法都能用。
+
+### 直接装的换成 MariaDB
+
+一条命令，网站会停几十秒，挑没人的时候做：
+
+```bash
+sudo shop-update --to-mariadb
+```
+
+它会装好 MariaDB、建一个只能碰 `shop_` 开头的库的账号、先备份、把数据搬进去、逐表核对行数。哪一步不成都自动退回 SQLite，数据不动。要 1GB 以上内存、1.5GB 空闲磁盘、MariaDB 10.11 以上。
+
+- 换好以后更新、备份、清空、导入导出都和原来一样。MariaDB 只有本机连得上，不用也不要开放 3306 端口。
+- 想换回来：`sudo shop-update --to-sqlite`。
+- 网站是一笔一笔写的，MariaDB 不会让它变快；好处是没有“整个文件被别的程序占住”这回事，也方便用别的工具连上去查。
 
 ## 第四步：给图片域名套 CDN
 

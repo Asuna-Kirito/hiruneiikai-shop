@@ -63,6 +63,9 @@ S=$(stat -c %s "$W/data.tgz"); req POST /api/admin/restore "{\"id\":\"ci\",\"siz
 for _ in $(seq 40); do R=$(req GET /api/admin/restore); echo "$R" | grep >/dev/null ready && break; sleep .5; done; echo "$R" | grep >/dev/null '"orders":1'; req POST /api/admin/restore/apply '{"password":"linux-pass-2"}' | grep >/dev/null ok; sleep 4; curl -fsS $B/api/catalog | grep >/dev/null 老商品; login linux-pass-1 | grep >/dev/null super; req GET '/api/admin/orders?shelf=0' | grep >/dev/null '"total":1'; sudo systemctl show shop -p NRestarts | grep >/dev/null '=0'; sudo ls /opt/shop/data | grep >/dev/null before-
 sudo systemctl restart shop; sleep 3; curl -fsS $B/api/catalog | grep >/dev/null 老商品; login linux-pass-1 | grep >/dev/null super
 
+say "换成 MariaDB，再换回来"
+login linux-pass-1 >/dev/null; . test/linux/db.sh; db_test "$W/new"
+
 say "卸载，再装带示例的包"
 printf 'yes\n' | sudo bash "$W/new/deploy.sh" uninstall; sudo rm -rf /opt/shop; unpack dist/shop-demo.tar.gz demo; (cd "$W/demo" && sudo bash deploy.sh)
 curl -fsS $B/api/catalog | grep >/dev/null 示例; login "$(envpw)" | grep >/dev/null super; sudo systemctl is-active shop shop-backup.timer shop-health.timer nginx

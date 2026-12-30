@@ -182,6 +182,16 @@ CREATE TABLE IF NOT EXISTS sessions (
   expires_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS ix_sessions_user ON sessions(user_id);
+-- 开了息屏提醒的设备。跟着登录走：退出、被下线、改密码，这里一起没
+CREATE TABLE IF NOT EXISTS pushes (
+  id         TEXT    PRIMARY KEY,                          -- 推送地址的哈希，同一台设备只有一条
+  session    TEXT    NOT NULL REFERENCES sessions(token_hash) ON DELETE CASCADE,
+  endpoint   TEXT    NOT NULL,
+  p256dh     TEXT    NOT NULL,                             -- 这台设备的公钥，内容用它加密
+  auth       TEXT    NOT NULL,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_pushes_session ON pushes(session);
 -- 一次性的设密码链接和邮箱验证码，只存哈希
 CREATE TABLE IF NOT EXISTS tokens (
   hash       TEXT    PRIMARY KEY,

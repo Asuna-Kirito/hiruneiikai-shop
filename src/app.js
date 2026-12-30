@@ -26,6 +26,7 @@ import { createVitals } from './domain/vitals.js';
 import { createFolders } from './domain/folders.js';
 import { createMedia } from './domain/media.js';
 import { createNotify } from './domain/notify.js';
+import { createPush } from './domain/push.js';
 import { seed } from './domain/seed.js';
 import { createMailer } from './mail/mailer.js';
 import { createLive } from './live.js';
@@ -64,7 +65,7 @@ export function createApp(opts) {
   const dbFile = path.join(dataDir, 'shop.db'), db = openDb(dbFile, opts.dbUrl); // 给了 dbUrl 就用 MariaDB，没给用这个 SQLite 文件
   try { return assemble(opts, db, dbFile); } catch (e) { db.close(); throw e; }
 }
-function assemble({ dataDir, adminUser = 'admin', adminPassword, trustProxy = false, withSeed = true, orderOptions, mailOptions, imgHost = '', fetcher, forceChange = true, backupDir = path.join(root, 'backups'), autoBackup = false, onSwap = null, dbUrl = '', artFile = '', guard: guardOn = true, updateDir = '/var/lib/shop-update' }, db, dbFile) {
+function assemble({ dataDir, adminUser = 'admin', adminPassword, trustProxy = false, withSeed = true, orderOptions, mailOptions, imgHost = '', fetcher, forceChange = true, backupDir = path.join(root, 'backups'), autoBackup = false, onSwap = null, pushOptions, dbUrl = '', artFile = '', guard: guardOn = true, updateDir = '/var/lib/shop-update' }, db, dbFile) {
   db.run('INSERT OR IGNORE INTO meta(k,v) VALUES(?,?)', 'salt', randomBytes(16).toString('hex'));
   const salt = db.get("SELECT v FROM meta WHERE k='salt'").v; // 盐只在本机数据库里
 
@@ -73,13 +74,13 @@ function assemble({ dataDir, adminUser = 'admin', adminPassword, trustProxy = fa
   const orders = createOrders(db, events, { rules: settings.getRules, ...orderOptions });
   const users = createUsers(db, { envUser: adminUser, envPassword: adminPassword, limiter, salt, forceChange });
   const folders = createFolders(db), media = createMedia(db, path.join(dataDir, 'uploads'), settings, posts, folders), feedback = createFeedback(db), faults = createFaults(db), mailer = createMailer(db, settings, { ...mailOptions, onFault: (m) => faults.add('邮件发不出去', m) });
-  const notify = createNotify({ settings, mailer, limiter });
+  const notify = createNotify({ settings, mailer, limiter }), push = createPush({ db, settings, faults, ...pushOptions });
   if (withSeed) seed(db, catalog, events);
   posts.ensure();
   const guard = createGuard(db, { dataDir, faults, trustProxy, imgHost, on: guardOn, streams: (ip) => pub.ips.get(ip) || 0 });
   placeArt(db, settings, dataDir, artFile);
   const reader = createReader(dbFile, (e) => faults.add('统计出错', e.message), dbUrl); // 后台的重查询都走独立线程
-  const live = createLive({ catalog, events, settings, posts, pub, adm, fetcher });
+  const live = createLive({ catalog, events, settings, posts, pub, adm, push, fetcher });
 
   const secure = (req) => trustProxy && req.headers['x-forwarded-proto'] === 'https';
   const ipTag = (ip) => createHmac('sha256', salt).update(ip).digest('hex').slice(0, 12); // 加盐哈希，还原不出 IP
@@ -98,7 +99,7 @@ function assemble({ dataDir, adminUser = 'admin', adminPassword, trustProxy = fa
   db.run("INSERT INTO meta(k,v) VALUES('alive','1') ON CONFLICT(k) DO UPDATE SET v='1'");
 
   const r = new Router();
-  const ctx = { r, db, dataDir, root, limiter, pub, adm, settings, events, catalog, posts, orders, users, media, folders, feedback, notify, mailer, reader, live, secure, ipTag, audit, faults, vitals, health, about: createAbout(root, db), imgHost, peeking, backupDir, onSwap, dbUrl, guard };
+  const ctx = { r, db, dataDir, root, limiter, pub, adm, settings, events, catalog, posts, orders, users, media, folders, feedback, notify, push, mailer, reader, live, secure, ipTag, audit, faults, vitals, health, about: createAbout(root, db), imgHost, peeking, backupDir, onSwap, dbUrl, guard };
   for (const routes of [publicRoutes, accountRoutes, adminOrderRoutes, adminGoodsRoutes, adminPostRoutes, adminSiteRoutes]) routes(ctx);
   adminUpdateRoutes({ ...ctx, updateDir, fetcher });
   const backups = adminBackupRoutes(ctx);
@@ -235,7 +236,7 @@ function assemble({ dataDir, adminUser = 'admin', adminPassword, trustProxy = fa
   return {
     server, db, maintain, beat, mailer, faults, note: (action, detail) => audit({}, action, detail),
     close: () => ending ||= new Promise((ok) => {
-      closed = true; timers.forEach(clearInterval); clearTimeout(dueTimer); live.close(); lag.disable(); pub.close(); adm.close(); limiter.close();
+      closed = true; timers.forEach(clearInterval); clearTimeout(dueTimer); live.close(); push.close(); lag.disable(); pub.close(); adm.close(); limiter.close();
       server.close(async () => { await mailer.close(); await reader.close(); guard.close(); db.run("UPDATE meta SET v='0' WHERE k='alive'"); db.close(); ok(); });
       server.closeAllConnections();
     }),

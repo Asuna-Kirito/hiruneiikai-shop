@@ -83,3 +83,16 @@ self.addEventListener('message', (e) => {
     }
   })());
 });
+/* 新订单提醒：手机息屏、网页关着，系统也会叫醒这里弹一条 */
+self.addEventListener('push', (e) => {
+  let d = {}; try { d = e.data.json(); } catch { /* 空的也得弹一条，不然苹果会把提醒收回去 */ }
+  e.waitUntil(self.registration.showNotification(d.title || '新订单', { body: d.body || '', tag: d.tag || 'order', renotify: true, icon: '/img/icon-180.png', badge: '/img/icon-64.png', vibrate: [200, 100, 200] }));
+});
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  e.waitUntil((async () => {
+    const l = await clients.matchAll({ type: 'window', includeUncontrolled: true }), w = l.find((c) => new URL(c.url).pathname === '/admin');
+    if (w) { w.postMessage({ go: '#/orders' }); return w.focus(); }
+    return clients.openWindow('/admin#/orders');
+  })());
+});

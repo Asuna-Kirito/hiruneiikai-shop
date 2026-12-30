@@ -2,7 +2,7 @@
 import { $, $$, html, icon, put, raw, when, yuan } from '/js/lib/dom.js';
 import { ask, busy, toast } from '/js/lib/ui.js';
 import { api, can, ctx, eventBox, fail, loadEvents, none, opts, pagerBox, panel, RANGES, rangeBox, route, span, sw, view } from '/admin/js/core.js';
-import { audio } from '/admin/js/sound.js';
+import { alertOn } from '/admin/js/push.js';
 import { goods, loadProducts } from '/admin/js/products.js';
 import { flush, keepList, lost, note, printList, queued, search, unnote } from '/admin/js/away.js';
 
@@ -23,7 +23,7 @@ function query(csv) {
   return new URLSearchParams(Object.entries({ ...p, sort: f.sort, page: csv ? '' : f.page }).filter(([, v]) => v));
 }
 export async function pageOrders() {
-  put(view, html`<div class="head"><h1>订单</h1>${can('admin') && sw('open', ctx.site.acceptingOrders !== false, '接单')}${can('lead') && html`<a class="ico" id="csv" href="#" download aria-label="导出表格" title="导出当前筛选">${icon('save')}</a>`}<button class="ico" data-act="o-print" aria-label="打印待取清单" title="打印待取清单，断网时照着发货">${icon('slip')}</button><button class="ico" data-act="sound" aria-label="提示音" title="新订单响铃" aria-pressed="${String(audio.on)}">${icon(audio.on ? 'bell' : 'mute')}</button></div>
+  put(view, html`<div class="head"><h1>订单</h1>${can('admin') && sw('open', ctx.site.acceptingOrders !== false, '接单')}${can('lead') && html`<a class="ico" id="csv" href="#" download aria-label="导出表格" title="导出当前筛选">${icon('save')}</a>`}<button class="ico" data-act="o-print" aria-label="打印待取清单" title="打印待取清单，断网时照着发货">${icon('slip')}</button><button class="ico" data-act="alerts" aria-label="新订单提醒" title="新订单提醒：息屏也弹、响铃">${icon(alertOn() ? 'bell' : 'mute')}</button></div>
     <div class="codebox"><input id="q" inputmode="search" placeholder="取件码、订单号、邮箱" aria-label="取件码、订单号或邮箱" autocomplete="off" value="${filter.q}"><button class="ico" data-act="q-clear" aria-label="清空">${icon('x')}</button></div>
     <div class="bar"><div class="seg">${['pending', 'picked_up', 'cancelled', '', 'box'].map((k) => html`<button data-act="seg" data-s="${k}" aria-pressed="${String(k === filter.status)}">${TABS[k]}</button>`)}</div><div class="stat" id="stats"></div></div>
     <div class="filters" id="filters"></div><div id="away"></div><div id="outs"></div><div id="pill" style="display:contents"></div><div id="list"></div><div id="bulk"></div>`);
@@ -138,7 +138,6 @@ export const orderActs = {
   'o-print': (b) => busy(b, () => printList(filter.event)),
   seg(b) { filter = { ...filter, q: '', status: b.dataset.s, page: 1, ...(b.dataset.s === 'box' || filter.status === 'box' ? { event: '' } : {}) }; sel.clear(); wide.clear(); drawFilters(); $('#q').value = ''; $$('.seg button').forEach((x) => x.setAttribute('aria-pressed', String(x === b))); loadOrders(); },
   'q-clear'() { filter.q = ''; filter.page = 1; $('#q').value = ''; $('#q').focus(); loadOrders(); },
-  sound(b) { audio.toggle(); put(b, icon(audio.on ? 'bell' : 'mute')); toast(audio.on ? '新订单会响铃' : '已静音'); },
   fresh: () => loadOrders(),
   page(b) { filter.page = Number(b.dataset.p); scrollTo(0, 0); loadOrders(); },
   'o-sel'(b) { const id = Number(b.dataset.id); if (b.checked) sel.add(id); else sel.delete(id); draw(); },

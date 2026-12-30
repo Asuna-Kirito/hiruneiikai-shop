@@ -10,7 +10,7 @@ const MIN = 60000, HOUR = 60 * MIN;
 /** 不用登录就能访问的后台接口，只有这几个 */
 export const OPEN_ADMIN = new Set(['/api/admin/login', '/api/admin/forgot', '/api/admin/reset', '/api/admin/reset/check', '/api/admin/reset/email']);
 
-export function accountRoutes({ r, users, adm, limiter, mailer, settings, secure, audit, faults }) {
+export function accountRoutes({ r, push, users, adm, limiter, mailer, settings, secure, audit, faults }) {
   const me = ({ session, ...u }) => u;
   /** 发绑定邮箱用的验证码。没开邮箱服务返回 false */
   function sendCode(u, mail) {
@@ -76,6 +76,12 @@ export function accountRoutes({ r, users, adm, limiter, mailer, settings, secure
   }, 'staff');
   r.add('POST', '/api/admin/me/email/code', async ({ req }) => { users.setEmail(req.user.id, users.useCode('email', String(req.user.id), (await readJson(req)).code)); audit(req, '改邮箱'); return { ok: true }; }, 'staff');
   r.add('POST', '/api/admin/me/kick', ({ req }) => { const kicked = users.kickOthers(req.user); adm.prune(users.alive); return { kicked }; }, 'staff');
+
+  /* ---------- 息屏提醒：每台设备自己开关 ---------- */
+  r.add('GET', '/api/admin/push', ({ req }) => ({ key: push.key(), on: push.has(req.user.session) }), 'staff');
+  r.add('POST', '/api/admin/push', async ({ req }) => { push.save(req.user, await readJson(req), req.headers.host); return { ok: true }; }, 'staff');
+  r.add('DELETE', '/api/admin/push', ({ req }) => { push.drop(req.user.session); return { ok: true }; }, 'staff');
+  r.add('POST', '/api/admin/push/test', ({ req }) => { limiter.take('push-test:' + req.user.id, 6, MIN); push.test(req.user.session, 5000); return { ok: true }; }, 'staff');
 
   /* ---------- 账号管理：只有超级管理员 ---------- */
   const invite = (id, ttl) => ({ path: '/admin/reset#' + users.passwordLink(id, ttl), minutes: ttl / MIN });

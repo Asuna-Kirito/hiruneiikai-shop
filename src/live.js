@@ -4,7 +4,7 @@ import { HttpError } from './lib/http.js';
 import { createAuto, gaps } from './domain/autotr.js';
 import { collect, createTranslator, unique } from './domain/translate.js';
 
-export function createLive({ catalog, events, settings, posts, pub, adm, fetcher }) {
+export function createLive({ catalog, events, settings, posts, pub, adm, push, fetcher }) {
   const tagOf = (s) => createHash('sha1').update(s).digest('base64url').slice(0, 12);
   let cache = null, cacheTag = '', last = '', site = null, known = catalog.stocks(), stockTimer = 0, keyTimer = 0;
   const keys = new Set();
@@ -58,7 +58,7 @@ export function createLive({ catalog, events, settings, posts, pub, adm, fetcher
     orderChanged(o, isNew = false) {
       keys.add(o.watchKey);
       keyTimer ||= setTimeout(() => { keyTimer = 0; pub.emit('order', { keys: [...keys] }); keys.clear(); }, 300); // 合并推送，刷改单也放大不了
-      adm.emit('order', { id: o.id, event: o.event?.id, isNew });
+      adm.emit('order', { id: o.id, event: o.event?.id, isNew }); if (isNew) push.order(o);
       stockChanged();
     },
     close() { auto.close(); clearTimeout(stockTimer); clearTimeout(keyTimer); },

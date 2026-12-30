@@ -4,6 +4,7 @@
 #   sudo shop-update              更新到最新版（已经是最新就什么都不做）
 #   sudo shop-update --check      只看有没有新版
 #   sudo shop-update --force      是最新版也重装一遍
+#   sudo shop-update --to-mariadb  换成 MariaDB 数据库（--to-sqlite 换回来），见 switch-db.sh
 #   sudo shop-update --file 包    用自己传上来的 shop.tar.gz 更新
 #
 # 还没有 shop-update 这个命令时（第一次），运行：
@@ -20,13 +21,14 @@ warn() { printf '\033[1;33m[!]\033[0m %s\n' "$*"; }
 die()  { printf '\033[1;31m[x]\033[0m %s\n' "$*" >&2; exit 1; }
 main() {
   umask 022; export LC_ALL=C PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
-  local REPO="${SHOP_REPO:-Asuna-Kirito/hiruneiikai-shop}" BASE KIND="" AT="" CHECK=0 FORCE=0 FILE="" RESET=0 new="" x from W rc; local pass=()
+  local REPO="${SHOP_REPO:-Asuna-Kirito/hiruneiikai-shop}" BASE KIND="" AT="" CHECK=0 FORCE=0 FILE="" RESET=0 SWITCH="" new="" x from W rc; local pass=()
   BASE="${SHOP_BASE:-https://github.com/$REPO/releases/latest/download}"
   while [ $# -gt 0 ]; do
     case "$1" in
       --check) CHECK=1 ;; --force) FORCE=1 ;; --file) FILE="${2:?--file 后面要写安装包的位置}"; shift ;;
       --reset-password) RESET=1 ;;
-      -h|--help) echo "sudo shop-update [--check 只看有没有新版] [--force 重装] [--file shop.tar.gz 用本地的包] [--reset-password 忘了后台密码，换一个新的]。日志在 $LOG"; exit 0 ;;
+      --to-mariadb|--to-sqlite) SWITCH="${1#--to-}" ;;
+      -h|--help) echo "sudo shop-update [--check 只看有没有新版] [--force 重装] [--file shop.tar.gz 用本地的包] [--reset-password 忘了后台密码，换一个新的] [--to-mariadb 换成 MariaDB] [--to-sqlite 换回 SQLite]。日志在 $LOG"; exit 0 ;;
       *) pass+=("$1") ;; # 其余的原样交给 deploy.sh，例如 --cdn
     esac; shift
   done
@@ -43,6 +45,11 @@ main() {
   fi
   if [ -n "$AT" ]; then OLDV="$(cat "$AT/VERSION" 2>/dev/null || true)"; fi
   find /var/tmp -maxdepth 1 -user root -type d \( -name 'shop-update.??????' -o -name 'shop-stage.??????' \) -mmin +1440 -exec rm -rf {} + 2>/dev/null || true   # 早先的更新命令被硬断开时留下的
+  if [ -n "$SWITCH" ]; then
+    if [ "$KIND" = compose ]; then say "Docker 方式本来就用 MariaDB，不用换"; return; fi
+    [ -n "$AT" ] || die "这台机器上还没装网站"
+    [ -f "$AT/deploy/switch-db.sh" ] || die "先更新到最新版：sudo shop-update"
+  fi
   T="$(mktemp -d /var/tmp/shop-update.XXXXXX)"; mkdir "$T/new"
 
   # 只是看看，或者第一次安装（要问几个问题，得守着）：就在眼前做。安装的日志由 deploy.sh 记
@@ -76,13 +83,14 @@ reset_password() {
 finish() {
   local rc=$? now; trap - EXIT ERR; set +e
   now="$(cat "$AT/VERSION" 2>/dev/null || echo 更早的版本)"
-  if [ "$rc" != 0 ]; then RESULT="没更新成，网站现在是 $now"; elif [ -z "$RESULT" ]; then RESULT="成功：${OLDV:-更早的版本} → $now"; fi
+  if [ "$rc" != 0 ] && [ -n "$SWITCH" ]; then RESULT="数据库没换成"; elif [ "$rc" != 0 ]; then RESULT="没更新成，网站现在是 $now"; elif [ -z "$RESULT" ]; then RESULT="成功：${OLDV:-更早的版本} → $now"; fi
   printf '===== %s %s（用时 %s 秒）=====\n' "$(date '+%F %T %z')" "$RESULT" "$SECONDS"
   rm -rf "${T:-/nonexistent}"; exit "$rc"
 }
 # 取新版、核对、换上。用到 main 里的变量
 job() {
   local ok
+  if [ -n "$SWITCH" ]; then : > "$T/go"; bash "$AT/deploy/switch-db.sh" "$SWITCH" 9>&-; RESULT="数据库换好了"; return 0; fi
   if [ -n "$AT" ]; then say "网站在 $AT，现在是 ${OLDV:-更早的版本}"; else say "这台机器上还没装过，当作第一次安装"; fi
   # ---------- 取新版 ----------
   get() { curl -fsSL --retry 3 --retry-delay 2 --connect-timeout 15 --max-time 600 -o "$2" "$1"; }

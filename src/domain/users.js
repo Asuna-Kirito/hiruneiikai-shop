@@ -1,6 +1,7 @@
 import { createHash, createHmac, randomBytes, randomInt, scrypt, scryptSync, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 import { bad, cookies, HttpError } from '../lib/http.js';
+import { PUSH_DAYS } from './push.js';
 import { date, dayEnd, email as checkEmail, isId, text } from '../lib/validate.js';
 
 const DAY = 864e5, MIN = 60000, TTL = 7 * DAY;
@@ -248,6 +249,6 @@ export function createUsers(db, { envUser, envPassword, limiter, salt, forceChan
     db.run('UPDATE users SET email=? WHERE id=?', mail, id);
   }
   const byEmail = (e) => db.get("SELECT * FROM users WHERE email<>'' AND email=? AND disabled=0", e);
-  const sweep = () => { const n = Date.now(); db.run('DELETE FROM sessions WHERE expires_at<?', n); db.run('DELETE FROM tokens WHERE expires_at<?', n); };
+  const sweep = () => { const n = Date.now(); db.run('DELETE FROM sessions WHERE expires_at<? AND (created_at<? OR token_hash NOT IN (SELECT session FROM pushes))', n, n - PUSH_DAYS * DAY); /* 开着手机提醒的多留一阵：登录照样算过期，只是还收得到提醒 */ db.run('DELETE FROM tokens WHERE expires_at<?', n); };
   return { confirm, login, check, logout, cookie, deviceCookie, sessions, alive, kick, doings, setDisabled, kickOthers, passwordLink, readLink, useLink, issueCode, useCode, list, save, remove, bulk, changePassword, changeByCode, givePassword, nudged, setUsername, setName, setEmail, freeEmail, byEmail, sweep };
 }

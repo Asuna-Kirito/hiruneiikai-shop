@@ -90,7 +90,7 @@ case "$CMD" in
     if [ "$NOW" = docker ]; then dc down || true; fi
     for u in "$APP" "$APP-backup.timer" "$APP-health.timer" "$APP-guard.path" "$APP-web-update.path" "$APP-cert.timer"; do systemctl disable --now "$u" 2>/dev/null || true; done
     bash "$DIR/deploy/guard.sh" x "$APP" off 2>/dev/null || true
-    rm -rf /var/lib/shop-update; rm -f "/etc/systemd/system/$APP-web-update.path" "/etc/systemd/system/$APP-web-update.service" "/etc/systemd/system/$APP-guard.service" "/etc/systemd/system/$APP-guard.path" "/etc/systemd/system/$APP.service" "/etc/systemd/system/$APP-backup.service" "/etc/systemd/system/$APP-backup.timer" "/etc/systemd/system/$APP-health.service" "/etc/systemd/system/$APP-health.timer" "/etc/systemd/system/$APP-cert.service" "/etc/systemd/system/$APP-cert.timer"
+    rm -rf /var/lib/shop-update "/etc/systemd/system/$APP.service.d"; rm -f "/etc/systemd/system/$APP-web-update.path" "/etc/systemd/system/$APP-web-update.service" "/etc/systemd/system/$APP-guard.service" "/etc/systemd/system/$APP-guard.path" "/etc/systemd/system/$APP.service" "/etc/systemd/system/$APP-backup.service" "/etc/systemd/system/$APP-backup.timer" "/etc/systemd/system/$APP-health.service" "/etc/systemd/system/$APP-health.timer" "/etc/systemd/system/$APP-cert.service" "/etc/systemd/system/$APP-cert.timer"
     rm -f "/etc/nginx/conf.d/$APP.conf" /usr/local/bin/shop-update; systemctl daemon-reload; systemctl reload nginx 2>/dev/null || true
     say "已停用。数据还在 $DIR/data"; exit 0 ;;
 esac
@@ -319,7 +319,11 @@ if [ "$FIRST" = 0 ]; then
   if [ "$WAS" = docker ]; then docker tag hiruneiikai-shop hiruneiikai-shop:old 2>/dev/null || true; fi
   if [ "$WAS" != "$MODE" ]; then # 换一种装法：数据、密码、证书都接着用
     say "从${WAS/host/直接安装}换成${MODE/host/直接安装}"
-    if [ "$WAS" = docker ]; then dc stop shop; app_node tools/db.js to-sqlite || die "MariaDB 的数据没搬出来，什么都没改，网站照旧。先运行：sudo bash deploy.sh restart"; dc down; else for u in "$APP-health.timer" "$APP-backup.timer" "$APP"; do systemctl disable --now "$u" 2>/dev/null || true; done; fi
+    if [ "$WAS" = docker ]; then dc stop shop; app_node tools/db.js to-sqlite || die "MariaDB 的数据没搬出来，什么都没改，网站照旧。先运行：sudo bash deploy.sh restart"; dc down; else for u in "$APP-health.timer" "$APP-backup.timer" "$APP"; do systemctl disable --now "$u" 2>/dev/null || true; done
+      if [ -n "$(env_get DB_URL)" ]; then # 直接安装也可能用着 MariaDB（switch-db.sh）：先搬成一个文件，再装进容器里那个
+        app_node tools/db.js to-sqlite || { systemctl enable -q --now "$APP" "$APP-health.timer" "$APP-backup.timer"; die "MariaDB 的数据没搬出来，什么都没改，网站照旧"; }
+        sed -i '/^DB_URL=/d' "$DIR/.env"; rm -rf "/etc/systemd/system/$APP.service.d"
+      fi; fi
   fi
   rm -rf "$DIR/.old"; mkdir -p "$DIR/.old"
   for x in $CODE; do if [ -e "$DIR/$x" ]; then cp -a "$DIR/$x" "$DIR/.old/"; fi; done
@@ -510,7 +514,7 @@ if ! wait_up; then
     bak="$(find "$DIR/data" -maxdepth 1 -name 'shop.db.v*.bak' -newer "$STAMP" | sort | head -n 1)"
     if [ -n "$bak" ] && [ "$WAS" = host ]; then warn "数据库也退回升级前"; rm -f "$DIR/data/shop.db-wal" "$DIR/data/shop.db-shm"; cp "$bak" "$DIR/data/shop.db"; chown "$UIDS" "$DIR/data/shop.db"; fi
     rm -f "$DIR/VERSION"; put_code "$DIR/.old"   # 旧版没有版本号时不能留着新的，不然下次会以为已经是最新
-    if [ -f "$DIR/.old/db.json" ] && [ "$MODE" = docker ] && [ "$WAS" = docker ]; then rm -f "$DIR/data/shop.db" "$DIR/data/shop.db-wal" "$DIR/data/shop.db-shm"; cp -a "$DIR/.old/db.json" "$DIR/data/db.json"; fi
+    if [ -f "$DIR/.old/db.json" ] && [ "$WAS" = "$MODE" ]; then rm -f "$DIR/data/shop.db" "$DIR/data/shop.db-wal" "$DIR/data/shop.db-shm"; cp -a "$DIR/.old/db.json" "$DIR/data/db.json"; fi
     if [ "$WAS" != "$MODE" ]; then # 换装法没成功：回到原来那种，数据也回到原来的地方
       if [ "$WAS" = host ]; then if [ -f "$DIR/data/shop.db.moved" ] && [ ! -f "$DIR/data/shop.db" ]; then mv "$DIR/data/shop.db.moved" "$DIR/data/shop.db"; fi; rm -f "$DIR/data/db.json"; dc down >/dev/null 2>&1 || true
       elif [ -f "$DIR/data/db.json.moved" ]; then rm -f "$DIR/data/shop.db" "$DIR/data/shop.db-wal" "$DIR/data/shop.db-shm"; mv "$DIR/data/db.json.moved" "$DIR/data/db.json"; fi
@@ -688,6 +692,7 @@ if [ "$WEB" = none ]; then BASE="http://$IP:$PORT"; elif [ -n "$DOMAIN" ] && [ -
 say "最后检查"
 try() { if eval "$2" >/dev/null 2>&1; then good "$1"; else note "$1：没通过，$3"; fi; }
 try "网站有响应" health "看 sudo bash deploy.sh logs"
+if [ "$MODE" = host ] && [ -n "$(env_get DB_URL)" ]; then try "MariaDB 正常" "systemctl is-active mariadb" "看 journalctl -u mariadb -n 30"; fi
 if [ "$MODE" = docker ]; then try "MariaDB 正常" "dc exec -T db healthcheck.sh --connect --innodb_initialized" "看 cd $DIR && docker compose logs db"; fi
 try "数据库能写" "health" "多半是磁盘满了"
 if [ "$MODE" = docker ]; then try "开机自启" "systemctl is-enabled docker" "运行 systemctl enable docker"; try "每分钟自检" "systemctl is-active $APP-health.timer" "重新运行一次部署"

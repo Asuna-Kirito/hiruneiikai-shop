@@ -5,6 +5,7 @@ import { fonts, offline } from '/js/lib/load.js';
 import { api, can, ctx, fail, field, panel, rawApi, route, input } from '/admin/js/core.js';
 import { forget, lost, read } from '/admin/js/away.js';
 import { audio } from '/admin/js/sound.js';
+import { alertActs, keepPush } from '/admin/js/push.js';
 import { fresh, liveOrders, loadOrders, orderActs, pageOrders } from '/admin/js/orders.js';
 import { pageStats, statActs } from '/admin/js/stats.js';
 import { drawProducts, editProduct, goods, loadProducts, pageProducts, productActs } from '/admin/js/products.js';
@@ -29,7 +30,7 @@ const PAGES = {
 /** 按用途分组：天天用的卖货在最上，其次是顾客看到的内容，最后是偶尔才动的管理 */
 const GROUPS = { 卖货: ['orders', 'products', 'events', 'stats'], 内容: ['posts', 'home', 'media', 'translate'], 管理: ['feedback', 'users', 'settings', 'backup', 'me'] };
 const acts = {
-  ...statActs, ...orderActs, ...productActs, ...eventActs, ...homeActs, ...postActs, maint, pause: () => pause(), 'pause-edit': () => pause(true), ...feedbackActs, ...userActs, ...meActs, ...trActs, ...backupActs, ...updateActs,
+  ...alertActs, ...statActs, ...orderActs, ...productActs, ...eventActs, ...homeActs, ...postActs, maint, pause: () => pause(), 'pause-edit': () => pause(true), ...feedbackActs, ...userActs, ...meActs, ...trActs, ...backupActs, ...updateActs,
   async logout() {
     if ((dirty() || writing() || trDirty()) && !(await ask({ title: '还有没保存的内容', body: '现在退出，这些修改只留在这台设备上。', ok: '仍然退出', danger: true }))) return;
     if (read().queue.length && !(await ask({ title: `还有 ${read().queue.length} 笔取货没同步`, body: '现在退出会丢掉这些记录。等网络恢复、同步完再退。', ok: '仍然退出', danger: true }))) return; try { await api('POST', '/api/admin/logout', {}); } catch {} forget(); leaving = true; location.reload(); },
@@ -121,7 +122,7 @@ const start = () => api('GET', '/api/admin/me').then(async ({ user }) => {
   ctx.me = user;
   if (user.mustChange) return forceChange(user);
   if (can('admin')) { const s = await api('GET', '/api/admin/settings'); ctx.site = s.site; ctx.feedback = s.feedback; ctx.mail = s.mail; ctx.maint = s.maint; ctx.img = s.img; ctx.pause = s.pause; } else ctx.site = (await rawApi('GET', '/api/site')).site;
-  render(); connect();
+  render(); connect(); keepPush();
   if (where() !== 'orders') loadOrders();
   if (user.nudge) nudge(); else setTimeout(askMail, 600);
 }).catch((e) => {

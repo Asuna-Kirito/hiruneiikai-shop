@@ -112,6 +112,7 @@ export function createPages({ root, users, settings, media, health, live, imgHos
     }
     if (p === '/sw.js') return send(req, res, 200, 'text/javascript; charset=utf-8', sw(), { 'Cache-Control': 'no-cache' });
     if (p === '/healthz') { const h = health.report(); return sendJson(req, res, h.ok ? 200 : 503, h, { 'Cache-Control': 'no-store' }); }
+    if (p === '/admin.webmanifest') { const n = settings.getSite().name || '后台'; return send(req, res, 200, 'application/manifest+json; charset=utf-8', JSON.stringify({ id: '/admin', name: n + '后台', short_name: n, lang: 'zh-CN', start_url: '/admin', scope: '/', display: 'standalone', background_color: '#f4f9ff', theme_color: '#f4f9ff', icons: [{ src: '/img/icon-180.png', sizes: '180x180', type: 'image/png' }, { src: '/img/logo.svg', sizes: 'any', type: 'image/svg+xml' }] }), { 'Cache-Control': 'no-cache' }); } // 苹果手机要「添加到主屏幕」才给推送
     if (p === '/robots.txt') return send(req, res, 200, 'text/plain; charset=utf-8', 'User-agent: *\nDisallow: /admin\nDisallow: /api/\n', { 'Cache-Control': 'public, max-age=86400' });
     if (p === '/admin') return inner(req, res, users.check(req) ? 'admin' : 'login');
     if (p === '/admin/reset') return inner(req, res, 'reset');

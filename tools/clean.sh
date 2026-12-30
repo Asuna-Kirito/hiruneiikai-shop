@@ -29,7 +29,8 @@ say "停掉网站"
 systemctl stop "$APP-health.timer" 2>/dev/null || true
 down
 # MariaDB 里的数据先搬成一个文件，和图片放在一起，才放得回来
-if [ "$BOX" = 1 ]; then (cd "$DIR" && docker compose run --rm -T shop node tools/db.js to-sqlite) || { up; die "MariaDB 的数据没搬出来，什么都没清"; }; fi
+if [ "$BOX" = 1 ]; then (cd "$DIR" && docker compose run --rm -T shop node tools/db.js to-sqlite) || { up; die "MariaDB 的数据没搬出来，什么都没清"; }
+elif grep -q "^DB_URL=." "$DIR/.env" 2>/dev/null; then (cd "$DIR" && setpriv --reuid="$RUN_USER" --regid="$RUN_USER" --clear-groups /opt/node/bin/node tools/db.js to-sqlite) || { up; die "MariaDB 的数据没搬出来，什么都没清"; }; fi
 TO="$DIR/cleared-$(date +%Y%m%d-%H%M%S)"
 mv "$DIR/data" "$TO"
 OWN="$RUN_USER"; if [ "$BOX" = 1 ]; then OWN=1000; fi
