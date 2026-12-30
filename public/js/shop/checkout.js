@@ -89,7 +89,7 @@ async function submit() {
       const c = active(), e = getEditing(), ev = S.event;
       if (!e && !c.key) { c.key = uid(); saveActive(c); } // 先存下来再发，刷新后重试仍是同一个键
       if (!e) setSent(c.key, ev);
-      const body = { items: wire(c.items), customerLabel: e?.customerLabel || '', email: mail, boothKey: store.get('booth', ''), lang };
+      const body = { items: wire(c.items), customerLabel: e?.customerLabel || '', email: mail, boothKey: boothKey(), lang };
       try {
         const r = e ? await api('PUT', '/api/orders/' + encodeURIComponent(e.orderNo), { ...body, pickupCode: e.pickupCode, version: e.version })
           : await api('POST', '/api/orders', { ...body, eventId: ev, idempotencyKey: c.key }, { 'X-Visitor-Id': visitorId() });
@@ -125,6 +125,8 @@ async function submit() {
   } finally { lock.busy = false; changed(); }
   if (next) go(next); else { loadQuote(); redraw(); }
 }
+/** 只认文字：这里要是混进别的东西，宁可当没有，也不能让整单发不出去 */
+function boothKey() { const k = store.get('booth', ''); return typeof k === 'string' ? k.slice(0, 40) : ''; }
 export const checkoutActs = {
   submit,
 };

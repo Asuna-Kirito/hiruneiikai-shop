@@ -8,7 +8,7 @@ const KEY = 'away', FRESH = 2 * 60000;
 const blank = () => ({ me: null, site: {}, at: 0, orders: [], queue: [], sales: [] });
 export const read = () => { const a = store.get(KEY); return a && Array.isArray(a.orders) && Array.isArray(a.queue) ? { ...a, sales: Array.isArray(a.sales) ? a.sales : [] } : blank(); };
 const write = (a) => store.set(KEY, a);
-export const forget = () => { store.del(KEY); store.del('booth'); navigator.serviceWorker?.controller?.postMessage({ clear: 'admin' }); };
+export const forget = () => { store.del(KEY); store.del('till'); navigator.serviceWorker?.controller?.postMessage({ clear: 'admin' }); };
 export const queued = () => { const a = read(); return a.queue.length + a.sales.length; };
 /** 连不上服务器（没信号、服务器没应答），和“服务器说不行”是两回事 */
 export const lost = (e) => e?.code === 'NETWORK' || e?.status >= 502;

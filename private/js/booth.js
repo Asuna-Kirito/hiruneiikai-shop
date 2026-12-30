@@ -7,7 +7,8 @@ import { lost, queued, sold, unsold } from '/admin/js/away.js';
 import { todayText } from '/js/lib/goods.js';
 
 export const PAY = { wechat: '微信', alipay: '支付宝', cash: '现金', other: '其他' };
-const KEY = 'booth', WAIT = 6000;
+const KEY = 'till', WAIT = 6000; // 和商店同一个浏览器共用存储：不能叫 booth，那是商店存摊位码钥匙的
+if (typeof store.get('booth', '') !== 'string') store.del('booth'); // 早先存错地方的，清掉
 let d = null, s = null, timer = 0;
 const kept = () => store.get(KEY) || {};
 /** 收款方式的一排按钮 */

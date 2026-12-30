@@ -21,6 +21,7 @@ S.event = Number(store.get('event', 0)) || 0;
 
 /* 网址参数：?k= 摊位码，?e= 展会。记下来后从网址里去掉 */
 const url = new URLSearchParams(location.search);
+if (typeof store.get('booth', '') !== 'string') store.del('booth'); // 后台的开单页有一版把商品存进了这里，会让下单一直失败：发现了就清掉
 if (url.get('k')) store.set('booth', url.get('k').slice(0, 40));
 if (/^\d+$/.test(url.get('e') || '')) { S.event = Number(url.get('e')); store.set('event', S.event); }
 if (location.search) history.replaceState(history.state, '', location.pathname + location.hash);
