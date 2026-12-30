@@ -121,6 +121,29 @@ export function createCatalog(db, events) {
     if (!Array.isArray(ids) || ids.length > 5000 || !ids.every(isId)) throw bad('排序数据不正确');
     db.tx(() => ids.forEach((id, i) => db.run('UPDATE products SET sort=? WHERE id=?', ids.length - i, id)));
   }
+  /** 一次改一批。全成或全不成；每件都换新的修改时间，正开着编辑框的人保存时会被提醒 */
+  function bulk(b) {
+    if (!Array.isArray(b.ids) || !b.ids.length || b.ids.length > 1000 || !b.ids.every(isId)) throw bad('一次最多改 1000 件');
+    const now = Date.now(), int = (v, lo, hi, n) => { if (!Number.isSafeInteger(v) || v < lo || v > hi) throw bad(`${n}不正确`); return v; };
+    return db.tx(() => {
+      const l = [...new Set(b.ids)].map((id) => db.get("SELECT * FROM products WHERE id=? AND status<>'deleted'", id)).filter(Boolean), each = (fn) => { for (const p of l) { fn(p); db.run('UPDATE products SET updated_at=? WHERE id=?', now, p.id); } return l.length; };
+      const skus = (p) => db.all('SELECT id, price FROM skus WHERE product_id=? AND deleted=0', p.id);
+      switch (b.do) {
+        case 'status': if (!['on', 'off'].includes(b.value)) throw bad('状态不正确'); return each((p) => setStatus(p.id, b.value));
+        case 'delete': return each((p) => { setStatus(p.id, 'deleted'); db.run('DELETE FROM event_skus WHERE sku_id IN (SELECT id FROM skus WHERE product_id=?)', p.id); });
+        case 'category': { const c = text(b.value, '分类', 12); return each((p) => db.run('UPDATE products SET category=? WHERE id=?', c, p.id)); }
+        case 'online': if (typeof b.value !== 'boolean') throw bad('开关不正确'); return each((p) => db.run('UPDATE products SET online=? WHERE id=?', b.value ? 1 : 0, p.id));
+        case 'limit': { const n = int(b.value, 0, 99, '限购数量'); return each((p) => db.run('UPDATE products SET buy_limit=? WHERE id=?', n, p.id)); }
+        case 'join': { events.get(b.event); const n = b.stock === undefined || b.stock === null ? undefined : int(b.stock, 0, 1e6, '库存'); return each((p) => { for (const k of skus(p)) events.putStock(b.event, k.id, n); }); }
+        case 'leave': { events.get(b.event); return each((p) => { for (const k of skus(p)) db.run('DELETE FROM event_skus WHERE event_id=? AND sku_id=?', b.event, k.id); }); }
+        case 'price': { // set 都改成；add 加减几分；rate 乘以百分之几，四舍五入到角
+          const v = int(b.value, b.mode === 'add' ? -1e8 : 0, b.mode === 'rate' ? 1000 : 1e8, '价格'), to = { set: () => v, add: (x) => x + v, rate: (x) => Math.round(x * v / 1000) * 10 }[b.mode]; if (!to) throw bad('改价方式不正确');
+          return each((p) => { for (const k of skus(p)) { const n = k.price === 0 && b.mode !== 'set' ? 0 : to(k.price); if (n < 0 || n > 1e8) throw bad(`「${p.name}」改完价格不对，没有改动任何商品`); db.run('UPDATE skus SET price=? WHERE id=?', n, k.id); } }); // 无料还是无料
+        }
+        default: throw bad('不认识的操作');
+      }
+    });
+  }
   /** 一张图建一个商品草稿：下架状态、价格待填 */
   function drafts(list) {
     if (!Array.isArray(list) || !list.length || list.length > 100) throw bad('一次最多 100 张');
@@ -133,5 +156,5 @@ export function createCatalog(db, events) {
     WHERE x.stock IS NOT NULL AND k.deleted=0 AND p.status='on' AND ${OPEN}`, today()).map((r) => [`${r.e}:${r.s}`, r.n]));
   const lowStock = (n, scope = null) => db.all(`SELECT p.id, p.name, k.spec_name AS spec, x.stock, e.name AS event FROM event_skus x JOIN events e ON e.id=x.event_id JOIN skus k ON k.id=x.sku_id JOIN products p ON p.id=k.product_id
     WHERE x.stock IS NOT NULL AND x.stock<=? AND k.deleted=0 AND p.status='on' AND ${OPEN}${scope ? ` AND e.id IN (${scope.map(Number).join(',') || '-1'})` : ''} ORDER BY x.stock, p.id LIMIT 20`, n, today());
-  return { list, get, save, setStatus, nextDue, publishDue, reorder, drafts, stocks, lowStock };
+  return { list, get, save, setStatus, nextDue, publishDue, reorder, bulk, drafts, stocks, lowStock };
 }

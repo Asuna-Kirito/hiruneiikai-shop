@@ -1,11 +1,12 @@
 /* 账号：超级管理员管所有人；管理员只能管取货员和场次负责人。新建时随机生成密码，只显示这一次 */
-import { $, html, icon, put, raw, when } from '/js/lib/dom.js';
+import { $, html, icon, patch, put, raw, when } from '/js/lib/dom.js';
 import { ask, busy, copy, toast } from '/js/lib/ui.js';
-import { api, can, ctx, dayText, fail, field, input, loadEvents, panel, popup, route, stop, view } from '/admin/js/core.js';
+import { api, can, ctx, dayText, fail, field, input, loadEvents, opts, panel, popup, route, stop, view } from '/admin/js/core.js';
+import { ua } from '/admin/js/me.js';
 
 const LOCAL = ['staff', 'lead'];
 const ROLES = { staff: ['取货员', '查取件码、点取货。看不到邮箱和营业额'], lead: ['场次负责人', '自己那几场的订单、缺货、取消、库存、数据、导出。看不到别的场次'], admin: ['管理员', '全部场次的订单、商品、展会、主页、数据，也能开前两种账号'], super: ['超级管理员', '再加上管理员账号、邮箱服务、操作记录'] };
-let list = [];
+let list = []; const f = { q: '', role: '' };
 export async function pageUsers(b) {
   try { [list] = await Promise.all([api('GET', '/api/admin/users').then((r) => r.users), loadEvents()]); } catch (e) { return fail(e); }
   if (route().a !== 'users') return;
@@ -13,10 +14,22 @@ export async function pageUsers(b) {
   if (b) edit(b);
 }
 const evName = (id) => ctx.events.find((e) => e.id === id)?.name;
+const expired = (u) => u.expiresOn && u.expiresOn < dayText(Date.now()), soon = (u) => u.expiresOn && !expired(u) && u.expiresOn <= dayText(Date.now() + 3 * 864e5);
+/** 多久以前。只说个大概，不用算到秒 */
+const ago = (t) => { const m = Math.floor((Date.now() - t) / 6e4); return m < 6 ? '刚刚' : m < 60 ? `${m} 分钟前` : m < 1440 ? `${Math.floor(m / 60)} 小时前` : m < 43200 ? `${Math.floor(m / 1440)} 天前` : when(t).slice(0, 10); };
+const stateOf = (u) => (u.disabled ? ['no', '已停用'] : expired(u) ? ['no', `${u.expiresOn} 到期了`] : u.online ? ['on', '在线'] : !u.ready ? ['', '还没设密码'] : u.seenAt ? ['', `${ago(u.seenAt)}来过`] : ['', '没登录过']);
+const hide = (e) => e.replace(/^(.)(.*?)(.?)@/, (_, x, m, z) => `${x}${m ? '***' : ''}${z}@`);
+/** 有人上线、离开时只更新这一页，正开着编辑框就先不动 */
+export async function people() { if (route().a !== 'users' || route().b || $('dialog[open]')) return; try { list = (await api('GET', '/api/admin/users')).users; } catch { return; } if (route().a === 'users') draw(); }
 function draw() {
-  put(view, html`<div class="head"><h1>账号</h1><a class="btn sm" href="#/users/new">${icon('plus')}新增</a></div><div class="people">${list.map((u) => html`<article class="box ${u.disabled ? 'off' : ''}"><header><b>${u.name || u.username}</b><em class="${u.role}">${ROLES[u.role][0]}</em></header>
-    <p>登录名　<span class="sel">${u.username}</span>${u.email && html`<br><span class="sel">${u.email}</span>`}</p>${u.events && html`<p>${u.events.map(evName).filter(Boolean).join('、') || '没有指定展会'}</p>`}<p class="mute">${u.disabled ? '已停用' : u.expiresOn && u.expiresOn < dayText(Date.now()) ? `${u.expiresOn} 到期了` : !u.ready ? '还没设密码' : u.loginAt ? `上次登录 ${when(u.loginAt).slice(5)}` : '没登录过'}${u.expiresOn && u.expiresOn >= dayText(Date.now()) && `　用到 ${u.expiresOn}`}</p>
-    <footer><a class="btn soft sm" href="#/users/${u.id}">编辑</a>${!u.disabled && u.id !== ctx.me.id && html`<button class="btn soft sm" data-act="u-link" data-id="${u.id}">${icon('key')}重置密码</button>`}</footer></article>`)}</div>`);
+  if (!$('#ulist')) { put(view, html`<div class="head"><h1>账号</h1><a class="btn sm" href="#/users/new">${icon('plus')}新增</a></div><div class="filters" id="uf"><input data-r="q" type="search" placeholder="名字、登录名" aria-label="搜索账号" value="${f.q}"><select data-r="role" aria-label="看哪些">${opts([['', '所有人'], ['on', '在线的'], ...Object.entries(ROLES).map(([k, [n]]) => [k, n]), ['off', '停用和到期的']], f.role)}</select><span class="mute" id="un"></span></div><div class="people" id="ulist"></div>`); $('#uf').oninput = (e) => { f[e.target.dataset.r] = e.target.value; draw(); }; }
+  const k = f.q.trim().toLowerCase(), off = (u) => u.disabled || expired(u), l = list.filter((u) => (!k || (u.name + ' ' + u.username).toLowerCase().includes(k)) && (!f.role || (f.role === 'on' ? u.online : f.role === 'off' ? off(u) : u.role === f.role))).sort((a, b) => off(a) - off(b) || b.online - a.online), on = list.filter((u) => u.online).length, tired = list.filter(soon).length;
+  put($('#un'), html`共 ${list.length} 个，在线 ${on}${tired > 0 && html`，<b class="bad">${tired} 个三天内到期</b>`}`);
+  patch($('#ulist'), l.length ? html`${l.map((u) => { const [c, say] = stateOf(u), me = u.id === ctx.me.id; return html`<article class="box ${off(u) ? 'off' : ''}" data-id="${u.id}"><header><i class="lamp ${c}" aria-hidden="true"></i><b>${u.name || u.username}${me && html`<small>我</small>`}</b><em class="${u.role}">${ROLES[u.role][0]}</em></header>
+    <p><span class="st-u ${c}">${say}</span>${u.devices > 0 && html`<button class="lnk" data-act="u-dev" data-id="${u.id}">${u.devices} 台设备登录着</button>`}</p>
+    <p class="mute">${u.did ? `最近：${u.did.action}，${ago(u.did.at)}` : '还没做过什么'}${u.took > 0 && `　今天取货 ${u.took} 笔`}</p>${u.events && html`<p>${u.events.map(evName).filter(Boolean).join('、') || '没有指定展会'}</p>`}
+    <p class="mute">登录名 <span class="sel">${u.username}</span>${u.email ? html`　${hide(u.email)}` : u.role !== 'staff' && '　没留找回邮箱'}${u.expiresOn && !expired(u) && html`<br><span class="${soon(u) ? 'bad' : ''}">用到 ${u.expiresOn}</span>`}</p>
+    <footer><a class="btn soft sm" href="#/users/${u.id}">编辑</a>${!me && html`<button class="btn soft sm" data-act="u-more" data-id="${u.id}">${icon('more')}管理</button>`}</footer></article>`; })}` : html`<p class="mute">没有找到</p>`);
 }
 function edit(id) {
   const src = list.find((x) => x.id === Number(id)), self = src?.id === ctx.me.id;
@@ -58,7 +71,18 @@ async function showLink(u, link) {
   const url = location.origin + link.path;
   if (await ask({ title: '把链接发给对方', ok: '复制链接', cancel: '关闭', body: html`${u.name || u.username} 打开后自己设密码。${link.minutes >= 60 ? `${link.minutes / 60} 小时` : `${link.minutes} 分钟`}内有效，只能用一次。<br><span class="sel link-url">${url}</span>` })) copy(url, '链接已复制');
 }
+const find = (b) => list.find((x) => x.id === Number(b.dataset.id)), nameOf = (u) => u.name || u.username;
+async function kick(u) { try { const { kicked } = await api('POST', `/api/admin/users/${u.id}/kick`, {}); toast(kicked ? `${nameOf(u)} 的 ${kicked} 台设备都退出了` : '本来就没登录着'); await pageUsers(); } catch (e) { fail(e); } }
 export const userActs = {
+  /** 登录着的设备：只写是什么设备、什么时候用过，不显示 IP */
+  async 'u-dev'(b) {
+    const u = find(b); let l; try { l = (await api('GET', `/api/admin/users/${u.id}/devices`)).devices; } catch (e) { return fail(e); }
+    const d = popup('doc', html`<h2>${nameOf(u)} 登录着的设备</h2><ul class="kvs">${l.map((x) => html`<li><span>${ua(x.agent)}</span><span>${ago(x.seenAt)}用过</span></li>`)}</ul>${u.id !== ctx.me.id && html`<div class="why"><button class="btn soft" data-r="kick">全部退出</button></div>`}`); d.addEventListener('click', (e) => { if (e.target.closest('[data-r=kick]')) { d.close(); kick(u); } });
+  },
+  'u-more'(b) {
+    const u = find(b), d = popup('doc', html`<h2>${nameOf(u)}</h2><div class="why stack">${u.devices > 0 && html`<button class="btn soft" data-r="kick">让 TA 下线，要重新登录</button>`}${!u.disabled && html`<button class="btn soft" data-r="pass">${icon('key')}重置密码</button>`}<button class="btn ${u.disabled ? '' : 'warn'}" data-r="off">${u.disabled ? '重新启用' : '停用，马上退出登录'}</button></div>`);
+    d.addEventListener('click', async (e) => { const r = e.target.closest('[data-r]')?.dataset.r; if (!r) return; d.close(); if (r === 'kick') return kick(u); if (r === 'pass') return userActs['u-link'](b); try { await api('PATCH', '/api/admin/users/' + u.id, { disabled: !u.disabled }); toast(u.disabled ? '可以登录了' : '已停用'); await pageUsers(); } catch (x) { fail(x); } });
+  },
   'u-link'(b) {
     const u = list.find((x) => x.id === Number(b.dataset.id)), d = popup('doc', html`<h2>重置 ${u.name || u.username} 的密码</h2><p class="mute">对方会从所有设备退出登录。</p><div class="why stack"><button class="btn" data-r="pw">生成一个随机密码</button><button class="btn soft" data-r="link">给一条链接，让对方自己设</button></div>`);
     d.addEventListener('click', (e) => { const r = e.target.closest('[data-r]'); if (r) busy(r, async () => { try { if (r.dataset.r === 'pw') { const { password } = await api('POST', `/api/admin/users/${u.id}/password`, {}); d.close(); await pageUsers(); showPass(u, password); } else { const { link } = await api('POST', `/api/admin/users/${u.id}/link`, {}); d.close(); showLink(u, link); } } catch (x) { fail(x); } }); });

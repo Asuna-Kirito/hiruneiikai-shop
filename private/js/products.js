@@ -1,14 +1,26 @@
 /* 商品：列表、上下架、排序、编辑。编辑面板分三步：是什么 → 多少钱 → 在哪儿卖 */
 import { $, cost, html, icon, put, raw } from '/js/lib/dom.js';
 import { ask, busy, pic, toast } from '/js/lib/ui.js';
-import { api, cents, ctx, eventBox, fail, field, input, loadEvents, none, opts, panel, popup, route, save as save409, stop, sw, view } from '/admin/js/core.js';
+import { api, cents, ctx, fail, field, input, loadEvents, none, opts, panel, popup, route, save as save409, stop, sw, view } from '/admin/js/core.js';
 import { pickImages, pics } from '/admin/js/pics.js';
 import { store } from '/js/lib/store.js';
 import { sortable } from '/admin/js/sortable.js';
 import { chooseFiles, uploadAll } from '/admin/js/upload.js';
 
 export const goods = { list: [] };
-const f = { q: '', event: '' };
+const SHOWN = { on: '在卖', off: '下架', due: '定时上架', out: '有售罄的', none: '没设置在哪儿卖' }, SORTS = { '': '我排的顺序', new: '最新', name: '名字', low: '价格低到高', high: '价格高到低' };
+const f = { q: '', event: '', show: '', sort: '' }, sel = new Set(), shut = new Set(store.get('pShut', []));
+let flat = store.get('pFlat', false), last = 0; // 不分组；上一个勾的，按住 Shift 勾一片用
+const lowest = (p) => Math.min(...p.skus.map((x) => x.price)), openAt = (p) => ctx.events.filter((e) => p.at[e.id] && !e.ended), groupOf = (p) => p.category || '';
+const isOut = (p) => openAt(p).some((e) => Object.values(p.at[e.id]).some((n) => n === 0));
+function found() {
+  const k = f.q.trim().toLowerCase(), no = /^#?(\d+)$/.exec(k)?.[1], l = goods.list.filter((p) => (!k || String(p.id) === no || [p.name, p.category, ...p.skus.map((x) => x.specName)].join('\n').toLowerCase().includes(k)) && (!f.event || (f.event === 'web' ? p.online : p.at[f.event])) && (!f.show || { on: p.status === 'on', off: p.status === 'off' && !p.onAt, due: p.onAt > 0, out: isOut(p), none: !p.online && !openAt(p).length }[f.show]));
+  return f.sort ? [...l].sort({ new: (a, b) => b.id - a.id, name: (a, b) => a.name.localeCompare(b.name, 'zh'), low: (a, b) => lowest(a) - lowest(b), high: (a, b) => lowest(b) - lowest(a) }[f.sort]) : l;
+}
+/** 分类就是分组：顾客在商店里看到的也是它。顺序按每组第一件排在哪 */
+/** 新建了还没放东西的分类，记在这台设备上，放进第一件就成了真的 */
+let blank = store.get('pNew', []);
+const groups = (l, empty = false) => { const m = new Map(empty ? blank.map((g) => [g, []]) : []); for (const p of l) { const g = groupOf(p); if (!m.has(g)) m.set(g, []); m.get(g).push(p); } return [...m]; };
 export async function loadProducts() { goods.list = (await api('GET', '/api/admin/products')).products; }
 /* 模板：常做的几类先把规格架子搭好，自己的商品也能存成模板 */
 let tpl = null;
@@ -26,22 +38,66 @@ const NAMES = { taobao: '淘宝', pdd: '拼多多', booth: 'BOOTH', amazon: '亚
 export function drawProducts() {
   if (route().a !== 'products') return;
   if (!$('#rows-box')) {
-    put(view, html`<div class="head"><h1>商品</h1><span class="acts"><button class="btn soft sm" data-act="p-bulk">批量传图</button><button class="btn soft sm" data-act="p-tpl">从模板新增</button><a class="btn sm" href="#/products/new">${icon('plus')}新增</a></span></div>
-      <div class="filters" id="pf"></div><div id="rows-box"></div>`);
-    $('#pf').oninput = (e) => { f[e.target.dataset.r] = e.target.value; drawProducts(); };
+    put(view, html`<div class="head"><h1>商品</h1><span class="acts"><button class="btn soft sm" data-act="p-bulk">批量传图</button><button class="btn soft sm" data-act="p-tpl">从模板新增</button><button class="btn soft sm" data-act="g-new">${icon('folder')}新建分类</button><a class="btn sm" href="#/products/new">${icon('plus')}新增</a></span></div>
+      <div class="filters" id="pf"></div><div id="rows-box"></div><div id="bulk"></div>`);
+    $('#pf').oninput = (e) => { const k = e.target.dataset.r; if (!k) return; f[k] = e.target.value; drawProducts(); };
+    $('#rows-box').addEventListener('click', (e) => { const c = e.target.closest('input[data-sel]'); if (!c) return; const id = Number(c.dataset.sel), ids = [...document.querySelectorAll('#rows [data-sel]')].map((x) => Number(x.dataset.sel)); if (e.shiftKey && last && ids.includes(last)) { const [x, y] = [ids.indexOf(last), ids.indexOf(id)].sort((m, n) => m - n); for (const i of ids.slice(x, y + 1)) if (c.checked) sel.add(i); else sel.delete(i); } else if (c.checked) sel.add(id); else sel.delete(id); last = id; marks(); });
   }
-  if (!$('#pf').children.length || !$('#pf').contains(document.activeElement)) put($('#pf'), html`<input data-r="q" type="search" placeholder="搜索" aria-label="搜索商品" value="${f.q}">${eventBox(f.event, '所有地方')}`);
-  const k = f.q.trim().toLowerCase(), list = goods.list.filter((p) => (!k || (p.name + p.category).toLowerCase().includes(k)) && (!f.event || p.at[f.event])), all = !k && !f.event;
-  put($('#rows-box'), list.length ? html`<div class="rows" id="rows">${list.map((p) => row(p, all))}</div>` : none(goods.list.length ? '没有找到' : '还没有商品', !goods.list.length && html`<a class="btn" href="#/products/new">新增第一个</a>`));
-  if (all && $('#rows')) sortable($('#rows'), async (items) => {
-    const ids = items.map((x) => Number(x.dataset.id));
-    goods.list.sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id));
-    try { await api('PUT', '/api/admin/products/order', { ids }); } catch (e) { fail(e); await loadProducts().catch(() => {}); drawProducts(); }
-  });
+  for (const id of sel) if (!goods.list.some((p) => p.id === id)) sel.delete(id);
+  if (!$('#pf').children.length || !$('#pf').contains(document.activeElement)) put($('#pf'), html`<input data-r="q" type="search" placeholder="名字、规格、编号" aria-label="搜索商品" value="${f.q}"><select data-r="event" aria-label="在哪儿卖">${opts([['', '所有地方'], ['web', '网购'], ...ctx.events.map((e) => [e.id, e.name + (e.ended ? '（已结束）' : '')])], f.event)}</select><select data-r="show" aria-label="状态">${opts([['', '全部状态'], ...Object.entries(SHOWN)], f.show)}</select><select data-r="sort" aria-label="排序">${opts(Object.entries(SORTS), f.sort)}</select><button class="btn soft sm" data-act="p-flat" aria-pressed="${String(!flat)}">${icon('folder')}按分类收起来</button>`);
+  else $('[data-act=p-flat]')?.setAttribute('aria-pressed', String(!flat));
+  blank = blank.filter((g) => !goods.list.some((p) => groupOf(p) === g)); const list = found(), some = f.q.trim() || f.event || f.show, drag = !some && !f.sort, on = list.filter((p) => p.status === 'on').length, gs = !flat && !f.sort ? groups(list, drag) : [];
+  const grouped = gs.length > 1 || (gs.length === 1 && gs[0][0] !== ''), shown = grouped ? gs : [['', list]];
+  put($('#rows-box'), list.length ? html`<p class="pcount mute"><label class="check"><input type="checkbox" data-all="*" aria-label="全选">全选</label>${list.length} 件，在卖 ${on}${drag ? '。按住左边的点拖动，能换顺序，也能拖进别的分类；勾了几件，拖一件就一起走' : ''}</p><div class="rows" id="rows">${shown.map(([g, l], i) => html`${grouped && head(g, l, i, shown.length, drag, some)}${!(grouped && shut.has(g) && !some) && l.map((p) => row(p, drag))}`)}</div>`
+    : none(goods.list.length ? '没有找到' : '还没有商品', !goods.list.length && html`<a class="btn" href="#/products/new">新增第一个</a>`));
+  if (drag && $('#rows')) sortable($('#rows'), (items, it) => dropped(it, grouped));
+  marks();
 }
-function row(p, all) {
+const head = (g, l, i, n, drag, some) => html`<div class="pgrp" data-g="${g}" ${raw(drag ? 'data-spot' : '')}><input type="checkbox" data-all="${g}" aria-label="选中「${g || '未分类'}」全部"><button class="fold" data-act="p-fold" data-g="${g}" aria-expanded="${String(!shut.has(g) || !!some)}">${icon('right')}<b>${g || '未分类'}</b><span class="mute">${l.length ? `${l.length} 件` : '空的，把商品拖到这里'}</span></button><span class="do">${drag && html`<button class="ico" data-act="g-move" data-g="${g}" data-d="-1" aria-label="这组往前" title="这组往前" ${raw(i ? '' : 'disabled')}>${icon('up')}</button><button class="ico" data-act="g-move" data-g="${g}" data-d="1" aria-label="这组往后" title="这组往后" ${raw(i < n - 1 ? '' : 'disabled')}><span class="flip">${icon('up')}</span></button>`}<button class="ico" data-act="g-name" data-g="${g}" aria-label="改分类名" title="${g ? '改分类名' : '给它们起个分类'}">${icon('edit')}</button>${g && html`<button class="ico" data-act="g-del" data-g="${g}" aria-label="去掉这个分类" title="去掉这个分类，商品留着">${icon('trash')}</button>`}</span></div>`;
+/** 勾选的样子和底下的操作条，不重画列表 */
+function marks() {
+  for (const c of document.querySelectorAll('#rows [data-sel]')) { c.checked = sel.has(Number(c.dataset.sel)); c.closest('.row').classList.toggle('sel', c.checked); }
+  const l = found(); for (const c of document.querySelectorAll('[data-all]')) { const g = c.dataset.all, m = g === '*' ? l : l.filter((p) => groupOf(p) === g), n = m.filter((p) => sel.has(p.id)).length; c.checked = n > 0 && n === m.length; c.indeterminate = n > 0 && n < m.length; c.onchange = () => { for (const p of m) if (c.checked) sel.add(p.id); else sel.delete(p.id); marks(); }; }
+  put($('#bulk'), sel.size ? html`<div class="bulk goods-bulk"><b class="num">${sel.size}</b>${[['on', '上架'], ['off', '下架'], ['cat', '改分类'], ['event', '展会'], ['price', '改价'], ['more', '更多']].map(([k, n]) => html`<button class="btn soft sm" data-act="b-do" data-k="${k}">${n}</button>`)}<button class="btn warn sm" data-act="b-do" data-k="del">删除</button><button class="ico" data-act="b-none" aria-label="取消选择">${icon('x')}</button></div>` : '');
+}
+/** 拖完：顺序存起来；落到别的分类里的，分类跟着换。拖的是勾着的，就把勾着的一起带过去，排在它后面 */
+async function dropped(it, grouped) {
+  const me = Number(it.dataset.id), team = sel.has(me) && sel.size > 1 ? goods.list.filter((p) => sel.has(p.id) && p.id !== me).map((p) => p.id) : [], was = new Map(goods.list.map((p) => [p.id, groupOf(p)])), order = []; let g = '', to = null;
+  for (const el of $('#rows').children) { if (el.matches('.pgrp')) { g = el.dataset.g; if (shut.has(g)) order.push(...goods.list.filter((p) => groupOf(p) === g && p.id !== me && !team.includes(p.id)).map((p) => p.id)); continue; } const id = Number(el.dataset.id); if (id === me) { to = g; order.push(me, ...team); } else if (!team.includes(id)) order.push(id); }
+  const seen = new Set(order), ids = [...order, ...goods.list.filter((p) => !seen.has(p.id)).map((p) => p.id)], moved = grouped ? [me, ...team].filter((id) => was.get(id) !== to) : [];
+  try { if (moved.length) await api('POST', '/api/admin/products/bulk', { ids: moved, do: 'category', value: to }); await api('PUT', '/api/admin/products/order', { ids }); } catch (e) { fail(e); }
+  if (moved.length) toast(`${moved.length > 1 ? `${moved.length} 件` : ''}移到「${to || '未分类'}」了`); await again();
+}
+const again = async () => { await loadProducts().catch(fail); drawProducts(); };
+/** 批量改一下，说清楚改了几件 */
+async function doBulk(what, said) { const ids = [...sel]; try { const { count } = await api('POST', '/api/admin/products/bulk', { ids, ...what }); toast(`${count} 件${said}`); if (what.do === 'delete') sel.clear(); await again(); return true; } catch (e) { fail(e); return false; } }
+const cats = () => [...new Set(goods.list.map(groupOf).filter(Boolean))];
+const BULK = {
+  async on() { const l = goods.list.filter((p) => sel.has(p.id) && p.skus.some((x) => x.price === 0)); if (l.length && !(await ask({ title: `有 ${l.length} 件价格是 0`, body: '会显示成“无料”', ok: '都上架', cancel: '先改价' }))) return; await doBulk({ do: 'status', value: 'on' }, '上架了'); },
+  off: () => doBulk({ do: 'status', value: 'off' }, '下架了'),
+  async del() { if (await ask({ title: `删除选中的 ${sel.size} 件？`, body: '不能恢复。以前的订单不受影响。只想先不卖，可以下架', ok: '删除', danger: true })) await doBulk({ do: 'delete' }, '删掉了'); },
+  cat() { const d = panel({ title: `${sel.size} 件改分类`, data: { value: '' }, body: (p) => html`${cats().length > 0 && html`<div class="why">${cats().map((c) => html`<button type="button" class="btn soft sm" data-c="${c}">${c}</button>`)}</div>`}${field('分类', input('value', p.value, 'maxlength="12" placeholder="例如 色纸，留空是不分类"'), '顾客在商店里也按它筛选')}`, setup(d, p) { d.addEventListener('click', (e) => { const c = e.target.closest('[data-c]')?.dataset.c; if (c) { p.value = c; $('[name=value]', d).value = c; } }); }, save: (p) => doBulk({ do: 'category', value: p.value.trim() }, p.value.trim() ? `归到「${p.value.trim()}」了` : '不分类了') }); return d; },
+  event() {
+    const evs = ctx.events.filter((e) => !e.ended); if (!evs.length) return toast('还没有展会，先去建一场', true);
+    panel({ title: `${sel.size} 件在哪场卖`, data: { do: 'join', event: String(evs[0].id), stock: '' }, saveText: '确定', body: (p) => html`<div class="roles">${[['join', '加到这一场', '已经在卖的不受影响'], ['leave', '从这一场拿掉', '这场就不卖了，别的场次照旧']].map(([k, n, x]) => html`<label><input type="radio" name="do" value="${k}" ${raw(k === p.do ? 'checked' : '')}><span><b>${n}</b>${x}</span></label>`)}</div>${field('哪一场', html`<select name="event">${opts(evs.map((e) => [e.id, e.name]), p.event)}</select>`)}${field('每个规格带多少', input('stock', p.stock, 'inputmode="numeric" maxlength="6" placeholder="留空：不限，已经填过的不动"'))}`,
+      async save(p) { const v = String(p.stock).trim(), e = evs.find((x) => String(x.id) === p.event); if (p.do === 'join' && v && !/^\d{1,6}$/.test(v)) { toast('数量填整数', true); return false; } return doBulk({ do: p.do, event: Number(p.event), ...(p.do === 'join' && v && { stock: Number(v) }) }, p.do === 'join' ? `加到「${e.name}」了` : `从「${e.name}」拿掉了`); } });
+  },
+  price() {
+    panel({ title: `${sel.size} 件改价`, data: { mode: 'rate', value: '' }, saveText: '改价', body: (p) => html`<div class="roles">${[['rate', '打折、涨价', '填百分之几，90 就是九折'], ['add', '都加减多少元', '填 5 是加 5 元，-5 是减 5 元'], ['set', '都改成同一个价', '所有规格都变成这个价']].map(([k, n, x]) => html`<label><input type="radio" name="mode" value="${k}" ${raw(k === p.mode ? 'checked' : '')}><span><b>${n}</b>${x}</span></label>`)}</div>${field('数字', input('value', p.value, 'inputmode="decimal" maxlength="8"'), '每个规格都改。无料的打折、加减都不动。已经下好的订单按原价')}`,
+      async save(p) { const v = String(p.value).trim(), neg = p.mode === 'add' && v.startsWith('-'), n = p.mode === 'rate' ? (/^\d{1,3}$/.test(v) ? Number(v) : NaN) : cents(v.replace(/^[-+]/, '')) * (neg ? -1 : 1); if (Number.isNaN(n) || (p.mode === 'rate' && !n)) { toast('数字不对', true); return false; } return doBulk({ do: 'price', mode: p.mode, value: n }, '改好价了'); } });
+  },
+  more() {
+    const d = popup('doc', html`<h2>${sel.size} 件</h2><div class="why stack"><button class="btn soft" data-m="web1">打开网购</button><button class="btn soft" data-m="web0">关掉网购</button><button class="btn soft" data-m="limit">每单限购</button><button class="btn soft" data-m="top">排到最前面</button><button class="btn soft" data-m="end">排到最后面</button></div>`);
+    d.addEventListener('click', async (e) => {
+      const m = e.target.closest('[data-m]')?.dataset.m; if (!m) return; d.close(); if (m === 'web1' || m === 'web0') return doBulk({ do: 'online', value: m === 'web1' }, m === 'web1' ? '打开网购了' : '关掉网购了');
+      if (m === 'limit') return panel({ title: '每单限购', data: { n: '' }, body: (p) => field('一单最多几件', input('n', p.n, 'inputmode="numeric" maxlength="2" placeholder="留空为不限"')), save(p) { const n = Number(String(p.n).trim() || 0); if (!Number.isInteger(n) || n < 0) { toast('填整数', true); return false; } return doBulk({ do: 'limit', value: n }, n ? `每单限购 ${n} 件` : '不限购了'); } });
+      const on = goods.list.filter((p) => sel.has(p.id)).map((p) => p.id), off = goods.list.filter((p) => !sel.has(p.id)).map((p) => p.id); try { await api('PUT', '/api/admin/products/order', { ids: m === 'top' ? [...on, ...off] : [...off, ...on] }); toast('排好了'); await again(); } catch (x) { fail(x); }
+    });
+  },
+};
+function row(p, drag) {
   const pr = p.skus.map((s) => s.price), at = ctx.events.filter((e) => p.at[e.id] && !e.ended), links = Object.keys(NAMES).filter((k) => p.links[k]).map((k) => NAMES[k]).concat(p.links.other ? p.links.otherName : []), web = p.online ? links : [];
-  return html`<div class="row ${p.status}" data-id="${p.id}">${all ? html`<button class="grip" data-drag aria-label="拖动排序，也可用方向键">${icon('drag')}</button>` : html`<span></span>`}<a href="#/products/${p.id}">${pic(p.images[0])}</a><a href="#/products/${p.id}"><h3>${p.name}</h3><p><span class="num">${p.status === 'off' && !Math.max(...pr) ? '未定价' : cost(Math.min(...pr))}${Math.max(...pr) > Math.min(...pr) && ' 起'}</span>${p.category && html`<span>${p.category}</span>`}</p>
+  return html`<div class="row ${p.status}" data-id="${p.id}"><label class="pick"><input type="checkbox" data-sel="${p.id}" aria-label="选中 ${p.name}"></label>${drag ? html`<button class="grip" data-drag aria-label="拖动排序，也可用方向键">${icon('drag')}</button>` : html`<span></span>`}<a href="#/products/${p.id}">${pic(p.images[0])}</a><a href="#/products/${p.id}"><h3>${p.name}</h3><p><span class="num">${p.status === 'off' && !Math.max(...pr) ? '未定价' : cost(Math.min(...pr))}${Math.max(...pr) > Math.min(...pr) && ' 起'}</span>${(flat || f.sort) && p.category && html`<span>${p.category}</span>`}<span class="pno">#${p.id}</span></p>
     <p class="tags">${p.onAt > 0 && html`<i class="due">${icon('clock')}${say(p.onAt)} 上架</i>`}${at.map((e) => { const n = Object.values(p.at[e.id]), left = n.every((x) => x !== null) ? n.reduce((a, b) => a + b, 0) : null; return html`<i class="${left === 0 ? 'zero' : ''}">${e.name}${left !== null && html` <b>${left || '售罄'}</b>`}</i>`; })}${web.map((n) => html`<i class="web">${n}</i>`)}${p.online && !links.length && html`<i class="wait">网购，还没填链接</i>`}${!at.length && !p.online && html`<i class="zero">没有设置在哪儿卖</i>`}</p></a><span class="do"><a class="ico" href="#/products/copy-${p.id}" aria-label="复制 ${p.name}" title="复制一个，改改图和价格就行">${icon('copy')}</a>${sw('on', p.status === 'on', '', `data-act="p-toggle" data-id="${p.id}"`)}</span></div>`;
 }
 export async function pageProducts(b) {
@@ -168,6 +224,14 @@ export async function makeDrafts(items) {
   if (route().a === 'products') pageProducts(); else location.hash = '#/products';
 }
 export const productActs = {
+  'p-flat'() { flat = !flat; store.set('pFlat', flat); drawProducts(); },
+  'p-fold'(b) { const g = b.dataset.g; if (shut.has(g)) shut.delete(g); else shut.add(g); store.set('pShut', [...shut]); drawProducts(); },
+  'g-new'() { panel({ title: '新建分类', data: { value: '' }, body: (p) => field('分类名', input('value', p.value, 'maxlength="12" placeholder="例如 色纸"'), sel.size ? `勾着的 ${sel.size} 件会直接放进去` : '建好以后把商品拖进去。顾客在商店里也按它筛选'), saveText: '新建', async save(p) { const g = p.value.trim(); if (!g) { toast('起个名字', true); return false; } if (cats().includes(g) || blank.includes(g)) { toast('已经有这个分类了', true); return false; } flat = false; store.set('pFlat', false); shut.delete(g); if (sel.size) { const ids = [...sel]; await api('POST', '/api/admin/products/bulk', { ids, do: 'category', value: g }); sel.clear(); toast(`${ids.length} 件放进「${g}」了`); return void await again(); } blank = [g, ...blank]; store.set('pNew', blank); Object.assign(f, { q: '', event: '', show: '', sort: '' }); $('#pf').replaceChildren(); drawProducts(); toast('建好了，把商品拖进去'); } }); },
+  async 'g-del'(b) { const g = b.dataset.g, ids = goods.list.filter((p) => groupOf(p) === g).map((p) => p.id); if (ids.length) { if (!(await ask({ title: `去掉分类「${g}」？`, body: `里面的 ${ids.length} 件变成未分类，商品都在`, ok: '去掉' }))) return; try { await api('POST', '/api/admin/products/bulk', { ids, do: 'category', value: '' }); } catch (e) { return fail(e); } } blank = blank.filter((x) => x !== g); store.set('pNew', blank); await again(); },
+  'b-none'() { sel.clear(); marks(); },
+  'b-do': (b) => busy(b, () => BULK[b.dataset.k]()),
+  async 'g-move'(b) { const l = groups(goods.list), i = l.findIndex(([g]) => g === b.dataset.g), j = i + Number(b.dataset.d); if (!l[j]) return; [l[i], l[j]] = [l[j], l[i]]; try { await api('PUT', '/api/admin/products/order', { ids: l.flatMap(([, x]) => x.map((p) => p.id)) }); } catch (e) { fail(e); } await again(); },
+  'g-name'(b) { const g = b.dataset.g, ids = goods.list.filter((p) => groupOf(p) === g).map((p) => p.id); panel({ title: g ? '改分类名' : '起个分类', data: { value: g }, body: (p) => field('分类', input('value', p.value, 'maxlength="12"'), `${ids.length} 件一起改。改成已有的名字就是合并，留空是不分类`), async save(p) { const v = p.value.trim(); if (blank.includes(g)) { blank = blank.map((x) => (x === g ? v : x)).filter(Boolean); store.set('pNew', blank); } if (ids.length) await api('POST', '/api/admin/products/bulk', { ids, do: 'category', value: v }); toast('改好了'); await again(); } }); },
   'p-tpl': (b) => busy(b, pickTpl),
   async 'p-toggle'(b) {
     const p = goods.list.find((x) => x.id === Number(b.dataset.id)), on = b.checked;

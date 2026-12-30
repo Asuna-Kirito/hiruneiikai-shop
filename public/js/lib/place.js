@@ -75,7 +75,8 @@ export function keepIn(page, movers = null, gap = 8) {
   }
   for (const [el, a] of list) {
     let b = el.getBoundingClientRect(); if (!b.width) continue; const room = () => Math.min(1, (r.width - gap * 2) / b.width, (r.height - gap * 2) / b.height); let fit = el.matches(SOLID) ? room() : 1;
-    if (fit < .7 && el.matches('.rib') && !set[el.dataset.p]?.w) { const cs = w.getComputedStyle(el), pad = parseFloat(cs.paddingLeft) * 2, one = el.offsetWidth - pad; el.style.setProperty('--rw', Math.min(one, one * fit / .85 + 4) + 'px'); b = el.getBoundingClientRect(); fit = room(); } // 外语译文特别长：缩太小看不清，还是分成几行 if (fit < 1) { el.style.setProperty('--am', String((parseFloat(el.style.getPropertyValue('--am')) || 1) * fit)); b = el.getBoundingClientRect(); } // 字比画面还大：先缩到放得下
+    if (fit < .7 && el.matches('.rib') && !set[el.dataset.p]?.w) { const cs = w.getComputedStyle(el), pad = parseFloat(cs.paddingLeft) * 2, one = el.offsetWidth - pad; el.style.setProperty('--rw', Math.min(one, one * fit / .85 + 4) + 'px'); b = el.getBoundingClientRect(); fit = room(); } // 外语译文特别长：缩太小看不清，还是分成几行
+    if (fit < 1) { el.style.setProperty('--am', String((parseFloat(el.style.getPropertyValue('--am')) || 1) * fit)); b = el.getBoundingClientRect(); } // 字比画面还大：先缩到放得下
     let dx = 0, dy = 0; if (a) { dx = r.left + a[0] / 100 * r.width - (b.left + b.width / 2); dy = r.top + a[1] / 100 * r.height - (b.top + b.height / 2); }
     const pull = (lo, hi, min, max) => (hi - lo > max - min || lo < min ? min - lo : hi > max ? max - hi : 0); dx += pull(b.left + dx, b.right + dx, r.left + gap, r.right - gap); dy += pull(b.top + dy, b.bottom + dy, r.top + gap, r.bottom - gap);
     if (Math.abs(dx) > .3) el.style.setProperty('--ax', dx + 'px'); if (Math.abs(dy) > .3) el.style.setProperty('--ay', dy + 'px');

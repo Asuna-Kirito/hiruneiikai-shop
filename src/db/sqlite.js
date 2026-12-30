@@ -21,7 +21,11 @@ export function openSqlite(file) {
   } catch (e) { raw.close(); throw e; } // 打不开就把文件放开，别人才能把它换掉
   return wrap(raw);
 }
+/* 被别的程序占住时：第一次等 5 秒，还占着就改成只等 0.1 秒，写的马上报错，看网页的人不受拖累；放开后自动恢复 */
+const LOCKED = /locked|busy/i, WAIT = 5000, QUICK = 100;
 function wrap(raw) {
+  let quick = false; const patience = (short) => { if (quick === short) return; quick = short; raw.exec(`PRAGMA busy_timeout=${short ? QUICK : WAIT}`); };
+  const guard = (fn) => { try { const out = fn(); if (quick) patience(false); return out; } catch (e) { if (LOCKED.test(e.message)) patience(true); throw e; } };
   const cache = new Map();
   const prep = (sql) => {
     let s = cache.get(sql);
@@ -35,22 +39,24 @@ function wrap(raw) {
   return {
     get: (sql, ...p) => prep(sql).get(...p),
     all: (sql, ...p) => prep(sql).all(...p),
-    run: (sql, ...p) => prep(sql).run(...p),
+    run: (sql, ...p) => (depth ? prep(sql).run(...p) : guard(() => prep(sql).run(...p))),
     /** BEGIN IMMEDIATE 一开始就拿写锁，事务内“先查后写”不会被别的进程插队。嵌套调用并入外层 */
     tx(fn) {
       if (depth) return fn();
-      raw.exec('BEGIN IMMEDIATE');
+      try { guard(() => raw.exec('BEGIN IMMEDIATE')); } catch (e) { if (!/within a transaction/.test(e.message)) throw e; raw.exec('ROLLBACK'); raw.exec('BEGIN IMMEDIATE'); } // 上一个事务没收干净：撤掉重来，不能让它一直卡着后面的
       depth = 1;
       try {
         const out = fn();
         raw.exec('COMMIT');
         return out;
       } catch (e) {
-        raw.exec('ROLLBACK');
+        try { raw.exec('ROLLBACK'); } catch { /* 磁盘满这类错误，SQLite 自己已经撤销了 */ }
         throw e;
       } finally { depth = 0; }
     },
     kind: 'sqlite',
+    /** 删掉很多以后空出来多少（字节）、占总数的几成 */
+    spare() { const n = (k) => Object.values(raw.prepare('PRAGMA ' + k).get())[0], free = n('freelist_count'); return { bytes: free * n('page_size'), part: free / Math.max(1, n('page_count')) }; },
     optimize: () => raw.exec('PRAGMA optimize; PRAGMA wal_checkpoint(PASSIVE);'),
     close: () => raw.close(),
   };

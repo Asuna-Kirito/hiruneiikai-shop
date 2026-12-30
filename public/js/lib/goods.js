@@ -42,11 +42,16 @@ export function eachDay(e) {
   const out = [];
   for (let d = Date.parse(e.startsOn); e.startsOn && d <= Date.parse(e.endsOn || e.startsOn) && out.length < 31; d += 864e5) {
     const date = new Date(d).toISOString().slice(0, 10), own = e.days?.find((x) => x.date === date) || {};
-    out.push({ date, booth: own.booth || e.booth, place: own.place || e.place, hours: own.hours || e.hours });
+    out.push({ date, no: out.length + 1, booth: own.booth || e.booth, place: own.place || e.place, hours: own.hours || e.hours });
   }
   return out;
 }
 export const todayText = () => new Date(Date.now() + 288e5).toISOString().slice(0, 10), oneDay = (d, week) => md(d, { month: 'short', day: 'numeric', ...(week && { weekday: 'short' }) });
+/** 好几天的展才分 DAY 几 */
+export const multi = (e) => !!e?.startsOn && e.endsOn > e.startsOn;
+/** 还没过的那几天 */
+export const daysLeft = (e) => (multi(e) ? eachDay(e).filter((x) => x.date >= todayText()) : []);
+export const dayName = (e, date) => { const x = multi(e) && eachDay(e).find((y) => y.date === date); return x ? `DAY ${x.no}` : ''; };
 /** 摊位、地点、时间各一句。每天不一样的：正在开的只说今天，没开始的把几天的都列出来 */
 export function atDay(e, k) {
   if (!e.days?.length) return tx(e[k]);
@@ -54,9 +59,9 @@ export function atDay(e, k) {
   return all.length < 2 ? tx(all[0] || '') : now ? (k === 'booth' ? t('今天') + ' ' : '') + tx(now[k]) : all.map(tx).join(' / ');
 }
 export const eventPlace = (e) => [tx(e.city), atDay(e, 'place'), atDay(e, 'booth')].filter(Boolean).join(' ');
-/** 每天不一样时的一张小表；每天都一样就什么都不画 */
-export const dayTable = (e) => e.days?.length > 0 && html`<ul class="byday">${eachDay(e).map((x) => html`<li ${raw(x.date === todayText() ? 'class="now"' : x.date < todayText() ? 'class="past"' : '')}><time>${oneDay(x.date, true)}</time>${x.booth && html`<b>${tx(x.booth)}</b>`}${[x.hours, x.place].filter(Boolean).map((v) => html`<span>${tx(v)}</span>`)}</li>`)}</ul>`;
+/** 每天不一样时的一张小表，过了的天不再显示；整场都结束了就全列出来。每天都一样就什么都不画 */
+export const dayTable = (e) => { if (!e.days?.length) return ''; const left = daysLeft(e), l = left.length ? left : eachDay(e); return html`<ul class="byday">${l.map((x) => html`<li ${raw(x.date === todayText() ? 'class="now"' : '')}><i>DAY ${x.no}</i><time>${oneDay(x.date, true)}</time>${x.booth && html`<b>${tx(x.booth)}</b>`}${[x.hours, x.place].filter(Boolean).map((v) => html`<span>${tx(v)}</span>`)}</li>`)}</ul>`; };
 /** 时间、地点两行，票据和下单页共用。每天不一样的，下面跟着那张表 */
 export const whenWhere = (e) => (e ? [[t('时间'), [eventDays(e), !e.days?.length && tx(e.hours)].filter(Boolean).join(' ')], [t('地点'), e.days?.length ? html`${tx(e.city)}${dayTable(e)}` : eventPlace(e)]].filter(([, v]) => String(v)) : []);
-export const dayLines = (e) => eachDay(e).map((x) => [oneDay(x.date), x.hours, x.place, x.booth].filter(Boolean).map(tx).join(' '));
+export const dayLines = (e) => (daysLeft(e).length ? daysLeft(e) : eachDay(e)).map((x) => [`DAY ${x.no}`, oneDay(x.date), x.hours, x.place, x.booth].filter(Boolean).map(tx).join(' '));
 export const shortDate = (d) => (d ? d.replaceAll('-', '.') : '');

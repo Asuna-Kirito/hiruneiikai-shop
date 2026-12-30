@@ -240,6 +240,14 @@ sudo bash deploy.sh backup     # 立刻备份
 sudo bash deploy.sh password   # 重置超级管理员密码
 ```
 
+**数据库坏了**（网站起不来，日志里写着 malformed 或 not a database）：先抢救，能读的都捞出来，读不到的用最近的备份补。坏的那份会原样留着。
+
+```bash
+sudo systemctl stop shop
+cd /opt/shop && sudo -u "$(stat -c %U data)" /opt/node/bin/node tools/rescue.js
+sudo systemctl start shop
+```
+
 恢复备份在后台「备份」里点一下就行。网站打不开时用命令（停掉服务后，自检不会把它拉起来）：
 
 ```

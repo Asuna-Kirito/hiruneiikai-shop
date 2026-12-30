@@ -22,13 +22,15 @@ const card = (e) => html`<article class="venue ${e.status} ${e.ended ? 'ended' :
   <h2>${e.name}</h2><p>${eventPlace(e) || '没填地点'}</p><p>${e.days.length ? '每天的摊位或时间不一样' : e.hours}</p><ul><li><b class="num">${e.goods}</b>种商品</li><li><b class="num">${e.pending}</b>笔待取</li></ul>
   <footer>${can('admin') && html`<a class="btn soft sm" href="#/events/${e.id}">编辑</a>`}<button class="btn sm" data-act="e-goods" data-id="${e.id}">选商品</button>${can('admin') && html`<button class="ico" data-act="e-copy" data-id="${e.id}" aria-label="复制一场" title="复制一场">${icon('copy')}</button>${e.post && html`<a class="ico" href="#/posts/${e.post}" aria-label="这场的公告" title="这场的公告">${icon('news')}</a>`}`}<button class="ico" data-act="e-link" data-id="${e.id}" aria-label="复制这场的网址" title="复制网址">${icon('link')}</button>${!e.ended && sw('acc', e.accepting, '接单', `data-act="e-acc" data-id="${e.id}"`)}</footer></article>`;
 
+/** 最近的几场，地点、时间、备注能照搬 */
+const past = () => [...ctx.events].filter((e) => e.place || e.city).sort((a, b) => b.id - a.id).slice(0, 4);
 function edit(id) {
   const src = ctx.events.find((x) => x.id === Number(id));
   if (id !== 'new' && !src) return void (location.hash = '#/events');
   const data = src ? { name: src.name, city: src.city, place: src.place, booth: src.booth, hours: src.hours, note: src.note, startsOn: src.startsOn, endsOn: src.endsOn, on: src.status === 'on', seen: src.updatedAt, byDay: src.days.length > 0, days: Object.fromEntries(src.days.map((x) => [x.date, x])), tell: true } : { name: '', city: '', place: '', booth: '', hours: '', note: '', startsOn: '', endsOn: '', on: true, byDay: false, days: {} };
   panel({
     title: src ? '编辑展会' : '新增展会', data, draft: 'e:' + id,
-    body: (p) => html`<section class="part">${field('展会名称', input('name', p.name, 'maxlength="40" placeholder="例如 CP32"'))}
+    body: (p) => html`<section class="part">${!src && past().length > 0 && html`<div class="why like"><span>照着以前的填</span>${past().map((e) => html`<button type="button" class="btn soft sm" data-like="${e.id}">${e.name}</button>`)}</div>`}${field('展会名称', input('name', p.name, 'maxlength="40" placeholder="例如 CP32"'))}
       <div class="two">${field('开始日期', input('startsOn', p.startsOn, 'type="date"'))}${field('结束日期', input('endsOn', p.endsOn, 'type="date"'), '过了这天，前台自动不再显示')}</div>
       <div class="two">${field('城市', input('city', p.city, 'maxlength="12" placeholder="上海"'))}${field('摊位号', input('booth', p.booth, 'maxlength="30" placeholder="A12"'))}</div>
       ${field('取货地点', input('place', p.place, 'maxlength="80" placeholder="国家会展中心 3 号馆"'))}${field('取货时间', input('hours', p.hours, 'maxlength="40" placeholder="10:00–16:30"'))}${field('备注', input('note', p.note, 'maxlength="200" placeholder="选填，顾客选展会时看得到"'))}<div id="byday"></div>${src?.post && src.status === 'on' && src.startsOn && !src.ended && html`<div class="f">${sw('tell', p.tell, '日期、摊位、时间改了，在公告里记一条')}<small>顾客在公告里看得到从哪改到哪。只是改错别字就关掉</small></div>`}</section>`,
@@ -37,8 +39,9 @@ function edit(id) {
     setup(d, p, keep) {
       /** 好几天的展：打开开关，一天一行。没填的和上面一样 */
       const dates = () => { const a = p.startsOn || p.endsOn, b = p.endsOn || a, out = []; if (a) for (let x = Date.parse(a); x <= Date.parse(b) && out.length < 31; x += 864e5) out.push(new Date(x).toISOString().slice(0, 10)); return out; };
-      const rows = () => { const l = dates(); patch($('#byday', d), l.length > 1 && html`${sw('byDay', p.byDay, '每天的摊位或时间不一样')}${p.byDay && html`<p class="hint">只填不一样的，空着的和上面一样。</p>${l.map((x) => html`<fieldset class="oneday"><legend>${oneDay(x, true)}</legend>${[['booth', '摊位号', p.booth, 30], ['hours', '时间', p.hours, 40], ['place', '地点', p.place, 80]].map(([k, n, same, max]) => html`<label>${n}<input data-day="${x}" data-k="${k}" maxlength="${max}" value="${p.days[x]?.[k] || ''}" placeholder="${same || '没填'}"></label>`)}</fieldset>`)}`}`); };
+      const rows = () => { const l = dates(); patch($('#byday', d), l.length > 1 && html`${sw('byDay', p.byDay, '每天的摊位或时间不一样')}${p.byDay && html`<p class="hint">只填不一样的，空着的和上面一样。</p><div class="daytab"><span></span><b>摊位号</b><b>时间</b><b>地点</b>${l.map((x, i) => html`<span><i class="dayno">DAY ${i + 1}</i>${oneDay(x, true)}</span>${[['booth', '摊位号', p.booth, 30], ['hours', '时间', p.hours, 40], ['place', '地点', p.place, 80]].map(([k, n, same, max]) => html`<input data-day="${x}" data-k="${k}" aria-label="DAY ${i + 1} ${n}" maxlength="${max}" value="${p.days[x]?.[k] || ''}" placeholder="${same || '没填'}">`)}`)}</div>`}`); };
       rows();
+      d.addEventListener('click', (e) => { const o = ctx.events.find((x) => String(x.id) === e.target.closest('[data-like]')?.dataset.like); if (!o) return; for (const k of ['city', 'place', 'hours', 'note']) { p[k] = o[k]; $(`[name=${k}]`, d).value = o[k]; } keep(); rows(); toast('地点和时间填好了，改一下名称、日期、摊位号'); });
       d.addEventListener('input', (e) => { const t = e.target; if (!t.dataset.day) return; (p.days[t.dataset.day] ??= { date: t.dataset.day })[t.dataset.k] = t.value; keep(); });
       d.addEventListener('change', (e) => { if (['startsOn', 'endsOn', 'byDay', 'booth', 'hours', 'place'].includes(e.target.name)) rows(); });
       d.addEventListener('click', async (e) => {
@@ -56,6 +59,7 @@ function edit(id) {
     closed: () => { if (route().a === 'events' && route().b) location.replace('#/events'); },
   });
 }
+const others = (id) => ctx.events.filter((x) => x.id !== id && x.goods > 0).sort((a, b) => b.id - a.id).slice(0, 4);
 /** 勾选这场卖哪些，顺手填带去的数量 */
 async function pickGoods(id) {
   const e = ctx.events.find((x) => x.id === id);
@@ -64,14 +68,14 @@ async function pickGoods(id) {
   const was = new Map(had.map((g) => [g.skuId, g.stock ?? '']));
   panel({
     title: `${e.name} 卖什么`, draft: '', data: { on: goods.list.filter((p) => p.skus.some((s) => was.has(s.id))).map((p) => p.id), stock: Object.fromEntries(was), q: '' },
-    body: () => html`<div class="pick-bar"><input type="search" id="gq" placeholder="搜索" aria-label="搜索商品"><button type="button" class="btn soft sm" data-g="all">全选</button><button type="button" class="btn soft sm" data-g="none">全不选</button></div><p class="hint">勾上就会出现在这一场。数量留空为不限。</p><div id="gl"></div>`,
+    body: () => html`<div class="pick-bar"><input type="search" id="gq" placeholder="搜索" aria-label="搜索商品"><button type="button" class="btn soft sm" data-g="all">全选</button><button type="button" class="btn soft sm" data-g="none">全不选</button></div>${others(id).length > 0 && html`<div class="why like"><span>和这场卖一样的</span>${others(id).map((x) => html`<button type="button" class="btn soft sm" data-same="${x.id}">${x.name}</button>`)}</div>`}<p class="hint">勾上就会出现在这一场。数量留空为不限。</p><div id="gl"></div>`,
     setup(d, p) {
       const list = () => goods.list.filter((x) => !p.q || (x.name + x.category).toLowerCase().includes(p.q.toLowerCase()));
       const show = () => put($('#gl', d), list().map((x) => { const on = p.on.includes(x.id); return html`<div class="spot ${on ? 'on' : ''}"><label class="check"><input type="checkbox" data-p="${x.id}" ${raw(on ? 'checked' : '')}>${pic(x.images[0])}<b>${x.name}</b><span>${x.status === 'off' ? '已下架' : cost(Math.min(...x.skus.map((s) => s.price)))}</span></label>${on && html`<div class="stocks">${x.skus.map((s) => html`<label>${s.specName}<input data-s="${s.id}" inputmode="numeric" maxlength="6" placeholder="不限" value="${p.stock[s.id] ?? ''}"></label>`)}</div>`}</div>`; }));
       show();
       d.addEventListener('input', (ev) => { const t = ev.target; if (t.id === 'gq') { p.q = t.value.trim(); show(); } if (t.dataset.s) p.stock[t.dataset.s] = t.value; });
       d.addEventListener('change', (ev) => { const x = Number(ev.target.dataset.p); if (!x) return; p.on = ev.target.checked ? [...p.on, x] : p.on.filter((y) => y !== x); show(); });
-      d.addEventListener('click', (ev) => { const g = ev.target.closest('[data-g]')?.dataset.g; if (!g) return; const ids = list().map((x) => x.id); p.on = g === 'all' ? [...new Set([...p.on, ...ids])] : p.on.filter((x) => !ids.includes(x)); show(); });
+      d.addEventListener('click', (ev) => { const o = Number(ev.target.closest('[data-same]')?.dataset.same); if (o) { p.on = goods.list.filter((x) => x.at[o]).map((x) => x.id); show(); return toast('勾好了，库存要另外填'); } const g = ev.target.closest('[data-g]')?.dataset.g; if (!g) return; const ids = list().map((x) => x.id); p.on = g === 'all' ? [...new Set([...p.on, ...ids])] : p.on.filter((x) => !ids.includes(x)); show(); });
     },
     async save(p, d) {
       const out = [];

@@ -201,6 +201,7 @@ function assemble({ dataDir, adminUser = 'admin', adminPassword, trustProxy = fa
       for (const d of olds(dataDir)) if (Date.now() - Number(d.slice(7)) > 30 * 864e5) await rm(path.join(dataDir, d), { recursive: true, force: true }); // 导入前的旧数据，留 30 天
       db.sweep?.(); // 换下来超过 30 天的旧库
       if (health.low) faults.add('磁盘快满了', '剩余不到 1 GB');
+      if (db.spare && !closed && new Date(Date.now() + 288e5).getUTCHours() === 4 && pub.clients.size < 5) { const x = db.spare(); if (x.bytes > 20e6 && x.part > .3) await work('compact', { file: dbFile }).catch(() => {}); } // 凌晨四点没人时整理，空得多才做
       db.optimize();
     } catch (e) { if (!closed) { console.error('维护任务失败', e); faults.add('定时整理失败', e.message); } }
   }

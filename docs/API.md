@@ -70,6 +70,8 @@ POST /api/orders        请求头 X-Visitor-Id：浏览器生成的随机 ID（�
 | POST | `/api/admin/upload`，`/upload/:name/thumb?size=s`（或 `xs`），GET `/media?folder=&q=&before=`（`folder` 0 是没分类的，不写是全部；`before` 是上一页最后一张的 `时间_名字`），PATCH `/media/:name` `{original}`，DELETE `/media/:name`，POST `/media/move` `{names, folder}`。上传时 `?folder=` 直接放进文件夹 | |
 | GET POST | `/api/admin/folders` `{name, parent}`，PATCH DELETE `/folders/:id`。删文件夹时里面的东西挪到上一层 | |
 | GET | `/api/admin/feedback?done=1`，PATCH DELETE `/feedback/:id`，POST `/feedback/:id/reply` `{body, mail?, done?}` 发回信，对方没留邮箱时用 `mail` 指定。没开邮箱服务返回 `409 MAIL_OFF` | |
+| POST | `/api/admin/products/bulk` `{ids, do, …}` | 一次改一批，全成或全不成。`do` 是 `status` `category` `online` `limit` `join` `leave` `price` `delete` |
+| GET | `/api/admin/users/:id/devices`，POST `/users/:id/kick`，PATCH `/users/:id` `{disabled}` | 登录着的设备、让人下线、停用 |
 | GET POST | `/api/admin/users`，PUT DELETE `/users/:id`，POST `/users/:id/link` | 超级管理员 |
 | POST | `/api/admin/orders/archive` `{ids, on}` 或 `{all: true, event?}` | 场次负责人 |
 | POST | `/api/admin/orders/delete` `{ids}`，待取的返回 `409 STILL_PENDING` | |

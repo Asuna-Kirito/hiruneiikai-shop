@@ -14,7 +14,7 @@ import { leaveMedia, pageMedia } from '/admin/js/media.js';
 import { updateActs } from '/admin/js/update.js';
 import { pagePosts, postActs, writing } from '/admin/js/posts.js';
 import { feedbackActs, pageFeedback, refreshFeedback } from '/admin/js/feedback.js';
-import { pageUsers, userActs } from '/admin/js/users.js';
+import { pageUsers, people, userActs } from '/admin/js/users.js';
 import { backupActs, pageBackup, uploading } from '/admin/js/backup.js';
 import { askMail, forceChange, meActs, nudge, pageMe } from '/admin/js/me.js';
 import { pageSettings } from '/admin/js/settings.js';
@@ -107,6 +107,7 @@ function connect() {
     liveOrders();
     if (route().a === 'stats' && !statTimer) statTimer = setTimeout(() => { statTimer = 0; if (route().a === 'stats') pageStats(true); }, 1500);
   });
+  es.addEventListener('people', people);
   es.addEventListener('catalog', () => { if ($('dialog[open]')) missed = true; else if (!$('.lift')) relist(); });
   es.addEventListener('feedback', () => { if (can('admin')) refreshFeedback(); });
 }

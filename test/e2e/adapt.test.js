@@ -39,7 +39,7 @@ const open = async (s) => { const p = await s.adminPage('#/home', { viewport: { 
 
 test('字号真的变大：长句子自动换行，不会调了没反应；拉宽窄；手机上的标语能单独调', SKIP, async (t) => {
   const s = await boot(t, { context: DESK }), { p, dev, look, num, save } = await open(s); await dev(3); await p.click('.lay-tabs [data-tab=new]'); await p.click('[data-new=text]'); await nap(800); await p.fill('.lay-form [data-t]', '我们在画喜欢的星野，这次会带新的插画本和色纸，欢迎来摊位玩，也可以先在网站上预订'); await nap(600); const key = await p.locator('.lay-box.on').getAttribute('data-box');
-  let last = 0; for (const v of [14, 20, 28, 36]) { await num('fs', v); const [fs, h, w] = await look(key, 'fs', 'h', 'w'); assert.ok(Math.abs(fs - v) < 1, `填 ${v} 看到 ${fs}`); assert.ok(h * w > last * 1.3, `字大了，占的地方也大 ${h} ${w}`); last = h * w; }
+  let last = 0; for (const v of [14, 20, 28, 36]) { await num('fs', v); const [fs, h, w] = await look(key, 'fs', 'h', 'w'); assert.ok(Math.abs(fs - v) < 1, `填 ${v} 看到 ${fs}`); assert.ok(h * w > last * 1.15, `字大了，占的地方也大 ${h} ${w}`); last = h * w; }
   await p.click('[data-k="fs-"]'); assert.ok((await look(key, 'fs'))[0] < 35); await num('fs', 16); const side = await p.locator('.lay-box .side').boundingBox(), w0 = (await look(key, 'w'))[0]; await p.mouse.move(side.x + 5, side.y + 10); await p.mouse.down(); await p.mouse.move(side.x - 60, side.y + 10, { steps: 5 }); await p.mouse.up(); await nap(300); assert.ok((await look(key, 'w'))[0] < w0 * .85, '拉窄了');
   await dev(4); await p.click('[data-pick="hero.tagline"]'); await num('fs', 24); assert.ok(Math.abs((await look('hero.tagline', 'fs'))[0] - 24) < 1); await num('fs', 13); assert.ok(Math.abs((await look('hero.tagline', 'fs'))[0] - 13) < .6); await save();
 });

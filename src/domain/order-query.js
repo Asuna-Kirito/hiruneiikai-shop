@@ -70,6 +70,18 @@ export function createOrderQuery(db, view) {
       todayPicked: db.get(`SELECT COALESCE(SUM(total_amount),0) n FROM orders WHERE picked_up_at>=?${at}`, since).n,
     };
   }
+  /** 好几天的展，按真正取货的那天看：每天取走多少单、收了多少、卖了哪些，还剩多少没取。看的是整场，不受时间范围影响 */
+  function byDay(event, scope) {
+    if (!isId(event) || (scope && !scope.includes(event))) return null;
+    const e = db.get('SELECT starts_on, ends_on FROM events WHERE id=?', event); if (!e || !(e.ends_on > e.starts_on)) return null;
+    const at = (b) => new Date(b * 864e5).toISOString().slice(0, 10), got = new Map(db.all("SELECT (picked_up_at+28800000)/86400000 b, COUNT(*) n, SUM(total_amount) amount FROM orders WHERE event_id=? AND status='picked_up' GROUP BY b", event).map((r) => [at(r.b), r]));
+    const made = new Map(db.all("SELECT (created_at+28800000)/86400000 b, COUNT(*) n FROM orders WHERE event_id=? AND status<>'cancelled' GROUP BY b", event).map((r) => [at(r.b), r.n]));
+    const sold = Map.groupBy(db.all("SELECT (o.picked_up_at+28800000)/86400000 b, i.name, i.spec, SUM(i.qty) qty, SUM(i.qty*i.price) amount FROM orders o JOIN order_items i ON i.order_id=o.id WHERE o.event_id=? AND o.status='picked_up' GROUP BY b, i.sku_id, i.name, i.spec ORDER BY qty DESC LIMIT 2000", event), (r) => at(r.b));
+    const days = []; for (let t = Date.parse(e.starts_on); t <= Date.parse(e.ends_on) && days.length < 31; t += 864e5) days.push(new Date(t).toISOString().slice(0, 10));
+    const all = [...new Set([...days, ...got.keys()])].sort(), left = db.get("SELECT COUNT(*) n, COALESCE(SUM(total_amount),0) amount FROM orders WHERE event_id=? AND status='pending'", event); // 展期外取走的也列出来，合计才对得上
+    const need = db.all("SELECT i.name, i.spec, SUM(i.qty) qty FROM orders o JOIN order_items i ON i.order_id=o.id WHERE o.event_id=? AND o.status='pending' GROUP BY i.sku_id, i.name, i.spec ORDER BY qty DESC LIMIT 500", event);
+    return { days: all.map((d) => ({ day: d, no: days.indexOf(d) + 1, made: made.get(d) || 0, picked: got.get(d)?.n || 0, got: got.get(d)?.amount || 0, sold: (sold.get(d) || []).map(({ name, spec, qty, amount }) => ({ name, spec, qty, amount })) })), left: { orders: left.n, due: left.amount, need } };
+  }
   /** 统计区间内的走势和排行，按北京时间分桶 */
   function stats({ from, to, event = 0, scope = null }) {
     const hourly = to - from <= 2 * 864e5, step = hourly ? 36e5 : 864e5, at = only(scope, event), oat = at.replaceAll('event_id', 'o.event_id');
@@ -88,7 +100,7 @@ export function createOrderQuery(db, view) {
     const wait = db.get(`SELECT AVG(picked_up_at-created_at) n FROM orders INDEXED BY ix_orders_time WHERE created_at>=? AND created_at<? AND status='picked_up'${at}`, from, to).n;
     const orders = get('pending', 'n') + get('picked_up', 'n'), amount = get('pending', 'amount') + get('picked_up', 'amount');
     return {
-      hourly, step, series, top, places, shows, orders, amount, picked: get('picked_up', 'n'), pickedAmount: get('picked_up', 'amount'), pending: get('pending', 'n'),
+      hourly, step, series, top, places, shows, byDay: byDay(event, scope), orders, amount, picked: get('picked_up', 'n'), pickedAmount: get('picked_up', 'amount'), pending: get('pending', 'n'),
       cancelled: get('cancelled', 'n'), average: orders ? Math.round(amount / orders) : 0, waitMs: Math.round(wait || 0),
     };
   }

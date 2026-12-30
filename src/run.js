@@ -21,7 +21,7 @@ export async function run({ port, host = '0.0.0.0', ...opts }) {
       h.app.note('换上新数据', '原来的数据留了一份，在「备份」里可以换回来');
     } finally { h.busy = false; }
   }
-  await open();
+  try { await open(); } catch (e) { if (/malformed|not a database|corrupt/i.test(e.message)) console.error('数据库文件坏了，网站起不来。抢救办法见 README「数据库坏了」：停掉网站，运行 node tools/rescue.js'); throw e; }
   h.close = () => h.app.close();
   return h;
 }

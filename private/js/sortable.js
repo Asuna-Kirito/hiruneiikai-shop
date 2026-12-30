@@ -8,7 +8,7 @@ export function sortable(box, done) {
     if (!h || e.button || e.target.closest('button:not([data-drag])')) return;
     const it = items().find((x) => x.contains(h));
     let x0 = e.clientX, y0 = e.clientY, on = false, timer = 0;
-    const before = items().indexOf(it), hold = h.dataset.drag === 'hold' && e.pointerType === 'touch', host = scrollerOf(box);
+    const where = () => [...box.children].indexOf(it), before = where(), hold = h.dataset.drag === 'hold' && e.pointerType === 'touch', host = scrollerOf(box);
     const lift = (id) => { on = true; it.classList.add('lift'); try { it.setPointerCapture(id); } catch { /* 手指已经抬起来了 */ } };
     if (hold) timer = setTimeout(() => { timer = 0; holding = true; lift(e.pointerId); navigator.vibrate?.(12); }, 280);
     const move = (m) => {
@@ -28,6 +28,10 @@ export function sortable(box, done) {
           break;
         }
       }
+      for (const h of box.querySelectorAll(':scope > [data-spot]')) { // 拖到小标题上：放进这一组（空的、折叠着的也行）
+        const r = h.getBoundingClientRect(), over = m.clientX > r.left && m.clientX < r.right && m.clientY > r.top && m.clientY < r.bottom; h.classList.toggle('into', over); if (!over || h.nextElementSibling === it) continue;
+        it.style.transform = ''; const a = it.getBoundingClientRect(); h.after(it); const b = it.getBoundingClientRect(); x0 += b.left - a.left; y0 += b.top - a.top;
+      }
       it.style.transform = `translate(${m.clientX - x0}px,${m.clientY - y0}px)`;
       if (host) { const b = host.getBoundingClientRect(), was = host.scrollTop; if (m.clientY < b.top + 50) host.scrollBy(0, -10); else if (m.clientY > b.bottom - 50) host.scrollBy(0, 10); y0 -= host.scrollTop - was; }
       else if (m.clientY < 60) scrollBy(0, -12); else if (m.clientY > innerHeight - 90 && r0.bottom < document.documentElement.scrollHeight) scrollBy(0, 12);
@@ -36,7 +40,8 @@ export function sortable(box, done) {
     const end = () => {
       stop();
       it.classList.remove('lift'); it.style.transform = '';
-      if (on && items().indexOf(it) !== before) done(items());
+      for (const h of box.querySelectorAll(':scope > .into')) h.classList.remove('into');
+      if (on && where() !== before) done(items(), it);
     };
     addEventListener('pointermove', move);
     addEventListener('pointerup', end, { once: true }); addEventListener('pointercancel', end, { once: true });

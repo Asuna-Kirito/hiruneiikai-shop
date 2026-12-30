@@ -12,7 +12,7 @@ import { replyMail } from '../mail/templates.js';
 
 const BIG = 512 * 1024;
 export function adminSiteRoutes({ r, settings, media, feedback, mailer, live, audit, adm, pub, db, limiter, dataDir, backupDir, health, vitals, faults, guard, folders, about }) {
-  r.add('GET', '/api/admin/stream', ({ req, res }) => adm.connect(req, res), 'staff');
+  r.add('GET', '/api/admin/stream', ({ req, res }) => { res.uid = req.user.id; res.sid = req.user.session; adm.connect(req, res); adm.emitSoon('people', 1500); res.on('close', () => adm.emitSoon('people', 1500)); }, 'staff'); // 谁上线、离开，账号页跟着变
   const seen = () => Object.fromEntries(['site', 'follow', 'rules', 'tr', 'poster'].map((k) => [k, settings.rev(k)])), same = (b, k, action) => sameVersion(db, b.seen, settings.rev(k), [action]);
   r.add('GET', '/api/admin/settings', () => ({ site: settings.getSite(), follow: settings.getFollow(), rules: settings.getRules(), poster: settings.getPoster(), pause: settings.getPause(), mail: settings.getMail().on, maint: settings.getMaint(), img: settings.getImg(), privacy: PRIVACY, feedback: feedback.open(), seen: seen() }));
   r.add('PUT', '/api/admin/site', async ({ req }) => { const b = await readJson(req, BIG); same(b, 'site', '发布主页'); const site = settings.saveSite(b); live.siteChanged(); audit(req, '发布主页'); return { site, seen: settings.rev('site') }; });

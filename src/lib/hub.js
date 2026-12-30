@@ -24,6 +24,10 @@ export class Hub {
     this.clients.add(res);
     res.on('close', () => { this.clients.delete(res); const n = this.ips.get(ip) - 1; if (n > 0) this.ips.set(ip, n); else this.ips.delete(ip); });
   }
+  /** 后台用：谁的页面正开着 { 账号: 开着几个 } */
+  who() { const m = new Map(); for (const r of this.clients) if (r.uid) m.set(r.uid, (m.get(r.uid) || 0) + 1); return m; }
+  /** 登录已经失效的，连接也断掉：被停用、被下线的人不该再收到新订单的提示 */
+  prune(alive) { for (const r of this.clients) if (r.sid && !alive(r.sid)) r.end(); }
   emit(event, data = {}) { this.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`); }
   /** 合并短时间内的重复通知，避免连续下单时所有手机反复刷新 */
   emitSoon(event, ms = 600) {

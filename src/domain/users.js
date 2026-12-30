@@ -99,6 +99,16 @@ export function createUsers(db, { envUser, envPassword, limiter, salt, forceChan
   const deviceCookie = (v, secure) => `dev=${v}; Path=/api/admin/login; HttpOnly; SameSite=Strict; Max-Age=31536000${secure ? '; Secure' : ''}`;
   const sessions = (me) => db.all('SELECT token_hash, agent, created_at AS createdAt, seen_at AS seenAt FROM sessions WHERE user_id=? AND expires_at>? ORDER BY seen_at DESC LIMIT 30', me.id, Date.now())
     .map(({ token_hash, ...s }) => ({ ...s, current: token_hash === me.session }));
+  const alive = (h) => !!db.get('SELECT 1 FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires_at>? AND u.disabled=0', h, Date.now());
+  const kick = (id) => { must(id); return Number(db.run('DELETE FROM sessions WHERE user_id=?', id).changes); };
+  /** 每个人登录着几台设备、最近一次在是什么时候、最后做了什么、今天点了多少笔取货。不含 IP */
+  function doings() {
+    const now = Date.now(), day = Math.floor((now + 288e5) / DAY) * DAY - 288e5, by = (l, k) => new Map(l.map((x) => [x[k], x]));
+    const at = by(db.all('SELECT user_id, COUNT(*) n, MAX(seen_at) seen FROM sessions WHERE expires_at>? GROUP BY user_id', now), 'user_id'), did = by(db.all("SELECT who, action, at FROM audit WHERE id IN (SELECT MAX(id) FROM audit WHERE who<>'' GROUP BY who)"), 'who');
+    const top = db.get('SELECT MAX(id) n FROM order_log').n || 0, took = by(db.all("SELECT who, COUNT(*) n FROM order_log WHERE id>? AND at>=? AND action='收款取货' GROUP BY who", top - 50000, day), 'who');
+    return (u) => ({ devices: at.get(u.id)?.n || 0, seenAt: at.get(u.id)?.seen || u.loginAt || 0, did: did.get(u.username) ? { action: did.get(u.username).action, at: did.get(u.username).at } : null, took: took.get(u.name || u.username)?.n || 0 });
+  }
+  function setDisabled(id, on) { if (typeof on !== 'boolean') throw bad('开关不正确'); return db.tx(() => { const u = must(id); db.run('UPDATE users SET disabled=? WHERE id=?', on ? 1 : 0, id); if (on) { db.run('DELETE FROM sessions WHERE user_id=?', id); if (u.role === 'super' && !supers()) throw new HttpError(409, 'LAST_SUPER', '至少留一个能登录的超级管理员'); } return view(row(id)); }); }
   const kickOthers = (me) => Number(db.run('DELETE FROM sessions WHERE user_id=? AND token_hash<>?', me.id, me.session).changes);
 
   /* ---------- 一次性链接与验证码：只存哈希 ---------- */
@@ -225,5 +235,5 @@ export function createUsers(db, { envUser, envPassword, limiter, salt, forceChan
   }
   const byEmail = (e) => db.get("SELECT * FROM users WHERE email<>'' AND email=? AND disabled=0", e);
   const sweep = () => { const n = Date.now(); db.run('DELETE FROM sessions WHERE expires_at<?', n); db.run('DELETE FROM tokens WHERE expires_at<?', n); };
-  return { confirm, login, check, logout, cookie, deviceCookie, sessions, kickOthers, passwordLink, readLink, useLink, issueCode, useCode, list, save, remove, changePassword, givePassword, nudged, setUsername, setName, setEmail, freeEmail, byEmail, sweep };
+  return { confirm, login, check, logout, cookie, deviceCookie, sessions, alive, kick, doings, setDisabled, kickOthers, passwordLink, readLink, useLink, issueCode, useCode, list, save, remove, changePassword, givePassword, nudged, setUsername, setName, setEmail, freeEmail, byEmail, sweep };
 }

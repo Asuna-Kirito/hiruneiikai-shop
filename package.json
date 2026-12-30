@@ -26,6 +26,7 @@
     "start": "node server.js",
     "test": "node --test --test-timeout=60000 test/*.test.js",
     "test:e2e": "node tools/build.js && node --test --test-concurrency=2 --test-timeout=90000 test/e2e/*.test.js",
+    "t": "node tools/test.js",
     "build": "node tools/build.js",
     "backup": "node tools/backup.js",
     "pack": "node tools/pack.js",

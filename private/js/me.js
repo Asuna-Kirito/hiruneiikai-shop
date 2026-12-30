@@ -18,7 +18,7 @@ export async function bindMail(f, call = api) {
   put($('[data-code]', f), field('验证码', input('code', '', 'inputmode="numeric" maxlength="6" autocomplete="one-time-code" required'), `已发到 ${mail}，30 分钟内有效。填好再点一次按钮`)); f.code.dataset.for = mail; f.code.focus();
   return false;
 }
-const ua = (s) => (/iPhone|iPad/.test(s) ? '苹果手机或平板' : /Android/.test(s) ? '安卓手机' : /Mac/.test(s) ? 'Mac' : /Windows/.test(s) ? 'Windows 电脑' : '其他设备') + (/MicroMessenger/.test(s) ? '，微信' : /Edg/.test(s) ? '，Edge' : /Chrome/.test(s) ? '，Chrome' : /Firefox/.test(s) ? '，Firefox' : /Safari/.test(s) ? '，Safari' : '');
+export const ua = (s) => (/iPhone|iPad/.test(s) ? '苹果手机或平板' : /Android/.test(s) ? '安卓手机' : /Mac/.test(s) ? 'Mac' : /Windows/.test(s) ? 'Windows 电脑' : '其他设备') + (/MicroMessenger/.test(s) ? '，微信' : /Edg/.test(s) ? '，Edge' : /Chrome/.test(s) ? '，Chrome' : /Firefox/.test(s) ? '，Firefox' : /Safari/.test(s) ? '，Safari' : '');
 export async function pageMe() {
   let r;
   try { r = await api('GET', '/api/admin/me'); } catch (e) { return fail(e); }

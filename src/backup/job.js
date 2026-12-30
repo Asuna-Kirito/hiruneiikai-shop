@@ -50,6 +50,8 @@ const JOBS = {
   },
   /** 体检：从头到尾读一遍，硬盘悄悄坏掉也能早发现。只读，不挡下单 */
   async verify({ file, url }) { const t = performance.now(); if (url) { const c = await connect(url, pointer(path.dirname(file))); try { return { result: await verify(c), ms: Math.round(performance.now() - t) }; } finally { await c.end(); } } const db = new DatabaseSync(file, { readOnly: true }); try { db.exec('PRAGMA busy_timeout=10000'); return { result: db.prepare('PRAGMA quick_check(3)').all().map((x) => Object.values(x)[0]).join('；'), ms: Math.round(performance.now() - t) }; } finally { db.close(); } },
+  /** 把删掉的数据空出来的地方还给磁盘 */
+  compact({ file }) { const d = new DatabaseSync(file); try { d.exec('PRAGMA busy_timeout=3000; VACUUM; PRAGMA wal_checkpoint(TRUNCATE);'); return {}; } finally { d.close(); } },
   /** 从服务器上的某一份备份恢复 */
   stage({ from, dir }) {
     rmSync(dir, { recursive: true, force: true }); mkdirSync(path.join(dir, 'uploads'), { recursive: true });

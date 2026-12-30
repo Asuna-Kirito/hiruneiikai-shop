@@ -18,9 +18,11 @@ export function adminGoodsRoutes({ r, db, catalog, events, posts, settings, live
   r.add('POST', '/api/admin/products', async ({ req }) => { const product = catalog.save(null, await readJson(req, BIG)); live.catalogChanged(); audit(req, '新增商品', product.name + timed(product)); return { product }; });
   r.add('POST', '/api/admin/products/drafts', async ({ req }) => { const products = catalog.drafts((await readJson(req, BIG)).items); live.catalogChanged(); audit(req, '批量新增', `${products.length} 个`); return { products }; });
   r.add('PUT', '/api/admin/products/order', async ({ req }) => { catalog.reorder((await readJson(req, BIG)).ids); live.catalogChanged(); return { ok: true }; });
+  const DID = { status: (b) => (b.value === 'on' ? '上架' : '下架'), delete: () => '删除', category: (b) => `分类改成「${b.value || '未分类'}」`, online: (b) => (b.value ? '打开网购' : '关掉网购'), limit: (b) => `每单限购 ${b.value || '不限'}`, join: (b) => `加到「${events.get(b.event).name}」`, leave: (b) => `从「${events.get(b.event).name}」拿掉`, price: (b) => `改价 ${b.mode === 'rate' ? b.value + '%' : (b.mode === 'add' && b.value > 0 ? '+' : '') + b.value / 100}` };
+  r.add('POST', '/api/admin/products/bulk', async ({ req }) => { const b = await readJson(req, BIG), count = catalog.bulk(b); live.catalogChanged(); audit(req, '批量改商品', `${count} 件，${DID[b.do](b)}`); return { count }; });
   r.add('PUT', '/api/admin/products/:id', async ({ req, params }) => {
     const b = await readJson(req, BIG), id = Number(params.id), old = catalog.get(id);
-    sameVersion(db, b.seen, old.updatedAt, ['编辑商品', '改价', '上架', '下架'], old.name);
+    sameVersion(db, b.seen, old.updatedAt, ['编辑商品', '改价', '上架', '下架', '批量改商品'], old.name);
     const product = catalog.save(id, b); live.catalogChanged();
     const moved = product.skus.flatMap((k) => { const o = old.skus.find((x) => x.id === k.id); return o && o.price !== k.price ? [`${k.specName} ${o.price / 100}→${k.price / 100}`] : []; });
     audit(req, moved.length ? '改价' : '编辑商品', [product.name, ...moved].join(' ') + (product.onAt !== old.onAt ? timed(product) : ''));

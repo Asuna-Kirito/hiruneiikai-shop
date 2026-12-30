@@ -5,7 +5,7 @@ import { swap } from '/js/lib/motion.js';
 import { conf, hd } from '/js/lib/site.js';
 import { far } from '/js/lib/far.js';
 import { pic, small } from '/js/lib/ui.js';
-import { atDay, dayTable, eventDays, eventPlace, linksOf, soldOut, tile } from '/js/lib/goods.js';
+import { atDay, dayName, dayTable, todayText, eventDays, eventPlace, linksOf, soldOut, tile } from '/js/lib/goods.js';
 import { t, tx } from '/js/lib/i18n.js';
 import { changed, countOf, event, FAV, getEditing, getFav, inMode, keepFilter, modeOf, onCart, PATHS, product, S, setEvent } from '/js/shop/state.js';
 import { close, empty, fill, go, onPathLink, page, title } from '/js/shop/sheet.js';
@@ -21,7 +21,7 @@ export function drawHead() {
   if (!$('.hd', $('#band'))) { put($('#band'), hd(t('商店'), 'SHOP')); const top = conf.site.slides?.[0]?.image; if (top) $('#band').style.setProperty('--band', `url("${far(small(top))}")`); $('.hd', $('#band')).classList.add('in'); }
   document.title = tx(conf.site.name);
   // 场次条：只有一场、又没填时间地点时不显示，免得和左边的“现场取货”重复
-  const info = e ? [eventDays(e), eventPlace(e), atDay(e, 'hours')].filter(Boolean) : [];
+  const day = e && dayName(e, todayText()), info = e ? [eventDays(e), day && `${t('今天')} ${day}`, eventPlace(e), atDay(e, 'hours')].filter(Boolean) : [];
   put($('#place'), S.mode === 'pickup' && e && (multi || info.length) ? html`${icon('pin')}<b>${tx(e.name)}</b><span>${info.map((x) => html`<i>${x}</i> `)}</span>${multi && html`<button data-act="events">${t('换一场')}</button>`}` : ''); $('#place').hidden = !$('#place').innerHTML;
   if (document.activeElement?.id === 'q') return drawChips();
   put($('#tools'), html`<div class="seg" role="tablist" aria-label="${t('购买方式')}">${[['pickup', t('现场取货')], ['online', t('网购')]].map(([k, n]) => html`<a role="tab" href="${PATHS[k]}#/" aria-selected="${String(S.mode === k)}" class="${edit && k !== 'pickup' ? 'off' : ''}">${n}</a>`)}</div>
