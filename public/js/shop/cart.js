@@ -57,7 +57,7 @@ export function drawCart() {
     put($('[data-sub]', li), yuan(l.sub)); const el = $('[data-note]', li); if (el.dataset.s !== String(note)) { el.dataset.s = String(note); put(el, note); }
   });
   drawSteps(ul);
-  patch($('.cart-foot', box), html`<button class="bagbox" data-act="cart-toggle" aria-label="${t('购物车')} ${n}" aria-expanded="${String(up)}">${icon('bag')}<span class="dot">${n}</span></button><div class="sum"><small>${t('共 {n} 件', { n })}</small><b class="num">${yuan(total())}</b></div><button class="btn ${lock.busy ? 'busy' : ''}" data-act="checkout" ${raw(!n || blocked() || lock.busy ? 'disabled' : '')}>${paused() ? t('暂停接单') : e ? t('去保存') : t('去结算')}</button>`);
+  patch($('.cart-foot', box), html`<button class="bagbox" data-act="cart-toggle" aria-label="${t('购物车')} ${n}" aria-expanded="${String(up)}">${icon('bag')}<span class="dot">${n}</span></button><div class="sum"><small>${t('共 {n} 件', { n })}</small><b class="num">${yuan(total())}</b></div><a class="to-mine" href="#/orders" aria-label="${t('我的订单')}">${icon('slip')}<small>${t('订单')}</small></a><button class="btn ${lock.busy ? 'busy' : ''}" data-act="checkout" ${raw(!n || blocked() || lock.busy ? 'disabled' : '')}>${paused() ? t('暂停接单') : e ? t('去保存') : t('去结算')}</button>`);
   if (had >= 0 && n !== had) bump($('.bagbox .dot', box));
   had = n;
 }

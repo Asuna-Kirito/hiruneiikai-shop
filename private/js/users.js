@@ -42,6 +42,7 @@ function draw() {
 async function moved(_, it) { let h = it; while ((h = h.previousElementSibling) && !h.matches('.pgrp')); const u = list.find((x) => x.id === Number(it.dataset.id)), g = h?.dataset.g || ''; if (u && u.team !== g) await some([u.id], { do: 'team', value: g }, `${nameOf(u)} ${g ? `放进「${g}」` : '移出分组'}了`); else draw(); }
 async function some(ids, what, said) { try { const { count } = await api('POST', '/api/admin/users/bulk', { ids, ...what }); toast(typeof said === 'function' ? said(count) : said); await pageUsers(); return true; } catch (e) { fail(e); draw(); return false; } }
 function edit(id) {
+  const mine = location.hash;
   const src = list.find((x) => x.id === Number(id)), self = src?.id === ctx.me.id;
   if (id !== 'new' && !src) return void (location.hash = '#/users');
   const evs = ctx.events.filter((e) => !e.ended || src?.events?.includes(e.id));
@@ -68,7 +69,7 @@ function edit(id) {
       toast('已保存'); await pageUsers();
       if (r.password) setTimeout(() => showPass(r.user, r.password, r.link), 50);
     },
-    closed: () => { if (route().a === 'users' && route().b) location.replace('#/users'); },
+    closed: () => { if (location.hash === mine && route().b) location.replace('#/users'); }, // 已经去了别处就不动
   });
 }
 /** 密码在库里只存哈希，关掉这个框就再也看不到了 */

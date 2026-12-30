@@ -1,5 +1,5 @@
 /* 商店主体：取货/网购切换、选展会、分类搜索排序、商品格、页码 */
-import { $, $$, cost, html, icon, patch, patchSelf, put, raw } from '/js/lib/dom.js';
+import { $, $$, html, icon, patch, patchSelf, put, raw } from '/js/lib/dom.js';
 import { store } from '/js/lib/store.js';
 import { swap } from '/js/lib/motion.js';
 import { conf, hd } from '/js/lib/site.js';
@@ -13,7 +13,7 @@ import { drawSteps, step } from '/js/shop/steps.js';
 
 const SIZE = 20, SORTS = { '': '推荐', new: '最新', low: '价格低', high: '价格高' };
 const view = $('#view');
-let openSpec = 0, city = '', shown = ''; // shown：上次画的是哪一批，变了才播动画
+let city = '', shown = ''; // shown：上次画的是哪一批，变了才播动画
 
 /* ---------- 头部：标题带放动画；工具条左边切换和分类，右边搜索、排序、我的订单 ---------- */
 export function drawHead() {
@@ -67,9 +67,8 @@ function extra(p, fav) {
   }
   if (soldOut(p, S.event)) return like;
   if (p.skus.length === 1) return html`${like}<div class="quick">${step(p.skus[0].id, tx(p.name))}</div>`;
-  return html`${like}<div class="quick"><button class="spec" data-act="spec" data-id="${p.id}" data-keep="${p.id}" aria-expanded="${String(openSpec === p.id)}"></button></div>${openSpec === p.id && html`<div class="specs">${specs(p)}</div>`}`;
+  return html`${like}<div class="quick"><button class="spec" data-act="spec" data-id="${p.id}" data-keep="${p.id}" aria-haspopup="dialog"></button></div>`;
 }
-const specs = (p) => html`<ul>${p.skus.map((s) => html`<li><span>${s.image && pic(s.image)}${tx(s.specName)}<b class="num">${cost(s.price)}</b></span>${step(s.id, `${tx(p.name)} ${tx(s.specName)}`)}</li>`)}</ul>`;
 const card = (p, fav = new Set(getFav()), i = 9) => tile(p, { first: i < 4, out: S.mode === 'pickup' && soldOut(p, S.event), extra: extra(p, fav), href: '#/p/' + p.id });
 function drawSpecs() { // 多规格的按钮上显示这件商品一共加了几件
   for (const b of $$('.spec', view)) { const n = countOf(Number(b.dataset.id)); if (b.dataset.n === String(n)) continue; b.dataset.n = n; put(b, html`${t('选规格')}${n > 0 && html`<span class="dot">${n}</span>`}`); }
@@ -104,7 +103,6 @@ export function drawList(dir = 1) {
   const hit = matches(), pages = Math.max(1, Math.ceil(hit.length / SIZE)), fav = new Set(getFav());
   S.page = Math.min(Math.max(1, S.page), pages);
   const now = hit.slice((S.page - 1) * SIZE, S.page * SIZE), key = [S.mode, S.event, S.cat, S.sort, S.page].join();
-  if (!now.some((p) => p.id === openSpec)) openSpec = 0;
   const some = S.products.some(inMode);
   (shown === key ? patch : put)(view, now.length ? html`<div class="grid" id="list">${now.map((p, i) => card(p, fav, i))}</div>${pager(pages)}`
     : empty(!some ? (S.mode === 'online' ? t('网店还没上架') : t('这场还没上架')) : S.cat === FAV && !S.q ? t('还没有喜欢的') : t('没有找到'), !some ? '' : html`<button class="btn soft" data-act="clear">${t('清空条件')}</button>`));
@@ -123,7 +121,7 @@ export const goPage = (n) => { const dir = n < S.page ? -1 : 1; S.page = n; draw
 export function setMode(m, hash = '#/', push = true) {
   if (m === S.mode || (getEditing() && m !== 'pickup')) return;
   if (push) history.pushState(null, '', PATHS[m] + hash);
-  S.mode = m; S.page = 1; S.cat = ''; openSpec = 0;
+  S.mode = m; S.page = 1; S.cat = '';
   drawList(m === 'online' ? 1 : -1); changed(); toTop();
 }
 onPathLink((path) => setMode(modeOf(path)));
@@ -137,12 +135,8 @@ export const listActs = {
   cat(b) { S.cat = b.dataset.c; S.page = 1; drawList(); toTop(); },
   clear() { S.cat = ''; S.q = ''; S.page = 1; drawList(); },
   page: (b) => goPage(Number(b.dataset.p)),
-  spec(b) {
-    const id = Number(b.dataset.id), was = openSpec;
-    openSpec = was === id ? 0 : id;
-    redraw([was, id].filter((x, i, l) => x && l.indexOf(x) === i).map(product).filter(Boolean));
-    $(openSpec ? `.tile[data-pid="${id}"] .specs button` : `.spec[data-id="${id}"]`)?.focus({ preventScroll: true });
-  },
+  /** 和点图片一样，打开这件商品的详情：规格都在那儿，一种一整行 */
+  spec: (b) => go('#/p/' + b.dataset.id),
   fav(b) {
     const id = Number(b.dataset.id), l = getFav(), on = !l.includes(id);
     store.set('fav', on ? [id, ...l].slice(0, 300) : l.filter((x) => x !== id));
@@ -160,4 +154,3 @@ document.addEventListener('submit', (e) => {
   const n = Number($('input', e.target).value);
   if (n > 0) goPage(n);
 });
-document.addEventListener('pointerdown', (e) => { if (openSpec && !e.target.closest('.tile, .cart, .toast')) { const p = product(openSpec); openSpec = 0; if (p) redraw([p]); } }); // 点别处收起规格

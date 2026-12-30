@@ -51,13 +51,6 @@ input::placeholder { color: #6c77a6; }
 .spec { position: relative; display: flex; align-items: center; min-height: 44px; font: 400 16px/36px var(--art); }
 .spec::before { content: ''; position: absolute; z-index: -1; inset: 4px -4px; background: var(--gold); clip-path: polygon(9px 0, 100% 0, calc(100% - 9px) 100%, 0 100%); }
 .spec { padding: 0 12px 0 16px; gap: 6px; }
-/* 选规格：正好盖住图片那一块，名字和价格不受影响 */
-.specs { position: absolute; z-index: 3; inset: 8px 8px auto; height: 0; padding-bottom: calc(100% - 16px); background: #fff; box-shadow: inset 0 0 0 2px var(--line); animation: specs .32s var(--out); }
-.tile:has(.specs) .flag, .tile:has(.specs) .fav { visibility: hidden; }
-@keyframes specs { from { clip-path: inset(100% 0 0); } to { clip-path: inset(0); } }
-.specs ul { position: absolute; inset: 0; padding: 4px 10px; overflow-y: auto; overscroll-behavior: contain; } /* 正方形用内边距撑：绝对定位加 aspect-ratio 在 iPhone 上会被内容撑高，压住名字和价格 */
-.specs li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2px 8px; padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
-.specs li > span { overflow-wrap: anywhere; } .specs .num { font-size: 15px; margin-left: 8px; }
 /* 网购：卡片上只有一个按钮，点开再选店 */
 .buy { display: block; width: calc(100% - 4px); min-height: 44px; margin: 8px 2px 4px; font: 400 18px/1 var(--art); background: var(--gold); clip-path: polygon(10px 0, 100% 0, calc(100% - 10px) 100%, 0 100%); transition: transform .25s var(--pop), background .2s; } .buy:active { transform: scale(.96); } @media (hover: hover) { .buy:hover { background: #ffdf7d; } }
 .link.taobao { background: #ffd9a8; } .link.pdd { background: #ffc3cf; } .link.booth { background: #e2d6fb; } .link.amazon { background: #ffe58f; }
@@ -74,7 +67,7 @@ input::placeholder { color: #6c77a6; }
 .step input { width: 40px; min-height: 36px; padding: 0; border: 0; border-bottom: 2px solid var(--line); background: #fff; text-align: center; font: 700 18px/1 var(--num); }
 .step.grow { animation: grow .34s var(--pop); } @keyframes grow { from { transform: scaleX(.4); opacity: .4; } }
 .step { transform-origin: 100% 50%; } .step .none { font-size: 14px; color: var(--mute); padding: 0 8px; }
-.tile .step.has { background: #fff; } @media (max-width: 359px) { .specs ul { padding-inline: 6px; } .specs .step button { width: 36px; } .specs .step input { width: 28px; } }
+.tile .step.has { background: #fff; }
 
 /* ---------- 选展会 ---------- */
 .ask-h { margin: 10px 0 18px; font: 400 clamp(30px, 4vw, 44px)/1 var(--art); }
@@ -128,14 +121,15 @@ input::placeholder { color: #6c77a6; }
 .shots button { flex: 0 0 100%; scroll-snap-align: start; cursor: zoom-in; } .shots img { width: 100%; aspect-ratio: 1; max-height: 42vh; max-height: 42dvh; object-fit: contain; }
 .thumbs { position: relative; display: flex; gap: 6px; padding: 10px 2px 2px; overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain; } .thumbs::-webkit-scrollbar { display: none; } .thumbs button { flex: none; width: 54px; height: 54px; background: #eef4ff; box-shadow: 0 0 0 2px transparent; opacity: .7; transition: opacity .2s, box-shadow .2s; } .thumbs img { width: 100%; height: 100%; object-fit: cover; } .thumbs [aria-current] { opacity: 1; box-shadow: 0 0 0 2.5px var(--rose); } @media (hover: hover) { .thumbs button:hover { opacity: 1; } }
 .info h1 { overflow-wrap: anywhere; font: 400 30px/1.2 var(--art); margin-top: 16px; } .info > .num { display: block; font-size: 28px; line-height: 1.5; }
-.info .pre { margin-top: 8px; font-size: 15px; color: #434c80; }
+.info .pre { margin-top: 18px; font-size: 15px; color: #434c80; }
 .way { margin-top: 20px; } .way h2 { display: flex; align-items: center; gap: 6px; font: 400 21px/1.2 var(--art); } .way h2 .i { width: 21px; color: var(--rose); } .way h2 small { margin-left: auto; font: 13px/1.3 sans-serif; color: var(--mute); }
 .way .mute { font-size: 14px; margin-top: 6px; }
 .rows { margin-top: 8px; border-top: 2px solid var(--line); } .rows li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 14px; min-height: 58px; border-bottom: 2px solid var(--line); }
 .rows li > span { font-weight: 600; overflow-wrap: anywhere; } .rows small { margin-left: 8px; font-weight: 600; font-size: 13px; color: var(--rose); } .rows .num { font-size: 18px; } .rows .step { min-width: 128px; justify-content: flex-end; }
+@media (max-width: 759px) and (max-height: 620px) { .shots img { max-height: 30vh; } .thumbs button { width: 44px; height: 44px; } .info h1 { font-size: 24px; margin-top: 10px; } .way { margin-top: 12px; } } /* 矮手机：图让一让，打开就看得到规格 */
 /* 规格的配图 */
 .rows li.has-pic { grid-template-columns: 52px minmax(0, 1fr) auto auto; gap: 12px; min-height: 68px; } .rows [data-act=sku] { cursor: pointer; } .sku-pic { position: relative; width: 52px; height: 52px; background: #eef4ff; cursor: zoom-in !important; box-shadow: 0 0 0 1px var(--line); transition: box-shadow .2s; } .sku-pic img { width: 100%; height: 100%; object-fit: cover; } .sku-pic.on { box-shadow: 0 0 0 2.5px var(--rose); } @media (max-width: 400px) { .rows li.has-pic { gap: 8px; } .rows li.has-pic .step { min-width: 0; } }
-.specs li > span > img { display: inline-block; width: 30px; height: 30px; margin-right: 6px; object-fit: cover; vertical-align: middle; }
+@media (max-width: 374px) { .rows li.has-pic:has(.step) { grid-template-columns: 52px minmax(0, 1fr) auto; gap: 0 10px; padding: 7px 0; } .rows li.has-pic:has(.step) > .sku-pic { grid-row: 1 / 3; } .rows li.has-pic:has(.step) > span { align-self: end; } .rows li.has-pic:has(.step) > .num { grid-area: 2 / 2; align-self: start; font-size: 16px; } .rows li.has-pic:has(.step) > .step { grid-area: 1 / 3 / 3 / 4; } } /* 窄手机：价格放到名字下面，名字才放得开 */
 .links { display: grid; gap: 8px; margin-top: 10px; } .link { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 0 18px 0 8px; background: #e3edfb; clip-path: var(--cut); text-align: left; transition: transform .3s var(--pop); }
 .link b { display: grid; place-items: center; width: 44px; font: 400 30px/1 var(--art); } .link span { flex: 1; font: 400 19px/1 var(--art); } @media (hover: hover) { .link:hover { transform: translateX(8px); } }
 .at { display: grid; gap: 8px; margin-top: 8px; } .at button { padding: 10px 16px; background: #eaf4ff; text-align: left; } .at b { display: block; font: 400 18px/1.3 var(--art); } .at small { color: var(--mute); }

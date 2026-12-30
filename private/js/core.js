@@ -66,7 +66,7 @@ export function panel({ title, data, draft = '', body, foot = '', setup, save, s
     try { if (await save(p, d) !== false) { if (key) store.del(key); d.close('saved'); } } catch (x) { fail(x); if (x.stale) { if (key) store.del(key); d.close('stale'); } } finally { busy = false; b.disabled = false; b.classList.remove('busy'); }
   });
   d.addEventListener('close', () => { const stale = d.returnValue === 'stale', tip = $('.toast', d); d.remove(); if (tip) { document.body.append(tip); tip.showPopover?.(); } // “已保存”挂在编辑框里，框关了要留下来
-    closed?.(); dispatchEvent(new CustomEvent('panel-closed', { detail: stale })); });
+    if (!$('dialog.panel')) closed?.(); /* 已经开了新的编辑框，就别把地址改走、连累它 */ dispatchEvent(new CustomEvent('panel-closed', { detail: stale })); });
   document.body.append(d); d.showModal();
   setup?.(d, p, keep);
   if (saved && JSON.stringify(saved) !== base) toast('已恢复上次没保存的内容', false, { label: '丢弃', run: () => { store.del(key); d.close(); panel({ title, data, draft, body, foot, setup, save, saveText, closed }); } });

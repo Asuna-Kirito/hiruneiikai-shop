@@ -88,8 +88,8 @@ async function open() {
 }
 /* 手机上习惯按返回来关：打开时多记一步，返回就是关掉它。还有没收款的，先提醒一次 */
 /* 用叉关掉的，多记的那一步留着不退：后退是慢半拍的，这时正好点了别的菜单会被拽回来。下次按返回时再顺手多退一步 */
-let spare = false;
-const step = () => { if (spare) history.replaceState({ till: 1 }, ''); else history.pushState({ till: 1 }, ''); spare = false; };
-addEventListener('popstate', () => { if (!d) { if (spare) { spare = false; history.back(); } return; } if (history.state?.till) return; if (s.cart.size && !s.sure) { s.sure = true; step(); return toast('还有没收款的商品，再按一次返回就关掉', true); } d.close(); });
+let spare = false, at = '';
+const step = () => { at = location.hash; if (spare) history.replaceState({ till: 1 }, ''); else history.pushState({ till: 1 }, ''); spare = false; };
+addEventListener('popstate', () => { if (!d) { const back = spare && location.hash === at; spare = false; if (back) history.back(); return; } /* 地址变了是去了别的页，不是按返回 */ if (history.state?.till) return; if (s.cart.size && !s.sure) { s.sure = true; step(); return toast('还有没收款的商品，再按一次返回就关掉', true); } d.close(); });
 addEventListener('hashchange', () => { if (d) d.close(); spare = false; }); // 去了别的页，不能还盖在上面
 export const boothActs = { 'till-open': () => open() };

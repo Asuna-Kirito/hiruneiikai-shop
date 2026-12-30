@@ -33,6 +33,7 @@ const card = (e) => html`<article class="venue ${e.status} ${e.ended ? 'ended' :
 /** 最近的几场，地点、时间、备注能照搬 */
 const past = () => [...ctx.events].filter((e) => e.place || e.city).sort((a, b) => b.id - a.id).slice(0, 4);
 function edit(id) {
+  const mine = location.hash;
   const src = ctx.events.find((x) => x.id === Number(id));
   if (id !== 'new' && !src) return void (location.hash = '#/events');
   const data = src ? { name: src.name, city: src.city, place: src.place, booth: src.booth, hours: src.hours, note: src.note, startsOn: src.startsOn, endsOn: src.endsOn, on: src.status === 'on', seen: src.updatedAt, byDay: src.days.length > 0, days: Object.fromEntries(src.days.map((x) => [x.date, x])), tell: true } : { name: '', city: '', place: '', booth: '', hours: '', note: '', startsOn: '', endsOn: '', on: true, byDay: false, days: {} };
@@ -64,7 +65,7 @@ function edit(id) {
       toast('已保存'); await loadEvents(); draw();
       if (!src) setTimeout(() => pickGoods(event.id), 50);
     },
-    closed: () => { if (route().a === 'events' && route().b) location.replace('#/events'); },
+    closed: () => { if (location.hash === mine && route().b) location.replace('#/events'); }, // 已经去了别处就不动
   });
 }
 const others = (id) => ctx.events.filter((x) => x.id !== id && x.goods > 0).sort((a, b) => b.id - a.id).slice(0, 4);

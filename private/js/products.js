@@ -111,6 +111,7 @@ export async function pageProducts(b) {
 
 /** id：数字是改，new 是新增，copy-数字 是照着某个商品新增，tpl-序号 是用模板新增 */
 export async function editProduct(id) {
+  const mine = location.hash;
   const from = /^copy-(\d+)$/.exec(id), t = /^tpl-(\d+)$/.exec(id), base = from && goods.list.find((x) => x.id === Number(from[1])), mould = t && [...BASIC, ...await loadTpl().catch(() => [])][Number(t[1])];
   if ((from && !base) || (t && !mould)) id = 'new';
   const src = goods.list.find((x) => x.id === Number(id)), evs = ctx.events.filter((e) => !e.ended || src?.at[e.id]);
@@ -190,7 +191,7 @@ export async function editProduct(id) {
       toast(product.onAt ? `已保存，${say(product.onAt)} 自动上架` : '已保存'); await loadProducts(); drawProducts();
       if (more) setTimeout(() => { location.hash = '#/products/copy-' + product.id; }, 60);
     },
-    closed: () => { if (route().a === 'products' && route().b) location.replace('#/products'); },
+    closed: () => { if (location.hash === mine && route().b) location.replace('#/products'); }, // 已经去了别处就不动
   });
 }
 /** 给规格选图：先列出这个商品已有的图，也能去图库挑。返回网址，'' 是不配图，取消返回 null */

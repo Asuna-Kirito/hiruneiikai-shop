@@ -46,13 +46,13 @@ test('狂点加减：封顶不超、不会选中文字、焦点不丢', async (t
   assert.equal(await p.evaluate(() => getComputedStyle(document.body).webkitUserSelect), 'none');
 });
 
-test('多规格：点“选规格”就地加减，按钮上显示总数；库存和限购都拦得住', async (t) => {
+test('多规格：点“选规格”打开详情加减，按钮上显示总数；库存和限购都拦得住', async (t) => {
   const s = await boot(t), p = s.page;
   await s.product({ limit: 3, skus: [{ specName: 'A', price: 1000, stock: 2 }, { specName: 'B', price: 1500 }] });
-  await s.shop(); await p.click('.spec');
-  await p.locator('.specs .add').first().click(); await p.locator('.specs [data-act=inc]').first().click();
-  await p.locator('.specs [data-act=inc]').first().click(); await p.waitForSelector('text=只剩 2 件');
-  await p.locator('.specs .add').click(); await p.locator('.specs li').nth(1).locator('[data-act=inc]').click(); await p.waitForSelector('text=每单最多 3 件');
+  await s.shop(); await p.click('.spec'); await p.waitForSelector('#sheet[open] .rows li'); await nap(450); const rows = p.locator('#sheet .rows li');
+  await rows.nth(0).locator('.add').click(); await rows.nth(0).locator('[data-act=inc]').click();
+  await rows.nth(0).locator('[data-act=inc]').click(); await p.waitForSelector('text=只剩 2 件');
+  await rows.nth(1).locator('.add').click(); await rows.nth(1).locator('[data-act=inc]').click(); await p.waitForSelector('text=每单最多 3 件'); await p.goBack(); await s.closed();
   assert.deepEqual(await s.cart(), [2, 1]);
   assert.equal(await p.textContent('.spec .dot'), '3');
 });
@@ -187,7 +187,7 @@ test('飞进购物车的图，从点的那件商品出发（第一下也是）',
   await p.evaluate(() => { window.F = []; new MutationObserver((l) => l.forEach((m) => m.addedNodes.forEach((n) => { if (n.className === 'fly') { const r = n.getBoundingClientRect(); window.F.push(r.left + r.width / 2); } }))).observe(document.body, { childList: true }); });
   const mid = async (i) => { const b = await p.locator('#list .shot').nth(i).boundingBox(); return b.x + b.width / 2; };
   for (const i of [2, 1]) { await p.locator('#list .tile').nth(i).locator('[data-act=inc]').click(); await nap(80); assert.ok(Math.abs((await p.evaluate(() => window.F.at(-1))) - await mid(i)) < 12, `第 ${i + 1} 件`); }
-  await p.click('.spec'); await p.locator('.specs .add').first().click(); await nap(80); assert.ok(Math.abs((await p.evaluate(() => window.F.at(-1))) - await mid(3)) < 12, '多规格');
+  await p.click('.spec'); await p.locator('#sheet .rows .add').first().click(); await nap(80); assert.deepEqual(await s.cart(), [1, 1, 1], '多规格在详情里加');
 });
 
 test('手指按下到松开之间刚好刷新了数据，这一下点击不丢（iPhone 会因为按钮被重画而丢掉）', async (t) => {

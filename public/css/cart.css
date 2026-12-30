@@ -13,7 +13,7 @@
 .line .row { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 13px; color: var(--mute); } .line .row > span { min-width: 0; overflow-wrap: anywhere; } .line .step { color: var(--ink); flex: none; } .line .step button { width: 40px; } .line .step input { width: 34px; }
 .warn-t { display: flex; align-items: center; justify-content: space-between; margin-top: 6px; padding: 4px 6px 4px 10px; background: #ffe9f1; color: #a5124f; font-size: 14px; } .warn-t button { min-height: 40px; padding: 0 10px; font-weight: 700; } .warn-t.ok { justify-content: flex-start; gap: 8px; min-height: 36px; background: #fff4dc; color: #7a4e00; }
 .shade { position: fixed; inset: 0; z-index: 13; background: rgb(35 44 99 / .55); animation: fade .3s; }
-.cart-tab, .cart-grab { display: none; }
+.cart-tab, .cart-grab, .to-mine { display: none; }
 @media (min-width: 1100px) {
   html.has-cart #shop { grid-template-columns: minmax(0, 1fr) 336px; }
   .cart { position: sticky; top: calc(66px + var(--head, 160px) + 20px); max-height: calc(100vh - 66px - var(--head, 160px) - 40px); min-height: 0; box-shadow: 0 0 0 2.5px var(--ink); }
@@ -24,6 +24,9 @@
   html.has-cart body { padding-bottom: 74px; }
   .cart { position: fixed; z-index: 14; left: 0; right: 0; bottom: 0; max-height: 82vh; max-height: 82dvh; border-top: 3px solid var(--ink); padding-bottom: env(safe-area-inset-bottom); }
   .cart:not(.up) .cart-top, .cart:not(.up) .cart-lines { display: none; } .cart-foot { display: flex; padding: 11px 14px; border: 0; } .cart.up .cart-foot { border-top: 2px solid var(--line); } .cart-foot .btn { flex: 1; } .cart-foot .sum { display: block; } .cart-foot .sum small { font-size: 12px; }
+  /* 手机、平板：我的订单放在结算左边，滚到哪儿都够得着；上面那个就收起来 */
+  .to-mine { flex: none; display: grid; place-items: center; align-content: center; gap: 2px; min-width: 50px; height: 48px; padding: 0 9px; background: var(--gold); clip-path: polygon(7px 0, 100% 0, calc(100% - 7px) 100%, 0 100%); } .to-mine .i { width: 20px; height: 20px; } .to-mine small { font: 400 13px/1 var(--art); white-space: nowrap; } .to-mine:active { transform: scale(.94); }
+  html.has-cart .tools .mine-open { display: none; } @media (max-width: 640px) { html.has-cart .tools { grid-template-columns: minmax(0, 1fr) auto; } } @media (max-width: 480px) { .cart-foot { gap: 10px; } .cart-foot .sum .num { font-size: 22px; } .cart-foot .btn { padding-inline: 8px; } } @media (max-width: 374px) { .cart-foot { gap: 8px; padding-inline: 10px; } .cart-foot .sum .num { font-size: 19px; } .cart-foot .btn { padding-inline: 8px; font-size: 16px; letter-spacing: 0; } }
   .cart.up { z-index: 16; } .cart.up .cart-grab { display: grid; place-items: center; height: 22px; touch-action: none; } .cart-grab::before { content: ''; width: 40px; height: 4px; border-radius: 2px; background: #c9d1ee; } .cart-lines { padding: 0 var(--pad); } .shade { z-index: 15; }
 }
 

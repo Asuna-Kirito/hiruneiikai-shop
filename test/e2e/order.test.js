@@ -82,7 +82,7 @@ test('两人抢最后一件：后者看到售罄，一键移除，可撤销', as
 
 test('取消订单：从列表里消失；超时、摊主取消的会告诉一声', async (t) => {
   const s = await boot(t), p = s.page; await s.product(); await s.shop(); await s.buy();
-  await p.keyboard.press('Escape'); await s.closed(); await p.click('.mine-open'); await p.click('[data-act=cancel]'); await s.confirm(); await p.waitForSelector('.tear'); await p.waitForSelector('.tear', { state: 'detached' }); await p.waitForSelector('.sheet .empty:has-text("还没有订单")'); assert.equal((await s.orders())[0].status, 'cancelled'); assert.deepEqual(await p.evaluate(() => JSON.parse(localStorage.orders)), []);
+  await p.keyboard.press('Escape'); await s.closed(); await p.click('.to-mine'); await p.click('[data-act=cancel]'); await s.confirm(); await p.waitForSelector('.tear'); await p.waitForSelector('.tear', { state: 'detached' }); await p.waitForSelector('.sheet .empty:has-text("还没有订单")'); assert.equal((await s.orders())[0].status, 'cancelled'); assert.deepEqual(await p.evaluate(() => JSON.parse(localStorage.orders)), []);
   await p.keyboard.press('Escape'); await s.closed(); await s.buy(p, ''); const [o] = await s.orders(); await s.admin('POST', `/orders/${o.id}/cancel`, { note: '没货了' }); await p.waitForSelector('.toast:has-text("摊主取消了")'); await p.waitForSelector('.slip .told:has-text("没货了")');
   await p.click('.sheet-foot a'); await p.waitForSelector('.mine .cancelled:has-text("摊主取消了")'); await p.click('[data-act=dismiss]'); await p.waitForSelector('.sheet .empty:has-text("还没有订单")');
 });
