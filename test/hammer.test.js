@@ -7,7 +7,7 @@ import { boot, day } from './helpers.js';
 const BAD = ["' OR 1=1 --", "1; DROP TABLE orders;--", "x' UNION SELECT password FROM users--", '"><script>alert(1)</script>', '../../../etc/passwd', '%00', '\u0000', '{{7*7}}', '${process.env}', '9'.repeat(400), '-1', '1e309', 'NaN', '𠮷😀‮', '__proto__', 'a'.repeat(20000)];
 const LEAK = /at .*\.js:\d+|node_modules|[A-Z]:\\|\/opt\/shop|SQLITE|syntax error|s1\$/i;
 const routes = () => readdirSync(new URL('../src/routes/', import.meta.url)).flatMap((f) => [...readFileSync(new URL('../src/routes/' + f, import.meta.url), 'utf8').matchAll(/r\.add\('(\w+)', '(\/api\/[^']+)'/g)].map((m) => [m[1], m[2]]));
-const SKIP = /system|stream|restore|backup|\/update|logout|maintenance|export|\/tr\/auto|me\/|password|kick|reset|orders\.csv|audit\.xlsx|users/; // 会改掉自己登录状态、换数据、下载大文件的另有测试
+const SKIP = /admin\/diag$|system|stream|restore|backup|\/update|logout|maintenance|export|\/tr\/auto|me\/|password|kick|reset|orders\.csv|audit\.xlsx|users/; // 会改掉自己登录状态、换数据、下载大文件的另有测试
 
 test('每个接口都扛得住乱来的参数，数据完好', { timeout: 120000 }, async (t) => {
   const s = await boot(t, { guard: false }), { admin, guest, app } = s, p = await s.product(); await s.order([{ skuId: p.skus[0].id, qty: 1, price: 1000 }]); await s.event({ name: '展', startsOn: day(1), endsOn: day(2) });

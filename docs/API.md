@@ -59,6 +59,8 @@ POST /api/orders        请求头 X-Visitor-Id：浏览器生成的随机 ID（�
 | POST | `/api/admin/orders/:id/pickup` `{version, at?}`，`/undo-pickup`。`at` 是断网时记下的取货时间。已经不是待取状态时，错误里带 `now` | 取货员 |
 | GET | `/api/admin/orders/pending` 全部待取，给断网取货用，不含邮箱 | 取货员 |
 | GET | `/api/admin/events`、`/api/admin/stream` | 取货员 |
+| GET | `/api/diag` | 只读钥匙，放在请求头 `Authorization: Bearer 钥匙`。返回一页纯文字的诊断报告 |
+| GET | `/api/admin/diag`；POST、DELETE `/api/admin/diag/key` | 超级管理员。看报告；生成、作废钥匙 |
 | GET POST DELETE | `/api/admin/push`，POST `/api/admin/push/test` | 取货员。这台设备的息屏提醒 |
 | POST | `/api/admin/orders/:id/cancel` `{note?}`，`/orders/bulk-cancel` `{ids, note?}` | |
 | POST | `/api/admin/orders/:id/remove-item` `{skuId, note, soldOut, version}`，拿掉一件；拿光等于取消 | |

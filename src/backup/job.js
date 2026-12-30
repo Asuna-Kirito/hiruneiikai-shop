@@ -23,7 +23,7 @@ const JOBS = {
     else { const a = new DatabaseSync(file); try { a.exec('PRAGMA busy_timeout=10000'); a.prepare('VACUUM INTO ?').run(out); } finally { a.close(); } }
     const b = new DatabaseSync(out);
     try {
-      b.exec('PRAGMA journal_mode=DELETE; PRAGMA secure_delete=ON; DELETE FROM pushes; DELETE FROM sessions; DELETE FROM tokens; DELETE FROM outbox;');
+      b.exec('PRAGMA journal_mode=DELETE; PRAGMA secure_delete=ON; DELETE FROM pushes; DELETE FROM sessions; DELETE FROM tokens; DELETE FROM outbox;'); b.exec("DELETE FROM meta WHERE k='diagkey'");
       return about(b);
     } finally { b.close(); }
   },
@@ -76,7 +76,7 @@ function ready(dir) {
     const up = openDb(file); // 旧版本的数据在这一步升级，失败了不影响正在用的
     for (const t of ['pushes', 'sessions', 'tokens', 'outbox']) up.run(`DELETE FROM ${t}`);
     for (const k of ['imported', 'alive']) up.run('INSERT INTO meta(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v', k, k === 'imported' ? '1' : '0');
-    up.run("DELETE FROM meta WHERE k IN ('checked','check')"); // 体检结果说的是原来那个库
+    up.run("DELETE FROM meta WHERE k IN ('checked','check','diagkey')"); // 体检结果说的是原来那个库
     const site = JSON.stringify(up.all('SELECT data FROM config')) + JSON.stringify(up.all('SELECT images FROM products')) + JSON.stringify(up.all('SELECT cover, body FROM posts'));
     const lost = [...new Set(site.match(/[a-f0-9]{32}\.(?:jpg|png|webp|gif)/g) || [])].filter((f) => !existsSync(path.join(dir, 'uploads', f))).length;
     const mail = JSON.parse(up.get("SELECT data FROM config WHERE k='mail'")?.data || '{}'); up.close();

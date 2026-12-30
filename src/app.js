@@ -37,6 +37,8 @@ import { accountRoutes, OPEN_ADMIN } from './routes/account.js';
 import { adminOrderRoutes } from './routes/admin-orders.js';
 import { adminGoodsRoutes } from './routes/admin-goods.js';
 import { adminPostRoutes } from './routes/admin-posts.js';
+import { diagRoutes } from './routes/admin-diag.js';
+import { createTally } from './domain/diag.js';
 import { adminSiteRoutes } from './routes/admin-site.js';
 import { adminBackupRoutes } from './routes/admin-backup.js';
 import { adminUpdateRoutes } from './routes/admin-update.js';
@@ -101,7 +103,7 @@ function assemble({ dataDir, adminUser = 'admin', adminPassword, trustProxy = fa
   const r = new Router();
   const ctx = { r, db, dataDir, root, limiter, pub, adm, settings, events, catalog, posts, orders, users, media, folders, feedback, notify, push, mailer, reader, live, secure, ipTag, audit, faults, vitals, health, about: createAbout(root, db), imgHost, peeking, backupDir, onSwap, dbUrl, guard };
   for (const routes of [publicRoutes, accountRoutes, adminOrderRoutes, adminGoodsRoutes, adminPostRoutes, adminSiteRoutes]) routes(ctx);
-  adminUpdateRoutes({ ...ctx, updateDir, fetcher });
+  const tally = createTally(); diagRoutes({ ...ctx, tally, update: adminUpdateRoutes({ ...ctx, updateDir, fetcher }) });
   const backups = adminBackupRoutes(ctx);
   const servePage = createPages(ctx);
 
@@ -130,10 +132,10 @@ function assemble({ dataDir, adminUser = 'admin', adminPassword, trustProxy = fa
       if (!isRead) throw new HttpError(405, 'METHOD_NOT_ALLOWED', '请求方法不支持');
       return servePage(req, res, p, url);
     }
-    if (settings.getMaint().on && !p.startsWith('/api/admin/') && !peeking(req, url)) throw new HttpError(503, 'MAINTENANCE', '网站维护中，一会儿再来', { retryAfter: 60 });
+    if (settings.getMaint().on && !p.startsWith('/api/admin/') && p !== '/api/diag' && !peeking(req, url)) throw new HttpError(503, 'MAINTENANCE', '网站维护中，一会儿再来', { retryAfter: 60 });
     limiter.take('api:' + ip, guard.room(ip, 6000, 60), MIN); // 会场、基站几百人共用一个出口 IP，只拦明显异常的
     if (!isRead && req.headers['sec-fetch-site'] === 'cross-site') throw new HttpError(403, 'CROSS_SITE', '拒绝跨站请求');
-    const m = r.match(req.method, p);
+    const m = r.match(req.method, p); if (m?.name && !m.name.endsWith('/stream')) { const t0 = performance.now(); res.on('finish', () => tally.hit(m.name, performance.now() - t0, res.statusCode)); }
     if (p.startsWith('/api/admin/') && !OPEN_ADMIN.has(p)) {
       req.user = users.check(req);
       if (!req.user) throw new HttpError(401, 'UNAUTHORIZED', '请先登录');

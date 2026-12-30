@@ -39,4 +39,5 @@ export function adminUpdateRoutes({ r, users, audit, limiter, dataDir, about, up
     audit(req, '更新网站', `从 ${about().version || '未知版本'}`); asked = Date.now(); await writeFile(path.join(dataDir, 'update.req'), '');
     return view();
   }, 'super');
+  return { state, log };
 }
