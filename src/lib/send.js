@@ -18,6 +18,7 @@ function pack(buf, enc, etag) {
   let hit = packed.get(key)?.v;
   if (!hit) {
     hit = enc === 'br' ? brotliCompressSync(buf, { params: { [Z.BROTLI_PARAM_QUALITY]: 6 } }) : gzipSync(buf);
+    const own = Buffer.allocUnsafeSlow(hit.length); hit.copy(own); hit = own; // 压缩出来的 2 KB 背后占着 64 KB：另开一块刚好大的再存（Buffer.from 也是从共用的大块里切，没用），不然 8 MB 的缓存实际要吃掉一百多 MB
     packed.keep(key, hit, hit.length);
   }
   return hit;
