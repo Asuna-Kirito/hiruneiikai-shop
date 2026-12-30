@@ -47,6 +47,8 @@ export function adminGoodsRoutes({ r, db, catalog, events, posts, settings, live
   /** 标售罄、恢复销售 */
   r.add('GET', '/api/admin/sold-out', ({ req }) => ({ list: events.outs(req.user.events) }), 'lead');
   r.add('PUT', '/api/admin/events/:id/sold-out', async ({ req, params }) => { const id = own(req, Number(params.id)), { skuId, on } = await readJson(req); events.markOut(id, skuId, on); live.catalogChanged(); const k = db.get('SELECT p.name, s.spec_name AS spec FROM skus s JOIN products p ON p.id=s.product_id WHERE s.id=?', skuId); audit(req, on ? '标售罄' : '恢复销售', `${events.get(id).name} ${k.name} ${k.spec}`); return { ok: true }; }, 'lead');
+  /** 摊位码要用的：扫码下单的密钥、海报排版。负责人在现场也要能补打一张 */
+  r.add('GET', '/api/admin/events/:id/code', ({ req, params }) => { own(req, Number(params.id)); const { boothOn, boothKey } = settings.getRules(); return { boothOn, key: boothOn ? boothKey : '', poster: settings.getPoster(), seen: settings.rev('poster') }; }, 'lead');
   r.add('POST', '/api/admin/events/:id/copy', ({ req, params }) => { const event = events.copy(Number(params.id)); audit(req, '复制展会', event.name); return { event }; });
   r.add('PUT', '/api/admin/events/:id/accepting', async ({ req, params }) => { const id = own(req, Number(params.id)), { on } = await readJson(req); events.setAccepting(id, on); live.catalogChanged(); audit(req, on ? '开始接单' : '暂停接单', events.get(id).name); return { ok: true }; }, 'lead');
   r.add('DELETE', '/api/admin/events/:id', ({ req, params }) => { const e = events.remove(Number(params.id)); posts.unfollow(e); live.catalogChanged(); live.siteChanged(); audit(req, '删除展会', e.name); return { ok: true }; });

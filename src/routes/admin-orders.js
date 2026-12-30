@@ -31,7 +31,7 @@ export function adminOrderRoutes({ r, orders, events, reader, live, settings, ca
     if (!out.replayed) { live.orderChanged(out.order); if (out.over.length) audit(req, '现场超卖', out.over.map((x) => `${x.name} ${x.spec}×${x.qty}`).join('、')); } return { ...out, order: trim(req.user, out.order) };
   }, 'staff');
   r.add('POST', '/api/admin/orders/:id/undo-pickup', ({ req, params }) => {
-    const out = orders.undoPickup(Number(params.id), req.user.events, whoIs(req.user)); live.orderChanged(out.order); return { ...out, order: trim(req.user, out.order) };
+    const out = orders.undoPickup(Number(params.id), req.user.events, whoIs(req.user), req.user.role !== 'staff'); if (out.voided) audit(req, '作废开单', `${out.order.orderNo} ${out.order.totalAmount / 100} 元`); live.orderChanged(out.order); return { ...out, order: trim(req.user, out.order) };
   }, 'staff');
   r.add('POST', '/api/admin/orders/:id/cancel', async ({ req, params }) => {
     const order = orders.cancelByAdmin(Number(params.id), (await readJson(req)).note, whoIs(req.user), req.user.events); live.orderChanged(order); live.mailOrder(order, true, true); audit(req, '取消订单', `${order.orderNo} ${order.note}`); return { order };

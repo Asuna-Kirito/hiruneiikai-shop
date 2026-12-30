@@ -41,7 +41,7 @@ function draw() {
   patch(d.firstElementChild, html`<header><h2>开单</h2>${evs.length > 1 ? html`<select data-ev aria-label="哪一场">${opts(evs.map((e) => [e.id, e.name]), s.event)}</select>` : html`<span class="mute">${evs[0]?.name}</span>`}<button type="button" class="ico" data-x aria-label="关闭">${icon('x')}</button></header>
     ${s.off || queued() > 0 ? html`<p class="away" role="status"><b>${s.off ? '没有网，先记在这台设备上' : '有记录在等着同步'}</b><span>${queued() ? `已记下 ${queued()} 笔，` : ''}有网自动补交</span></p>` : ''}
     ${s.goods.length > 9 ? html`<div class="till-f"><input type="search" data-q placeholder="找商品" aria-label="找商品" value="${s.q}">${cats.length > 1 ? html`<div class="chips">${['', ...cats].map((c) => html`<button type="button" data-cat="${c}" aria-pressed="${String(c === s.cat)}">${c || '全部'}</button>`)}</div>` : ''}</div>` : ''}
-    <div class="till-in">${s.loading ? html`<p class="mute">正在取商品</p>` : l.length ? html`<div class="tls">${l.map(tile)}</div>` : html`<p class="mute">${s.goods.length ? '没有找到' : s.off ? '这台设备还没存过这场的商品，连上网打开一次就有了' : '这场还没有在卖的商品，去「展会」里选'}</p>`}</div>
+    <div class="till-in">${s.loading ? html`<p class="mute">正在取商品</p>` : l.length ? html`<div class="tls">${l.map(tile)}</div>` : html`<p class="mute">${s.goods.length ? '没有找到' : s.off ? '这台设备还没存过这场的商品，连上网打开一次就有了' : can('lead') ? '这场还没有在卖的商品，去「展会」里选' : '这场还没有在卖的商品，找场次负责人'}</p>`}</div>
     <footer><div class="till-sum"><span>${n} 件</span><b class="num">${yuan(sum)}</b>${sum !== full() ? html`<s class="num">${yuan(full())}</s>` : ''}${n > 0 ? html`${can('lead') ? html`<button type="button" class="lnk" data-cut>改总价</button>` : ''}<button type="button" class="lnk" data-clear>清空</button>` : ''}</div>${pays(!n || s.busy)}</footer>`);
 }
 async function pay(how) {
@@ -70,7 +70,7 @@ function add(id) {
 async function open() {
   if (d) return; if (!ctx.events.length) await loadEvents().catch(() => {});
   const now = todayText(), all = ctx.events.length ? ctx.events.filter((e) => !e.ended && e.status !== 'off').map((e) => ({ id: e.id, name: e.name, startsOn: e.startsOn, endsOn: e.endsOn })) : kept().events || [];
-  if (!all.length) return toast(ctx.events.length ? '没有正在办的展会，先去「展会」里建一场' : '连上网打开一次，之后没网也能开单', true); if (ctx.events.length) store.set(KEY, { ...kept(), events: all });
+  if (!all.length) return toast(ctx.events.length ? can('admin') ? '没有正在办的展会，先去「展会」里建一场' : '现在没有分给你的展会，找管理员' : '连上网打开一次，之后没网也能开单', true); if (ctx.events.length) store.set(KEY, { ...kept(), events: all });
   const on = all.find((e) => e.startsOn && e.startsOn <= now && (e.endsOn || e.startsOn) >= now) || all.find((e) => e.id === kept().last) || all[0];
   s = { events: all, event: on.id, goods: [], cart: new Map(), total: null, key: uid(), q: '', cat: '', busy: false, off: false, loading: true };
   d = Object.assign(document.createElement('dialog'), { className: 'till' }); d.innerHTML = '<div class="till-box"></div>'; document.body.append(d);

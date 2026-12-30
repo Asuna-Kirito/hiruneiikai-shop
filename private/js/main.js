@@ -95,7 +95,7 @@ addEventListener('beforeunload', (e) => { if (!leaving && (uploading() || dirty(
 /* ---------- 实时 ---------- */
 /** 商品、展会列表换成最新的 */
 let missed = false;
-function relist() { missed = false; const a = route().a; if (a === 'products') loadProducts().then(drawProducts).catch(() => {}); else if (a === 'events') pageEvents(); }
+function relist() { missed = false; const a = route().a; if (a === 'products') loadProducts().then(drawProducts).catch(() => {}); else if (a === 'events' && !route().b?.startsWith('code')) pageEvents(); } // 正在打印摊位码的不打扰
 addEventListener('till-closed', () => { if (missed) setTimeout(relist, 30); if (ctx.me) loadOrders(); });
 addEventListener('panel-closed', (e) => { if (missed || e.detail) setTimeout(relist, 30); }); // 编辑时别人改过的，关掉编辑框再补上
 let es, up = false, was = false, statTimer = 0;

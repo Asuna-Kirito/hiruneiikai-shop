@@ -1,4 +1,5 @@
 /* 主页：首屏、板块、说明页、页脚。右边是实时预览，点“发布”才生效 */
+import { pageFollow } from '/admin/js/follow.js';
 import { $, html, icon, put, raw } from '/js/lib/dom.js';
 import { store, uid } from '/js/lib/store.js';
 import { ask, busy, toast } from '/js/lib/ui.js';
@@ -9,7 +10,7 @@ import { upgrade } from '/js/lib/place.js';
 import { sortable } from '/admin/js/sortable.js';
 
 const TYPES = { news: '公告', goods: '商店', follow: '关注', gallery: '图集', text: '图文', banner: '横幅' };
-const AUTO = { goods: '自动显示所有上架的商品，循环滑动。', follow: '店铺、QQ 群在「设置 → 关注」里改。页脚固定在这一页最下面。', news: '内容在左边「公告」里写。「展会」里填了日期的场次会自动有一条，也在「公告」里改。' }, ONE = ['goods', 'follow', 'news']; // 这三种只能有一个
+const AUTO = { goods: '自动显示所有上架的商品，循环滑动。', follow: '店铺、QQ 群在上面的「关注」里改。页脚固定在这一页最下面。', news: '内容在左边「公告」里写。「展会」里填了日期的场次会自动有一条，也在「公告」里改。' }, ONE = ['goods', 'follow', 'news']; // 这三种只能有一个
 let policy = '', doc = null, site = null, opened = '';
 export const dirty = () => !!doc && route().a === 'home' && !$('.savebar')?.hidden;
 let posts = [];
@@ -17,13 +18,15 @@ const preview = (at) => $('#pv')?.contentWindow?.postMessage({ type: 'preview', 
 function touch() { store.set('draft:site3', doc); preview(); $('.savebar')?.removeAttribute('hidden'); }
 addEventListener('message', (e) => { if (e.origin === location.origin && e.data?.type === 'preview-ready') preview(); });
 
-export async function pageHome() {
+const tabs = (at) => html`<div class="seg tabs-in">${[['', '主页'], ['follow', '关注']].map(([k, n]) => html`<a href="#/home${k && '/' + k}" ${raw(k === at ? 'aria-current="page"' : '')}>${n}</a>`)}</div>`;
+export async function pageHome(b) {
+  if (b === 'follow') { put(view, html`<div class="head"><h1>主页</h1></div>${tabs('follow')}<p class="hint">淘宝、拼多多、QQ 群，显示在主页最下面那一页。</p><div id="fl"></div>`); return pageFollow($('#fl')); }
   try { const [r, pub] = await Promise.all([api('GET', '/api/admin/settings'), api('GET', '/api/admin/posts'), loadEvents()]); posts = pub.index; site = { ...r.site, extras: r.site.extras || [], fmt: r.site.fmt || {}, place: upgrade(r.site.place), seen: r.seen.site }; policy = r.privacy; } catch (e) { return fail(e); }
   if (route().a !== 'home') return;
   const saved = store.get('draft:site3');
   doc = saved?.blocks && saved.name ? { statusUrl: site.statusUrl, extras: site.extras || [], fmt: site.fmt || {}, ...saved, place: upgrade(saved.place), acceptingOrders: site.acceptingOrders } : structuredClone(site);
   const changed = JSON.stringify(doc) !== JSON.stringify(site);
-  put(view, html`<div class="head"><h1>主页</h1><a class="ico" href="/" target="_blank" aria-label="打开主页" title="打开主页">${icon('eye')}</a></div>
+  put(view, html`<div class="head"><h1>主页</h1><a class="ico" href="/" target="_blank" aria-label="打开主页" title="打开主页">${icon('eye')}</a></div>${tabs('')}
     <div class="stage on"><div><section class="box"><h2>每一页的图</h2><p class="hint">往下滑一页换一张，翻页时旧图碎成粒子，再拼出下一张。第一张最要紧，后面没传的会用它的不同位置；一张都不传就是默认夜空。横图、宽 2560 左右最清楚。</p><div id="bgs"></div><button class="btn soft sm" data-act="bg-all">${icon('up')}一次选几张，按顺序放到每一页</button>
         <details class="more-slides" ${raw(doc.slides.length > 1 ? 'open' : '')}><summary>让首屏自己轮流换几张（选填）</summary><div id="slides" class="fit"></div><div id="slx"></div><small>这里的图只在第一页上每 9 秒换一张，和往下滑没有关系。只想每页一张的，这里留一张就行</small></details></section>
       <section class="box"><h2>首屏文字</h2><div class="two">${field('中文名', input('name', doc.name, 'maxlength="16"'))}${field('英文名', input('circleName', doc.circleName, 'maxlength="24"'))}</div>${field('白色条里的字', input('tagline', doc.tagline, 'maxlength="40"'))}

@@ -3,24 +3,32 @@ import { $, cost, html, icon, patch, put, raw } from '/js/lib/dom.js';
 import { ask, busy, copy, pic, toast } from '/js/lib/ui.js';
 import { eventDays, eventPlace, oneDay } from '/js/lib/goods.js';
 import { api, can, ctx, fail, field, input, loadEvents, none, panel, route, save as store409, stop, sw, view } from '/admin/js/core.js';
+import { pageStand } from '/admin/js/stand.js';
 import { goods, loadProducts } from '/admin/js/products.js';
 
 const url = (e) => `${location.origin}/shop?e=${e.id}`;
+/** 摊位码单独一页，从每场的卡片点进来 */
+function code(b) {
+  const l = ctx.events.filter((e) => !e.ended), id = Number(b.slice(4)) || l[0]?.id;
+  if (!ctx.events.some((e) => e.id === id)) return void location.replace('#/events');
+  put(view, html`<div class="head"><a class="ico" href="#/events" aria-label="返回展会">${icon('left')}</a><h1>摊位码</h1></div><div id="stand"></div>`); pageStand($('#stand'), id);
+}
 export async function pageEvents(b) {
   try { await Promise.all([loadEvents(), goods.list.length || loadProducts()]); } catch (e) { return fail(e); }
   if (route().a !== 'events') return;
+  if (b?.startsWith('code')) return code(b);
   draw();
   if (b && can('admin')) edit(b);
 }
 function draw() {
   const now = ctx.events.filter((e) => !e.ended), old = ctx.events.filter((e) => e.ended);
   patch(view, html`<div class="head"><h1>展会</h1>${can('admin') && html`<a class="btn sm" href="#/events/new">${icon('plus')}新增</a>`}</div>
-    ${now.length ? html`<div class="venues">${now.map(card)}</div>` : none('还没有展会', html`<p class="hint">建一场，填上时间地点，再选卖哪些，前台马上就能下单。</p><a class="btn" href="#/events/new">新建一场</a>`)}
+    ${now.length ? html`<div class="venues">${now.map(card)}</div>` : none(can('admin') ? '还没有展会' : '没有分给你的展会', can('admin') ? html`<p class="hint">建一场，填上时间地点，再选卖哪些，前台马上就能下单。</p><a class="btn" href="#/events/new">新建一场</a>` : html`<p class="hint">让管理员在「账号」里把场次分给你</p>`)}
     ${old.length > 0 && html`<details class="old"><summary>已结束 ${old.length} 场</summary><div class="venues">${old.map(card)}</div></details>`}`);
 }
 const card = (e) => html`<article class="venue ${e.status} ${e.ended ? 'ended' : ''}"><header><span class="num">${eventDays(e) || '没填日期'}</span>${e.ended ? html`<em>已结束</em>` : e.status === 'off' ? html`<em>没显示</em>` : !e.accepting && html`<em class="warn">暂停接单</em>`}</header>
   <h2>${e.name}</h2><p>${eventPlace(e) || '没填地点'}</p><p>${e.days.length ? '每天的摊位或时间不一样' : e.hours}</p><ul><li><b class="num">${e.goods}</b>种商品</li><li><b class="num">${e.pending}</b>笔待取</li></ul>
-  <footer>${can('admin') && html`<a class="btn soft sm" href="#/events/${e.id}">编辑</a>`}<button class="btn sm" data-act="e-goods" data-id="${e.id}">选商品</button>${can('admin') && html`<button class="ico" data-act="e-copy" data-id="${e.id}" aria-label="复制一场" title="复制一场">${icon('copy')}</button>${e.post && html`<a class="ico" href="#/posts/${e.post}" aria-label="这场的公告" title="这场的公告">${icon('news')}</a>`}`}<button class="ico" data-act="e-link" data-id="${e.id}" aria-label="复制这场的网址" title="复制网址">${icon('link')}</button>${!e.ended && sw('acc', e.accepting, '接单', `data-act="e-acc" data-id="${e.id}"`)}</footer></article>`;
+  <footer>${can('admin') && html`<a class="btn soft sm" href="#/events/${e.id}">编辑</a>`}<button class="btn sm" data-act="e-goods" data-id="${e.id}">选商品</button>${!e.ended && html`<a class="btn soft sm" href="#/events/code${e.id}" title="二维码和海报，打印贴在摊位上">${icon('qr')}摊位码</a>`}${can('admin') && html`<button class="ico" data-act="e-copy" data-id="${e.id}" aria-label="复制一场" title="复制一场">${icon('copy')}</button>${e.post && html`<a class="ico" href="#/posts/${e.post}" aria-label="这场的公告" title="这场的公告">${icon('news')}</a>`}`}<button class="ico" data-act="e-link" data-id="${e.id}" aria-label="复制这场的网址" title="复制网址">${icon('link')}</button>${!e.ended && sw('acc', e.accepting, '接单', `data-act="e-acc" data-id="${e.id}"`)}</footer></article>`;
 
 /** 最近的几场，地点、时间、备注能照搬 */
 const past = () => [...ctx.events].filter((e) => e.place || e.city).sort((a, b) => b.id - a.id).slice(0, 4);

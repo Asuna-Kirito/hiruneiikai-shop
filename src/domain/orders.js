@@ -11,6 +11,8 @@ const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai', year: 
 export const ORDER_NO = /^\d{6}-[2-9A-HJ-NP-Z]{6}$/;
 /** 收款方式。只是记账用，网站不碰钱 */
 export const PAY = { wechat: '微信', alipay: '支付宝', cash: '现金', other: '其他' };
+/** 取货员开错了单，多久之内能自己作废 */
+const VOID_FOR = 30 * 6e4;
 const MAX_PENDING = 8000; // 每场待取件上限：取件码一共一万个，留些余量
 
 export function createOrders(db, events, { pickCode = () => pad4(randomInt(10000)), rules = () => ({ expireHours: 168 }) } = {}) {
@@ -242,9 +244,10 @@ export function createOrders(db, events, { pickCode = () => pad4(randomInt(10000
     return view(byId(id));
   });
   /** 误点“已取件”时撤回；原码若已被新订单占用则换一个新码 */
-  const undoPickup = (id, scope = null, who = '') => db.tx(() => {
+  const undoPickup = (id, scope = null, who = '', boss = true) => db.tx(() => {
     const o = inScope(id, scope);
     if (o.status !== 'picked_up') throw new HttpError(409, 'NOT_PICKED_UP', '只有已取件的订单可以撤回');
+    if (o.via === 'booth' && !boss && Date.now() - o.updated_at > VOID_FOR) throw bad('开了超过半小时的，要场次负责人来作废'); // 钱已经收了，不能事后随便抹掉一笔
     if (o.via === 'booth') { // 现场开的单没有“待取”这回事：撤回就是作废，库存退回
       const back = new Map(), now = Date.now(); for (const l of itemsOf(o.id)) if (l.held) back.set(l.skuId, (back.get(l.skuId) || 0) - l.qty); moveStock(o.event_id, back);
       db.run("UPDATE orders SET status='cancelled', picked_up_at=NULL, cancelled_at=?, cancel_by='admin', updated_at=?, version=version+1 WHERE id=?", now, now, id); log(id, who, '撤销开单', `${yuan(o.total_amount)}，库存已退回`);

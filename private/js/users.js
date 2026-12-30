@@ -7,7 +7,7 @@ import { sortable } from '/admin/js/sortable.js';
 import { store } from '/js/lib/store.js';
 
 const LOCAL = ['staff', 'lead'];
-const ROLES = { staff: ['取货员', '查取件码、点取货。看不到邮箱和营业额'], lead: ['场次负责人', '自己那几场的订单、缺货、取消、库存、数据、导出。看不到别的场次'], admin: ['管理员', '全部场次的订单、商品、展会、主页、数据，也能开前两种账号'], super: ['超级管理员', '再加上管理员账号、邮箱服务、操作记录'] };
+const ROLES = { staff: ['取货员', '自己那几场：查取件码、点取货、现场开单。看不到邮箱和营业额，半小时后不能自己作废开单'], lead: ['场次负责人', '自己那几场：再加上取消、缺货、改总价、选商品和库存、摊位码、暂停这场接单、数据对账、导出'], admin: ['管理员', '全部场次，再加上商品、建展会、公告、主页、图片、翻译、反馈、封禁、下单规则，能开前两种账号'], super: ['超级管理员', '再加上管理员账号、更新、备份、诊断、维护、邮箱服务、操作记录'] };
 let list = [], blank = store.get('uNew', []); const f = { q: '', role: '' }, shut = new Set(store.get('uShut', []));
 const teams = () => [...new Set([...blank, ...list.map((u) => u.team).filter(Boolean)])], inTeam = (g) => list.filter((u) => u.team === g);
 export async function pageUsers(b) {
