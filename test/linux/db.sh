@@ -1,17 +1,26 @@
 # 直接安装的网站换成 MariaDB 再换回来：数据都在、备份更新照常、不成能退回。用到外面的 req、B、W
 db_test() {
   local new="$1" was sha; kind() { req GET /api/admin/system | grep -o '"db":"[a-z]*"' | cut -d'"' -f4; }; orders() { req GET '/api/admin/orders?shelf=0' | grep -o '"total":[0-9]*' | head -1; }
+  # 商品、展会、订单、公告、设置、账号的完整内容，换库前后要一个字不差
+  all() { local u; for u in products events 'orders?shelf=0' 'orders?shelf=1' posts settings templates folders media; do echo "## $u"; req GET "/api/admin/$u" | sed -E 's/"(online|seenAt|now)":[^,}]*//g'; echo; done; curl -fsS $B/api/catalog; }
   was="$(orders)"; [ "$(kind)" = sqlite ]
   if command -v mysqld >/dev/null; then # GitHub 的机器自带 MySQL：正好看看会不会拦住
     if sudo shop-update --to-mariadb >"$W/db0.txt" 2>&1; then echo "有 MySQL 也硬装"; return 1; fi; grep 已经装了 "$W/db0.txt"; [ "$(kind)" = sqlite ]; sudo systemctl stop mysql || true; sudo DEBIAN_FRONTEND=noninteractive apt-get purge -y -qq 'mysql-*' >/dev/null; sudo rm -rf /var/lib/mysql /etc/mysql
   fi
+  all > "$W/all0"; [ "$(wc -c < "$W/all0")" -gt 3000 ]
   sudo shop-update --to-mariadb >"$W/db1.txt" 2>&1 || { cat "$W/db1.txt"; return 1; }; cat "$W/db1.txt"; [ "$(kind)" = mariadb ]; [ "$(orders)" = "$was" ]; curl -fsS $B/api/catalog | grep >/dev/null 老商品; sudo stat -c %a /opt/shop/.env | grep -x 640; ! sudo ss -ltnH 'sport = :3306' | grep -v 127.0.0.1; ! sudo grep DB_URL= /var/log/shop-update.log
+  all > "$W/all1"; diff "$W/all0" "$W/all1"; echo "✓ 搬进 MariaDB，内容一个字不差：$(wc -c < "$W/all1") 字节"
   sudo shop-update --to-mariadb | grep 已经在用; sudo shop-update --reset-password >/dev/null 2>&1; sudo true
-  sudo bash /opt/shop/deploy.sh backup >/dev/null; sudo systemctl start shop-backup.service; sudo systemctl restart mariadb; for _ in $(seq 40); do curl -fsS $B/healthz 2>/dev/null | grep -q '"ok":true' && break; sleep 1; done; curl -fsS $B/healthz | grep '"ok":true'
+  sudo bash "$new/deploy.sh" backup >/dev/null; sudo systemctl start shop-backup.service; sudo systemctl restart mariadb; for _ in $(seq 40); do curl -fsS $B/healthz 2>/dev/null | grep -q '"ok":true' && break; sleep 1; done; curl -fsS $B/healthz | grep '"ok":true'
   P="$(sudo sed -n 's/^ADMIN_PASSWORD=//p' /opt/shop/.env)"; req POST /api/admin/login "{\"user\":\"admin\",\"password\":\"$P\"}" >/dev/null; req PUT /api/admin/me/password "{\"old\":\"$P\",\"password\":\"linux-pass-3\"}" >/dev/null; req POST /api/admin/login '{"user":"admin","password":"linux-pass-3"}' | grep >/dev/null super
   echo "--- 用着 MariaDB 更新；新版起不来能退回"; (cd "$new" && sudo bash deploy.sh --no-upgrade) >"$W/db2.txt" 2>&1 || { tail -30 "$W/db2.txt"; return 1; }; grep "MariaDB 正常" "$W/db2.txt"; [ "$(kind)" = mariadb ]; [ "$(orders)" = "$was" ]
   rm -rf "$W/dbbad"; cp -r "$new" "$W/dbbad"; echo 'process.exit(1)' > "$W/dbbad/server.js"; if (cd "$W/dbbad" && sudo bash deploy.sh --no-upgrade) >"$W/db3.txt" 2>&1; then echo 居然成功了; return 1; fi; grep 已退回 "$W/db3.txt"; [ "$(kind)" = mariadb ]; [ "$(orders)" = "$was" ]
-  echo "--- 换回来"; sudo shop-update --to-sqlite; [ "$(kind)" = sqlite ]; [ "$(orders)" = "$was" ]; ! sudo grep '^DB_URL=.' /opt/shop/.env
+  echo "--- 一边下单一边强杀 MariaDB：说成功的一笔都不能丢"
+  local e k ok=0 i pid; e=$(req POST /api/admin/events '{"name":"强杀场","status":"on","accepting":true}' | grep -o '"id":[0-9]*' | head -1 | cut -d: -f2); k=$(req POST /api/admin/products "{\"name\":\"强杀货\",\"description\":\"\",\"images\":[],\"status\":\"on\",\"sort\":0,\"events\":[$e],\"links\":{},\"skus\":[{\"specName\":\"A\",\"price\":100,\"stock\":{\"$e\":1000}}]}" | grep -o '"skus":\[{"id":[0-9]*' | grep -o '[0-9]*$')
+  : > "$W/said"; for i in $(seq 45); do if [ $((i % 15)) = 5 ]; then sudo pkill -9 mariadbd; fi; curl -sS -m 40 -X POST -H 'Content-Type: application/json' -d "{\"eventId\":$e,\"idempotencyKey\":\"kill-test-$(printf %06d "$i")\",\"items\":[{\"skuId\":$k,\"qty\":1,\"price\":100}]}" $B/api/orders | grep -o '"orderNo":"[^"]*"' | head -1 >> "$W/said" || true; sleep .3; done
+  for _ in $(seq 60); do curl -fsS $B/healthz 2>/dev/null | grep -q '"ok":true' && break; sleep 1; done; ok=$(wc -l < "$W/said"); [ "$ok" -ge 15 ]; sudo mariadb -N -e "SELECT CONCAT('\"orderNo\":\"',order_no,'\"') FROM $(sudo sed 's/.*"db":"\([^"]*\)".*/\1/' /opt/shop/data/db.json).orders" > "$W/kept"; [ -z "$(grep -vxFf "$W/kept" "$W/said")" ]; echo "✓ 强杀 3 次，回了成功的 $ok 笔都在"
+  curl -fsS $B/api/catalog | grep >/dev/null "\"$k\":$((1000 - $(sudo mariadb -N -e "SELECT COUNT(*) FROM $(sudo sed 's/.*"db":"\([^"]*\)".*/\1/' /opt/shop/data/db.json).order_items WHERE sku_id=$k")))"; echo "✓ 库存和订单对得上"; was="$(orders)"; all > "$W/all2"
+  echo "--- 换回来"; sudo shop-update --to-sqlite; [ "$(kind)" = sqlite ]; [ "$(orders)" = "$was" ]; all > "$W/all3"; diff "$W/all2" "$W/all3"; echo "✓ 搬回 SQLite，内容一个字不差"; ! sudo grep '^DB_URL=.' /opt/shop/.env
   echo "--- 换到一半失败：自动退回"; sudo cp /opt/shop/src/db/schema.maria.sql "$W/ddl"; echo 'CREATE TABLE 坏的 (;' | sudo tee -a /opt/shop/src/db/schema.maria.sql >/dev/null; if sudo SHOP_WAIT=12 bash /opt/shop/deploy/switch-db.sh mariadb >"$W/db4.txt" 2>&1; then echo 居然成功了; return 1; fi; grep 网站恢复了 "$W/db4.txt" || { cat "$W/db4.txt"; return 1; }; sudo cp "$W/ddl" /opt/shop/src/db/schema.maria.sql; [ "$(kind)" = sqlite ]; [ "$(orders)" = "$was" ]
   echo "--- 用着 MariaDB 清空，还能放回来"; sudo shop-update --to-mariadb >/dev/null; printf 'CLEAR\n' | sudo bash /opt/shop/tools/clean.sh >/dev/null; [ "$(curl -fsS $B/api/catalog)" = '{"events":[],"products":[]}' ]; C=$(sudo ls -d /opt/shop/cleared-* | tail -1); sudo systemctl stop shop; sudo rm -rf /opt/shop/data; sudo mv "$C" /opt/shop/data; sudo systemctl start shop; for _ in $(seq 30); do curl -fsS $B/api/catalog 2>/dev/null | grep -q 老商品 && break; sleep 1; done; curl -fsS $B/api/catalog | grep >/dev/null 老商品; echo "✓ 换数据库全部通过"
 }
