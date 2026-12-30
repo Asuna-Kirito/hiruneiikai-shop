@@ -31,8 +31,8 @@ const JOBS = {
   async check({ pack, dir }) {
     rmSync(dir, { recursive: true, force: true }); mkdirSync(path.join(dir, 'uploads'), { recursive: true });
     const room = statfsSync(dir), free = room.bavail * room.bsize - 300e6, seen = {}, text = []; let total = 0, files = 0;
-    const gz = createReadStream(pack, { highWaterMark: 1 << 18 }).pipe(createGunzip()), src = createReadStream(pack, { end: 1 });
-    for await (const h of src) if (h[0] !== 0x1f || h[1] !== 0x8b) { gz.destroy(); throw new Told('这不是从这里导出的数据包'); }
+    for await (const h of createReadStream(pack, { end: 1 })) if (h[0] !== 0x1f || h[1] !== 0x8b) throw new Told('这不是从这里导出的数据包'); // 先看完开头再解压：同时进行的话，偶尔会先报出看不懂的英文
+    const gz = createReadStream(pack, { highWaterMark: 1 << 18 }).pipe(createGunzip());
     try {
       await unpack(gz, (name, size) => {
         if (++files > 300000 || (total += size) > free) throw new Told('磁盘空间不够，放不下这个包');
