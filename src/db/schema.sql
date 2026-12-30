@@ -96,6 +96,7 @@ CREATE INDEX IF NOT EXISTS ix_orders_tail ON orders(substr(order_no, 8));       
 CREATE INDEX IF NOT EXISTS ix_orders_visitor ON orders(visitor_id) WHERE status = 'pending';
 CREATE INDEX IF NOT EXISTS ix_orders_ip ON orders(ip_tag) WHERE status = 'pending';
 CREATE INDEX IF NOT EXISTS ix_orders_code   ON orders(pickup_code);
+CREATE INDEX IF NOT EXISTS ix_orders_updated ON orders(updated_at);               -- 定时整理只看新结束的
 CREATE INDEX IF NOT EXISTS ix_orders_shelf  ON orders(archived_at, status, id DESC, total_amount, event_id);
 
 -- 商品名/规格/价格都是下单时的快照，之后改价、改名、软删除都不影响
@@ -250,6 +251,7 @@ CREATE TABLE IF NOT EXISTS audit (
   times  INTEGER NOT NULL DEFAULT 1                        -- 短时间内重复的同一件事合并成一条
 );
 CREATE INDEX IF NOT EXISTS ix_audit_at ON audit(at);
+CREATE INDEX IF NOT EXISTS ix_audit_who ON audit(who, id);
 
 -- 异常：程序报错、写库失败、有人猜密码……一样的合成一条
 CREATE TABLE IF NOT EXISTS faults (

@@ -293,3 +293,8 @@ test('摊主处理缺货：拿掉一件重算金额、写给顾客看；拿光�
   await admin('PUT', `/api/admin/events/${E}/goods`, { goods: [{ skuId: b.id, stock: 5 }] }); const o2 = (await order([{ skuId: b.id, qty: 2, price: 1500 }])).json.order;
   await admin('POST', `/api/admin/orders/${o2.id}/cancel`, { note: '摊位有变动' }); x = await see(o2); assert.deepEqual([x.note, x.items.length, await stock(b.id)], ['摊位有变动', 1, 5]);
 });
+test('定时抹邮箱、并记录：记住做到哪；后来才结束的老订单也不会漏', async (t) => {
+  const { app: { db, maintain }, product, order, admin } = await boot(t), p = await product(), one = async () => (await order([{ skuId: p.skus[0].id, qty: 1, price: 1000 }])).json.order, a = await one(), b = await one(), pick = (o) => admin('POST', `/api/admin/orders/${o.id}/pickup`, { version: o.version }), mail = (o) => db.get('SELECT email FROM orders WHERE id=?', o.id).email, logs = (o) => db.get('SELECT COUNT(*) n FROM order_log WHERE order_id=?', o.id).n, old = (o, d) => db.run('UPDATE orders SET updated_at=? WHERE id=?', Date.now() - d * 864e5, o.id);
+  await pick(a); old(a, 200); await maintain(); assert.equal(mail(a), ''); assert.equal(logs(a), 1); assert.notEqual(mail(b), '', '没取的不动');
+  await pick(b); await maintain(); assert.notEqual(mail(b), '', '刚取的也不动'); const real = Date.now; t.after(() => { Date.now = real; }); Date.now = () => real() + 181 * 864e5; await maintain(); Date.now = real; assert.equal(mail(b), '', '到日子就抹'); assert.equal(logs(b), 1);
+});

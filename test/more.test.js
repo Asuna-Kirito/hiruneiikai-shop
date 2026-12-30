@@ -67,9 +67,9 @@ test('归档：平时的列表只剩要处理的；按展会分文件夹；能�
 test('结束几天后自动归档；删除记录连明细一起删，待取的删不掉；半年前的经过并成一条', async (t) => {
   const s = await boot(t), { admin, app, guest } = s, p = await one(s), a = await buy(s, p), b = await buy(s, p), c = await buy(s, p);
   for (const o of [a, b]) await admin('POST', `/api/admin/orders/${o.id}/pickup`, { version: 1 });
-  app.db.run('UPDATE orders SET updated_at=? WHERE id=?', Date.now() - 8 * 864e5, a.id); await app.maintain();
+  app.db.run('UPDATE orders SET updated_at=? WHERE id=?', Date.now() - 200 * 864e5, a.id); await app.maintain();
   assert.deepEqual([a, b].map((o) => app.db.get('SELECT archived_at n FROM orders WHERE id=?', o.id).n > 0), [true, false]);
-  app.db.run('UPDATE orders SET updated_at=? WHERE id=?', Date.now() - 200 * 864e5, a.id); await app.maintain(); const [l, ...rest] = app.db.all('SELECT * FROM order_log WHERE order_id=?', a.id); assert.equal(rest.length, 0); assert.match(l.detail, /顾客 下单 → .*admin 收款取货/);
+  const [l, ...rest] = app.db.all('SELECT * FROM order_log WHERE order_id=?', a.id); assert.equal(rest.length, 0); assert.match(l.detail, /顾客 下单 → .*admin 收款取货/);
   assert.equal(code(await admin('POST', '/api/admin/orders/delete', { ids: [b.id, c.id] })), 'STILL_PENDING'); assert.ok(app.db.get('SELECT 1 FROM orders WHERE id=?', b.id), '有一笔不行就整批不删');
   assert.deepEqual((await admin('POST', '/api/admin/orders/delete', { ids: [a.id, b.id] })).json, { count: 2 }); for (const q of ['orders WHERE id', 'order_items WHERE order_id', 'order_log WHERE order_id']) assert.equal(app.db.get(`SELECT COUNT(*) n FROM ${q}=?`, a.id).n, 0);
   assert.equal((await guest('POST', '/api/orders/lookup', { orderNo: a.orderNo })).status, 404); assert.equal((await admin('GET', '/api/admin/stats')).json.pickedAmount, 0);

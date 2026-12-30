@@ -231,13 +231,16 @@ export function createOrders(db, events, { pickCode = () => pad4(randomInt(10000
   /** 一次收起全部已取、已取消的；给了展会就只收那一场 */
   const archiveAll = (event, scope = null) => Number(db.run(`UPDATE orders SET archived_at=? WHERE ${DONE} AND archived_at=0${isId(event) ? ' AND event_id=' + event : ''}${scope ? ` AND event_id IN (${scope.map(Number).join(',') || '-1'})` : ''}`, Date.now()).changes);
   /** 结束满几天的自动归档。0 = 不自动 */
-  const autoArchive = (days, now = Date.now()) => (days ? Number(db.run(`UPDATE orders SET archived_at=? WHERE id IN (SELECT id FROM orders WHERE ${DONE} AND archived_at=0 AND updated_at<? LIMIT 500)`, now, now - days * 864e5).changes) : 0);
+  const autoArchive = (days, now = Date.now()) => (days ? Number(db.run(`UPDATE orders SET archived_at=? WHERE id IN (SELECT id FROM orders INDEXED BY ix_orders_shelf WHERE ${DONE} AND archived_at=0 AND updated_at<? LIMIT 500)`, now, now - days * 864e5).changes) : 0);
   const wipe = (id) => { db.run('DELETE FROM order_items WHERE order_id=?', id); db.run('DELETE FROM order_log WHERE order_id=?', id); db.run('DELETE FROM orders WHERE id=?', id); };
   /** 彻底删掉记录，测试单用。待取的不能删，先取消 */
   const remove = (ids) => db.tx(() => ids200(ids).map(byId).map((o) => { if (o.status === 'pending') throw new HttpError(409, 'STILL_PENDING', `${o.pickup_code} 还没取，先取消再删`); const v = view(o); wipe(o.id); return v; }));
+  /** 定时整理做到哪了：这之前的都弄好了，下次只看新的，不用每十分钟把全部订单翻一遍。每天、每次重启都从头核对一次，服务器时间调过也不会漏 */
+  const tidied = { log: 0, mail: 0, at: 0 }, done = (k) => { const now = Date.now(); if (now < tidied.at || now - tidied.at > 864e5) Object.assign(tidied, { log: 0, mail: 0, at: now }); return tidied[k]; };
   /** 早就结束的订单，把一步一步的记录并成一条，省地方。关键的人、时间、动作都还在 */
   const squeeze = (before) => db.tx(() => {
-    const rows = db.all(`SELECT o.id FROM orders o WHERE o.${DONE} AND o.updated_at<? AND (SELECT COUNT(*) FROM order_log l WHERE l.order_id=o.id)>1 LIMIT 200`, before);
+    const rows = db.all(`SELECT o.id FROM orders o WHERE o.${DONE} AND o.updated_at>=? AND o.updated_at<? AND (SELECT COUNT(*) FROM order_log l WHERE l.order_id=o.id)>1 LIMIT 200`, done('log'), before);
+    if (!rows.length) tidied.log = Math.max(tidied.log, before);
     const at = new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
     for (const { id } of rows) {
       const l = db.all('SELECT * FROM order_log WHERE order_id=? ORDER BY id', id), last = l.at(-1);
@@ -264,7 +267,10 @@ export function createOrders(db, events, { pickCode = () => pad4(randomInt(10000
   /** 订单结束一段时间后，抹掉邮箱：找回早就用不上了，留着只有泄露的风险。返回这一批抹了几笔 */
   /** 顾客要求删掉邮箱：只抹这一笔的，订单照常 */
   function dropMail(id, who) { if (!db.run("UPDATE orders SET email='', customer_label='' WHERE id=? AND email<>''", id).changes) throw bad('这笔订单没有邮箱'); log(id, who, '删除邮箱'); return view(db.get('SELECT * FROM orders WHERE id=?', id), { full: true }); }
-  const forget = (before) => Number(db.run("UPDATE orders SET email='', customer_label='' WHERE id IN (SELECT id FROM orders WHERE email<>'' AND status<>'pending' AND updated_at<? LIMIT 300)", before).changes);
+  function forget(before) {
+    const n = Number(db.run("UPDATE orders SET email='', customer_label='' WHERE id IN (SELECT id FROM orders WHERE email<>'' AND status<>'pending' AND updated_at>=? AND updated_at<? LIMIT 300)", done('mail'), before).changes);
+    if (!n) tidied.mail = Math.max(tidied.mail, before); return n;
+  }
   /** 用幂等键找回：顾客提交后刷新或断网，没看到结果时用 */
   function recover(key) {
     const o = typeof key === 'string' && db.get('SELECT * FROM orders WHERE idempotency_key=?', key);

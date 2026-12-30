@@ -21,10 +21,10 @@ const base = (url) => new URL(url).pathname.slice(1) || 'shop';
 export const pointer = (dir) => { try { const n = JSON.parse(readFileSync(path.join(dir, 'db.json'), 'utf8')).db; return /^\w{1,64}$/.test(n) ? n : null; } catch { return null; } };
 function point(dir, db) { const f = path.join(dir, 'db.json'); writeFileSync(f + '.tmp', JSON.stringify({ db })); renameSync(f + '.tmp', f); }
 const ddl = () => DDL.replace(/^\s*--.*$/gm, '').split(/;\s*$/m).map((s) => s.trim()).filter(Boolean).map((s) => s + (/^CREATE TABLE/.test(s) ? ' ENGINE=InnoDB' : ''));
-/** 后来新加的表，老库里没有就补上 */
+/** 后来新加的表、索引，老库里没有就补上 */
 async function fill(c) {
   const had = new Set((await c.query('SELECT TABLE_NAME AS t FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE()')).map((x) => x.t));
-  for (const s of ddl()) { const t = /^CREATE TABLE (\w+)/.exec(s)?.[1]; if (t && !had.has(t)) await c.query(s); }
+  for (const s of ddl()) { const t = /^CREATE TABLE (\w+)/.exec(s)?.[1]; if (t ? !had.has(t) : /^CREATE INDEX IF NOT EXISTS/.test(s)) await c.query(s); }
 }
 async function create(c, url) {
   const db = `${base(url)}_${Date.now().toString(36)}${randomBytes(2).toString('hex')}`;

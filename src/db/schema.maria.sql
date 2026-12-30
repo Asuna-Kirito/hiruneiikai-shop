@@ -55,3 +55,6 @@ CREATE TABLE bans (id BIGINT AUTO_INCREMENT PRIMARY KEY, at BIGINT NOT NULL, ip 
 CREATE TABLE vitals (at BIGINT PRIMARY KEY, rss BIGINT NOT NULL, cpu DOUBLE NOT NULL, lag DOUBLE NOT NULL, online BIGINT NOT NULL);
 CREATE TABLE media (name VARCHAR(190) PRIMARY KEY, original TEXT NOT NULL DEFAULT '', size BIGINT NOT NULL, folder BIGINT NOT NULL DEFAULT 0, created_at BIGINT NOT NULL, KEY ix_media_time (created_at DESC, name), KEY ix_media_folder (folder, created_at DESC, name));
 CREATE TABLE folders (id BIGINT AUTO_INCREMENT PRIMARY KEY, parent BIGINT NOT NULL DEFAULT 0, name TEXT NOT NULL, created_at BIGINT NOT NULL);
+-- 后来加的索引写在这里：老库启动时会补上
+CREATE INDEX IF NOT EXISTS ix_orders_updated ON orders (updated_at);
+CREATE INDEX IF NOT EXISTS ix_audit_who ON audit (who, id);
