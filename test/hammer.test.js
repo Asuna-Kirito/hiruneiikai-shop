@@ -22,5 +22,5 @@ test('每个接口都扛得住乱来的参数，数据完好', { timeout: 120000
     }
     if (m !== 'GET') for (const b of [[], 'x', 1, null, { ids: [null], items: [null, {}, 1], skus: [[]], site: 1 }]) { const r = await call(m, u.replace(/:\w+/g, '1'), b === null ? Buffer.from('{坏的') : b); n++; if (r.status >= 500) oops.push(`${r.status} ${m} ${u} ${JSON.stringify(b)}`); }
   }
-  console.error = old; assert.deepEqual([...new Set(oops)], [], errors.slice(0, 5).join('\n')); assert.ok(n > 600, String(n)); const now = count(); for (const i of [0, 1, 2, 4]) assert.ok(now[i] >= was[i], '少了数据'); assert.equal(app.db.get('PRAGMA integrity_check')?.integrity_check ?? 'ok', 'ok'); assert.equal((await guest('GET', '/api/catalog')).status, 200);
+  console.error = old; assert.deepEqual([...new Set(oops)], [], errors.slice(0, 5).join('\n')); assert.ok(n > 600, String(n)); const now = count(); for (const i of [0, 1, 2, 4]) assert.ok(now[i] >= was[i], '少了数据'); if (app.db.kind === 'sqlite') assert.equal(app.db.get('PRAGMA integrity_check').integrity_check, 'ok'); assert.equal((await guest('GET', '/api/catalog')).status, 200);
 });

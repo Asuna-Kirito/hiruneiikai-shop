@@ -7,6 +7,7 @@ export function sortable(box, done) {
     const h = e.target.closest('[data-drag]');
     if (!h || e.button || e.target.closest('button:not([data-drag])')) return;
     const it = items().find((x) => x.contains(h));
+    box.dataset.held = ''; // 手按着的时候别的地方别来重画这个列表
     let x0 = e.clientX, y0 = e.clientY, on = false, timer = 0;
     const where = () => [...box.children].indexOf(it), before = where(), hold = h.dataset.drag === 'hold' && e.pointerType === 'touch', host = scrollerOf(box);
     const lift = (id) => { on = true; it.classList.add('lift'); try { it.setPointerCapture(id); } catch { /* 手指已经抬起来了 */ } };
@@ -36,12 +37,12 @@ export function sortable(box, done) {
       if (host) { const b = host.getBoundingClientRect(), was = host.scrollTop; if (m.clientY < b.top + 50) host.scrollBy(0, -10); else if (m.clientY > b.bottom - 50) host.scrollBy(0, 10); y0 -= host.scrollTop - was; }
       else if (m.clientY < 60) scrollBy(0, -12); else if (m.clientY > innerHeight - 90 && r0.bottom < document.documentElement.scrollHeight) scrollBy(0, 12);
     };
-    const stop = () => { clearTimeout(timer); holding = false; removeEventListener('pointermove', move); };
+    const stop = () => { clearTimeout(timer); holding = false; removeEventListener('pointermove', move); delete box.dataset.held; };
     const end = () => {
       stop();
       it.classList.remove('lift'); it.style.transform = '';
       for (const h of box.querySelectorAll(':scope > .into')) h.classList.remove('into');
-      if (on && where() !== before) done(items(), it);
+      if (on && where() !== before) done(items(), it); else dispatchEvent(new CustomEvent('panel-closed', { detail: false })); // 按着时错过的刷新，现在补上
     };
     addEventListener('pointermove', move);
     addEventListener('pointerup', end, { once: true }); addEventListener('pointercancel', end, { once: true });
@@ -53,6 +54,6 @@ export function sortable(box, done) {
     if (!o) return;
     e.preventDefault();
     if (d > 0) o.after(it); else o.before(it);
-    e.target.focus(); done(items());
+    e.target.focus(); done(items(), it);
   });
 }

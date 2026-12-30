@@ -36,6 +36,7 @@ node server.js
 ```
 npm test          # 单元测试 + 接口测试
 npm run test:e2e  # 真浏览器测试，用本机的 Edge
+npm run t         # 只跑和这次改动有关的，平时用它；发布前加 -- --all 全跑
 # 换成 iPhone 用的 Safari 内核再测：先 npx playwright-core install webkit，再设环境变量 E2E_ENGINE=webkit 运行上一条
 TEST_DB_URL=mariadb://root:密码@127.0.0.1:3306/ npm test   # 同一套测试换到 MariaDB 上跑
 npm run build     # 打包前端。改过 public/ 或 private/ 里的文件后要重新运行，再重启网站

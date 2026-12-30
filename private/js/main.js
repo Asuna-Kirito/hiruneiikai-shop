@@ -108,7 +108,7 @@ function connect() {
     if (route().a === 'stats' && !statTimer) statTimer = setTimeout(() => { statTimer = 0; if (route().a === 'stats') pageStats(true); }, 1500);
   });
   es.addEventListener('people', people);
-  es.addEventListener('catalog', () => { if ($('dialog[open]')) missed = true; else if (!$('.lift')) relist(); });
+  es.addEventListener('catalog', () => { if ($('dialog[open], [data-held]')) missed = true; else relist(); });
   es.addEventListener('feedback', () => { if (can('admin')) refreshFeedback(); });
 }
 setInterval(() => { if (!document.hidden && !up) { loadOrders(); if (es?.readyState === 2) connect(); } }, 15000); // 长连接不通时改为轮询
