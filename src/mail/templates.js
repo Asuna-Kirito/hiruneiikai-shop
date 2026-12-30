@@ -1,5 +1,6 @@
 /* 邮件正文都是纯文本：最不容易进垃圾箱，各家客户端显示一致，发信服务也不会改动里面的链接。给顾客的按下单时的语言发。
    who 是 { name 社团名, en 英文名, url 网站地址 }，写在标题和落款里 */
+import { eachDay } from '../domain/events.js';
 const L = {
   'zh-CN': {
     to: '至', hello: '您好：', order: '订单确认', changed: '订单已更新', cancelled: '订单已取消', code: '取件码', no: '订单编号', event: '取货展会', place: '取货地点', time: '取货时间', goods: '商品明细', total: '合计', note: '工作人员留言',
@@ -41,10 +42,11 @@ const letter = (who, parts, t = L['zh-CN']) => [t.hello, ...parts, ['-'.repeat(2
 export function orderMail(o, who, changed = false, lang = 'zh-CN', tx = (s) => s) {
   const t = of(lang), e = o.event, off = o.status === 'cancelled', row = (k, v) => v && k + t.sep + v, me = { ...who, name: tx(who.name) };
   const day = e?.startsOn && (e.endsOn > e.startsOn ? `${e.startsOn} ${t.to} ${e.endsOn}` : e.startsOn);
+  const each = e?.days?.length ? eachDay(e) : []; // 每天摊位不一样：一天一行
   return {
     subject: head(me, off ? t.cancelled + t.sep + o.orderNo : `${changed ? t.changed : t.order}${lang === 'en' ? ', ' : '，'}${t.code} ${o.pickupCode}`, t),
     text: letter(me, [off ? t.gone : changed ? t.edited : t.got, o.note && row(t.note, o.note),
-      [!off && row(t.code, o.pickupCode), row(t.no, o.orderNo), e && row(t.event, tx(e.name)), e && row(t.place, [e.city, e.place, e.booth].filter(Boolean).map(tx).join(' ')), e && row(t.time, [day, e.hours && tx(e.hours)].filter(Boolean).join(' '))].filter(Boolean).join('\n'),
+      [!off && row(t.code, o.pickupCode), row(t.no, o.orderNo), e && row(t.event, tx(e.name)), e && row(t.place, (each.length ? [e.city] : [e.city, e.place, e.booth]).filter(Boolean).map(tx).join(' ')), e && row(t.time, [day, !each.length && e.hours && tx(e.hours)].filter(Boolean).join(' ')), ...each.map((x) => '  ' + [x.date, x.hours, x.place, x.booth].filter(Boolean).map(tx).join('  '))].filter(Boolean).join('\n'),
       [t.goods, ...o.items.map((i, n) => `${n + 1}. ${tx(i.name)} ${tx(i.spec)} × ${i.qty}    ${yuan(i.price * i.qty, lang)}`), row(t.total, yuan(o.totalAmount, lang))].join('\n'),
       !off && t.how, row(t.view, `${who.url}/shop#/find/${o.orderNo}`), t.auto], t),
   };

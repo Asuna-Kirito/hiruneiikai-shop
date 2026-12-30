@@ -33,7 +33,7 @@ const BLOCK = {
 let shown = [], goods = null, goodsKey = '';
 /** 逐页比较，只换变了的那一页：别处的位置、已加载的图片都不动。返回页的增减有没有变化 */
 export function renderPages(root, belts = false) {
-  dress(conf.site.fmt);
+  dress(conf.site.fmt, conf.site.place);
   const next = [['hero', wrap('hero', String(heroPage(data.events)))], ...conf.site.blocks.map((b) => [b.id, wrap(b.id, String(html`${BLOCK[b.type]?.(b)}`))])].filter(([, h]) => h), same = next.map((x) => x[0]).join() === shown.map((x) => x[0]).join();
   const make = (h) => { const d = document.createElement('div'); put(d, raw(h)); return d.firstElementChild; };
   if (!same) { goods?.stop(); goods = null; root.replaceChildren(...next.map(([, h]) => make(h))); startHero(); } else next.forEach(([id, h], i) => {

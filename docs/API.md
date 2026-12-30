@@ -10,7 +10,7 @@
 | GET | `/api/site` | 站点内容、规则、关注链接。群号和答案不在里面 |
 | GET | `/api/catalog` | `{events, products}`。商品的 `at` 是 `{展会ID: {规格ID: 剩余，null 不限}}`，`links` 是网购链接 |
 | GET | `/api/sync?lang=&c=&s=` | 核对有没有变。`c` `s` 是页面里 `tag` 的两个版本号，只返回变了的 `catalog`、`site`、`tr` |
-| GET | `/api/posts/:id?lang=` | 一篇公告的正文和它的译文 `{post, tr}`。目录在 `/api/site` 的公告板块里 |
+| GET | `/api/posts/:id?lang=` | 一篇公告的正文、更新记录 `log` 和译文 `{post, tr}`。目录在 `/api/site` 的公告板块里 |
 | GET | `/api/pages/:id?lang=` | 一张说明页的正文 `{body}`，例如隐私政策 |
 | GET | `/api/tr/:lang` | 站点内容的译文 `{中文原文: 译文}`，`lang` 为 `zh-TW` `en` `ja` |
 | GET | `/api/products/:id` | 单个商品，下架的也返回（`off: true`） |
@@ -74,7 +74,8 @@ POST /api/orders        请求头 X-Visitor-Id：浏览器生成的随机 ID（�
 | POST | `/api/admin/orders/archive` `{ids, on}` 或 `{all: true, event?}` | 场次负责人 |
 | POST | `/api/admin/orders/delete` `{ids}`，待取的返回 `409 STILL_PENDING` | |
 | GET | `/api/admin/sold-out`，PUT `/events/:id/sold-out` `{skuId, on}` | 场次负责人 |
-| GET POST | `/api/admin/posts`，GET PUT PATCH DELETE `/posts/:id` | |
+| GET POST | `/api/admin/posts`，GET PUT PATCH DELETE `/posts/:id` | `eventId` 是对应的展会，一场只有一条，已经有了返回 `409 EVENT_HAS_POST`。`state` 是进度标签：空、`soon` `on` `done` `changed` `delayed` `off`。`flash` 是不是快讯。PATCH 能单独改 `status` `pin` `state` `flash` |
+| POST | `/api/admin/posts/:id/log` `{text, state?}`，DELETE `/posts/:id/log/:at` | 加一条、删一条更新 |
 | GET PUT | `/api/admin/templates` `{templates}` | |
 | PUT | `/api/admin/maintenance` `{on, text?}` | 超级管理员 |
 | PUT | `/api/admin/image-options` `{keep}` | |
@@ -90,6 +91,8 @@ POST /api/orders        请求头 X-Visitor-Id：浏览器生成的随机 ID（�
 | POST | `/api/admin/restore/from` `{name}` 用某一份备份；`/restore/apply` `{password, undo?}` 换上 | 超级管理员 |
 | GET PUT | `/api/admin/translator` | 超级管理员 |
 | GET PUT | `/api/admin/mail`，POST `/mail/test`；GET `/audit` | 超级管理员 |
+
+保存展会：`days` 是和整场不一样的那几天 `[{date, booth, place, hours}]`，空着的字段和整场一样，不传表示不改。`tell` 为 `true` 时，日期、摊位、时间的变动会记进这场的公告。
 
 保存商品：规格的 `image` 是这个规格的图，不传表示不改。`status` 为 `off` 时可以带 `onAt`（毫秒），到点自动上架。`events` 是在卖的展会 ID 列表，不传表示不改；规格的 `stock` 是 `{展会ID: 数量或 null}`，没写到的展会保持原样，避免把刚卖掉的数量写回去。
 

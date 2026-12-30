@@ -1,5 +1,5 @@
 /* 商品卡、库存、标记 */
-import { cost, html } from '/js/lib/dom.js';
+import { cost, html, raw } from '/js/lib/dom.js';
 import { pic } from '/js/lib/ui.js';
 import { lang, t, tx } from '/js/lib/i18n.js';
 
@@ -37,5 +37,26 @@ export function eventDays(e) {
   const same = e.endsOn.slice(0, 7) === e.startsOn.slice(0, 7), day = Number(e.endsOn.slice(8));
   return `${md(e.startsOn)}–${!same ? md(e.endsOn) : lang === 'en' ? day : day + '日'}`;
 }
-export const eventPlace = (e) => [e.city, e.place, e.booth].filter(Boolean).map(tx).join(' ');
+/** 一天一行：没单独写的用整场的。和 src/domain/events.js 里的 eachDay 是同一个意思 */
+export function eachDay(e) {
+  const out = [];
+  for (let d = Date.parse(e.startsOn); e.startsOn && d <= Date.parse(e.endsOn || e.startsOn) && out.length < 31; d += 864e5) {
+    const date = new Date(d).toISOString().slice(0, 10), own = e.days?.find((x) => x.date === date) || {};
+    out.push({ date, booth: own.booth || e.booth, place: own.place || e.place, hours: own.hours || e.hours });
+  }
+  return out;
+}
+export const todayText = () => new Date(Date.now() + 288e5).toISOString().slice(0, 10), oneDay = (d, week) => md(d, { month: 'short', day: 'numeric', ...(week && { weekday: 'short' }) });
+/** 摊位、地点、时间各一句。每天不一样的：正在开的只说今天，没开始的把几天的都列出来 */
+export function atDay(e, k) {
+  if (!e.days?.length) return tx(e[k]);
+  const l = eachDay(e), now = l.find((x) => x.date === todayText()), all = [...new Set(l.map((x) => x[k]).filter(Boolean))];
+  return all.length < 2 ? tx(all[0] || '') : now ? (k === 'booth' ? t('今天') + ' ' : '') + tx(now[k]) : all.map(tx).join(' / ');
+}
+export const eventPlace = (e) => [tx(e.city), atDay(e, 'place'), atDay(e, 'booth')].filter(Boolean).join(' ');
+/** 每天不一样时的一张小表；每天都一样就什么都不画 */
+export const dayTable = (e) => e.days?.length > 0 && html`<ul class="byday">${eachDay(e).map((x) => html`<li ${raw(x.date === todayText() ? 'class="now"' : x.date < todayText() ? 'class="past"' : '')}><time>${oneDay(x.date, true)}</time>${x.booth && html`<b>${tx(x.booth)}</b>`}${[x.hours, x.place].filter(Boolean).map((v) => html`<span>${tx(v)}</span>`)}</li>`)}</ul>`;
+/** 时间、地点两行，票据和下单页共用。每天不一样的，下面跟着那张表 */
+export const whenWhere = (e) => (e ? [[t('时间'), [eventDays(e), !e.days?.length && tx(e.hours)].filter(Boolean).join(' ')], [t('地点'), e.days?.length ? html`${tx(e.city)}${dayTable(e)}` : eventPlace(e)]].filter(([, v]) => String(v)) : []);
+export const dayLines = (e) => eachDay(e).map((x) => [oneDay(x.date), x.hours, x.place, x.booth].filter(Boolean).map(tx).join(' '));
 export const shortDate = (d) => (d ? d.replaceAll('-', '.') : '');

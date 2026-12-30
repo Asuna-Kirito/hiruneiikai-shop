@@ -11,7 +11,7 @@ export function sameVersion(db, seen, now, actions, about = '') {
   const who = last ? db.get('SELECT name FROM users WHERE username=?', last.who)?.name || last.who : '';
   throw new HttpError(409, 'EDIT_CONFLICT', `${who || '有人'}刚刚也改了这里`, { who, at: last?.at || 0 });
 }
-export function adminGoodsRoutes({ r, db, catalog, events, settings, live, audit }) {
+export function adminGoodsRoutes({ r, db, catalog, events, posts, settings, live, audit }) {
   r.add('GET', '/api/admin/products', ({ req }) => ({ products: catalog.list({ admin: true }).map((p) => (req.user.events ? { ...p, at: Object.fromEntries(Object.entries(p.at).filter(([e]) => req.user.events.includes(Number(e)))) } : p)) }), 'lead'); // 负责人看不到别场的库存
   r.add('GET', '/api/admin/templates', () => ({ templates: settings.getTpl() }));
   r.add('PUT', '/api/admin/templates', async ({ req }) => ({ templates: settings.saveTpl((await readJson(req, BIG)).templates) }));
@@ -36,8 +36,8 @@ export function adminGoodsRoutes({ r, db, catalog, events, settings, live, audit
 
   /** 取货员也要知道自己那几场叫什么 */
   r.add('GET', '/api/admin/events', ({ req }) => ({ events: events.list().filter((e) => !req.user.events || req.user.events.includes(e.id)) }), 'staff');
-  r.add('POST', '/api/admin/events', async ({ req }) => { const event = events.save(null, await readJson(req)); live.catalogChanged(); audit(req, '新增展会', event.name); return { event }; });
-  r.add('PUT', '/api/admin/events/:id', async ({ req, params }) => { const b = await readJson(req), was = events.get(Number(params.id)); sameVersion(db, b.seen, was.updatedAt, ['编辑展会', '开始接单', '暂停接单'], was.name); const event = events.save(was.id, b); live.catalogChanged(); audit(req, '编辑展会', event.name); return { event }; });
+  r.add('POST', '/api/admin/events', async ({ req }) => { const event = events.save(null, await readJson(req)); posts.follow(null, event); live.catalogChanged(); live.siteChanged(); audit(req, '新增展会', event.name); return { event }; });
+  r.add('PUT', '/api/admin/events/:id', async ({ req, params }) => { const b = await readJson(req), was = events.get(Number(params.id)); sameVersion(db, b.seen, was.updatedAt, ['编辑展会', '开始接单', '暂停接单', '标记公告'], was.name); const event = db.tx(() => { const e = events.save(was.id, b); posts.follow(was, e, b.tell === true); return e; }); live.catalogChanged(); live.siteChanged(); audit(req, '编辑展会', event.name); return { event }; });
   /** 负责人只能动分给自己的场次 */
   const own = (req, id) => { if (req.user.events && !req.user.events.includes(id)) throw new HttpError(404, 'EVENT_NOT_FOUND', '展会不存在或已被删除'); return id; };
   r.add('GET', '/api/admin/events/:id/goods', ({ req, params }) => ({ goods: events.goods(own(req, Number(params.id))) }), 'lead');
@@ -47,5 +47,5 @@ export function adminGoodsRoutes({ r, db, catalog, events, settings, live, audit
   r.add('PUT', '/api/admin/events/:id/sold-out', async ({ req, params }) => { const id = own(req, Number(params.id)), { skuId, on } = await readJson(req); events.markOut(id, skuId, on); live.catalogChanged(); const k = db.get('SELECT p.name, s.spec_name AS spec FROM skus s JOIN products p ON p.id=s.product_id WHERE s.id=?', skuId); audit(req, on ? '标售罄' : '恢复销售', `${events.get(id).name} ${k.name} ${k.spec}`); return { ok: true }; }, 'lead');
   r.add('POST', '/api/admin/events/:id/copy', ({ req, params }) => { const event = events.copy(Number(params.id)); audit(req, '复制展会', event.name); return { event }; });
   r.add('PUT', '/api/admin/events/:id/accepting', async ({ req, params }) => { const id = own(req, Number(params.id)), { on } = await readJson(req); events.setAccepting(id, on); live.catalogChanged(); audit(req, on ? '开始接单' : '暂停接单', events.get(id).name); return { ok: true }; }, 'lead');
-  r.add('DELETE', '/api/admin/events/:id', ({ req, params }) => { const e = events.remove(Number(params.id)); live.catalogChanged(); audit(req, '删除展会', e.name); return { ok: true }; });
+  r.add('DELETE', '/api/admin/events/:id', ({ req, params }) => { const e = events.remove(Number(params.id)); posts.unfollow(e); live.catalogChanged(); live.siteChanged(); audit(req, '删除展会', e.name); return { ok: true }; });
 }

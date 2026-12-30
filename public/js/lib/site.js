@@ -4,6 +4,7 @@ import { api } from '/js/lib/api.js';
 import { store } from '/js/lib/store.js';
 import { busy, toast } from '/js/lib/ui.js';
 import { calm, fxOn, setFx } from '/js/lib/motion.js';
+import { flash } from '/js/lib/flash.js';
 import { boot, lang, LANGS, setLang, setTable, t, tx } from '/js/lib/i18n.js';
 
 export const conf = boot.site ? boot : { site: { blocks: [], pages: [], links: [] }, rules: {}, follow: { taobao: {}, pdd: {}, qq: {} } };
@@ -37,6 +38,7 @@ export function chrome(cur = here) {
     ${!calm && html`<button class="fx-btn" data-fx aria-pressed="${String(fxOn())}" aria-label="${t('特效')}" title="${fxOn() ? t('关闭特效') : t('打开特效')}">${icon(fxOn() ? 'spark' : 'spark0')}</button>`}<span class="lang"><button aria-haspopup="true" aria-expanded="false" aria-label="${t('语言')}" data-lang-open>${icon('globe')}<span>${{ 'zh-CN': '简', 'zh-TW': '繁', en: 'EN', ja: '日' }[lang]}</span></button><span class="lang-menu" hidden>${Object.entries(LANGS).map(([k, n]) => html`<button data-lang="${k}" lang="${k}" ${raw(k === lang ? 'aria-current="true"' : '')}>${n}</button>`)}</span></span>`);
   const n = $('#notice'), text = [s.acceptingOrders ? '' : [t('暂停接单'), tx(conf.pause?.text), conf.pause?.until > Date.now() && t('{t} 恢复', { t: when(conf.pause.until).slice(5, 16) })].filter(Boolean).join('　'), tx(s.notice)].filter(Boolean).join('　');
   n.hidden = !text; n.textContent = text;
+  flash(s, calm || !fxOn());
   footer();
 }
 /** 页脚：主页跟在最后一页里带字标，商店只有一行 */

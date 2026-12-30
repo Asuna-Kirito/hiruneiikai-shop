@@ -7,14 +7,15 @@ const han = (s) => typeof s === 'string' && /\p{Script=Han}/u.test(s);
 /** 随页面走的文字：站点、商品、展会、公告标题。去重，按出现顺序。公告正文另算，点开那一篇才需要 */
 export function collect(settings, products, events, posts) {
   const out = new Set(), add = (...l) => { for (const s of l) if (han(s)) out.add(s.trim()); };
+  const where = (e) => { add(e.name, e.city, e.place, e.booth, e.hours, e.note); for (const d of e.days || []) add(d.booth, d.place, d.hours); };
   const s = settings.getSite();
   add(s.name, s.tagline, s.intro, s.notice, s.copyright, settings.getFollow().qq.question, settings.getPause().text, settings.getMaint().text);
   for (const b of s.blocks) { add(b.title, b.body); for (const g of b.images || []) add(g.title); }
   for (const x of s.extras || []) add(x.text, x.done);
   for (const p of s.pages) add(p.title); // 正文很长，点开才取，见 live.page
   for (const l of s.links) add(l.name);
-  for (const n of posts) add(n.tag, n.text);
-  for (const e of events) if (!e.ended) add(e.name, e.city, e.place, e.booth, e.hours, e.note);
+  for (const n of posts) { add(n.tag, n.text); if (n.event) where(n.event); }
+  for (const e of events) if (!e.ended) where(e);
   for (const p of products) { add(p.name, p.category, p.description, p.links.otherName); for (const k of p.skus) add(k.specName); }
   return [...out];
 }

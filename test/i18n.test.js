@@ -23,7 +23,7 @@ test('界面文字：每一句都有四种语言，占位符一致，没有漏�
 });
 test('顾客会遇到的报错，每种语言都有对应说法', () => {
   const codes = new Set(); for (const f of ['src/routes/public.js', 'src/domain/orders.js', 'src/domain/pricing.js', 'src/domain/events.js', 'src/lib/limiter.js', 'src/domain/posts.js']) for (const m of read(f).matchAll(/HttpError\(\d+, (?:[^,]*\? )?'([A-Z_]+)'(?: : '([A-Z_]+)')?/g)) m.slice(1).filter(Boolean).forEach((c) => codes.add(c));
-  for (const c of ['EVENT_NOT_FOUND', 'EVENT_HAS_ORDERS', 'NOT_PICKED_UP', 'STILL_PENDING']) codes.delete(c); // 只在后台出现
+  for (const c of ['EVENT_NOT_FOUND', 'EVENT_HAS_ORDERS', 'NOT_PICKED_UP', 'STILL_PENDING', 'EVENT_HAS_POST', 'EVENT_POST']) codes.delete(c); // 只在后台出现
   for (const l of ['zh-TW', 'en', 'ja']) { const d = JSON.parse(read(`src/locales/${l}.json`)); for (const c of codes) assert.ok(d['#' + c], `${l} 缺 ${c}`); }
 });
 test('语言选择：网址 > 记住的 > 浏览器；内容译文、繁体自动转换', async (t) => {
@@ -55,7 +55,7 @@ function glyphs(file) {
 test('繁体、日文艺术字体里，界面用到的字一个不缺', () => {
   for (const [l, f] of [['zh-TW', 'art-tw'], ['ja', 'art-ja']]) {
     const have = glyphs(`public/fonts/${f}.woff2`), d = JSON.parse(read(`src/locales/${l}.json`)); assert.ok(have.size > 300);
-    const plain = new Set(['运行状态', '邮箱，回复会发到这里', '没留邮箱，收不到我们的回复。不用回复就再点一次发送']); // 只出现在页脚小字、输入框里，那里用系统字体
+    const plain = new Set(['运行状态', '邮箱，回复会发到这里', '没留邮箱，收不到我们的回复。不用回复就再点一次发送', '今天', '未开始', '有调整', '延期', '更新记录', '快讯']); // 只出现在页脚小字、标签、输入框里，那里用系统字体
     const miss = new Set(); for (const [k, v] of Object.entries(d)) if (!k.startsWith('#') && !plain.has(k)) for (const c of v) if (/[\u3040-\u30ff\u4e00-\u9fff]/.test(c) && !have.has(c.codePointAt(0))) miss.add(c);
     assert.equal([...miss].join(''), '', l);
   }

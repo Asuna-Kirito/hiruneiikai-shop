@@ -93,7 +93,7 @@ test('平板上的订单：滑动的底板平时不露出，每一行都看得�
 });
 
 test('「数据 → 服务器」最上面是版本，手机上不撑宽', async (t) => {
-  const s = await boot(t); for (const o of [undefined, PHONE]) { const p = await s.adminPage('#/stats', ...(o ? [o] : [])); await p.waitForSelector('.kvs li:has-text("版本")'); const l = await p.locator('section:has(> h2:text-is("服务器")) .kvs li').allTextContents(); assert.match(l[0], /^版本.+ · Node v\d+/); assert.ok(l.some((x) => /结构 v7/.test(x))); assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth)); }
+  const s = await boot(t); for (const o of [undefined, PHONE]) { const p = await s.adminPage('#/stats', ...(o ? [o] : [])); await p.waitForSelector('.kvs li:has-text("版本")'); const l = await p.locator('section:has(> h2:text-is("服务器")) .kvs li').allTextContents(); assert.match(l[0], /^版本.+ · Node v\d+/); assert.ok(l.some((x) => /结构 v8/.test(x))); assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth)); }
 });
 
 test('登录后马上进后台：网址带不带 # 都行，登录过期后再登也行', async (t) => {

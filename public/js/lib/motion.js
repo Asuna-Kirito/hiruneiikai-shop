@@ -39,7 +39,7 @@ export let paper = null; // 背景画，只有主页有
 export function decorate() {
   document.documentElement.classList.add('js');
   const c = document.querySelector('#paper');
-  if (c && !calm) { paper = scene(c); paper?.fx(fx); if (paper) c.classList.add('on'); }
+  if (c && !calm) { paper = scene(c); paper?.fx(fx && !document.documentElement.classList.contains('laying')); if (paper) c.classList.add('on'); }
   fonts(); offline();
   if (lean() && !sessionStorage.lean) { try { sessionStorage.lean = 1; } catch {} settled.then(() => toast(t('网络较慢，已自动关闭特效'), false, { label: t('打开'), run: () => { setFx(true); location.reload(); } })); }
 }

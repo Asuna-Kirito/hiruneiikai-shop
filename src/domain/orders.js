@@ -1,3 +1,4 @@
+import { eventView } from './events.js';
 import { createHash, randomBytes, randomInt } from 'node:crypto';
 import { bad, HttpError } from '../lib/http.js';
 import { dayEnd, email, isId, maskEmail, text } from '../lib/validate.js';
@@ -41,7 +42,7 @@ export function createOrders(db, events, { pickCode = () => pad4(randomInt(10000
     const e = eventOf(o.event_id);
     return {
       id: o.id, orderNo: o.order_no, pickupCode: o.pickup_code, watchKey: o.watch_key, customerLabel: o.customer_label, email: full ? o.email : maskEmail(o.email),
-      event: e ? { id: e.id, name: e.name, city: e.city, place: e.place, booth: e.booth, hours: e.hours, startsOn: e.starts_on, endsOn: e.ends_on } : null, holdUntil: holdUntil(o, e),
+      event: e ? (({ id, name, city, place, booth, hours, startsOn, endsOn, days }) => ({ id, name, city, place, booth, hours, startsOn, endsOn, ...(days.length && { days }) }))(eventView(e)) : null, holdUntil: holdUntil(o, e),
       items: itemsOf(o.id).map(({ held, ...i }) => i), totalAmount: o.total_amount, status: o.status, version: o.version,
       cancelBy: o.cancel_by, note: o.note, createdAt: o.created_at, updatedAt: o.updated_at, pickedUpAt: o.picked_up_at, cancelledAt: o.cancelled_at, archivedAt: o.archived_at,
     };

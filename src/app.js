@@ -54,7 +54,7 @@ const CHANGE_OK = new Set(['/api/admin/me', '/api/admin/me/password', '/api/admi
 /** 操作记录、异常保存多久 */
 const LOG_DAYS = 90;
 /** 接口自己没写记录的，按这里的名字补一条。看都不用看的（缩略图、验证码、自己的会话）不记 */
-const NAMES = { 'POST /logout': '退出登录', 'PUT /me': '改自己的资料', 'POST /me/kick': '让其他设备退出', 'PUT /templates': '修改商品模板', 'PUT /products/order': '调整商品顺序', 'POST /orders/archive': '归档或放回订单', 'POST /orders/:id/pickup': '收款取货', 'POST /orders/:id/undo-pickup': '撤回取货', 'POST /tr/auto': '自动翻译', 'POST /mail/test': '发测试邮件', 'POST /upload': '上传图片', 'DELETE /media/:name': '删除图片', 'PATCH /feedback/:id': '处理反馈', 'DELETE /feedback/:id': '删除反馈', 'PATCH /posts/:id': '置顶或排序公告', 'POST /folders': '新建图片文件夹', 'PATCH /folders/:id': '改图片文件夹', 'DELETE /folders/:id': '删除图片文件夹', 'POST /media/move': '移动图片' };
+const NAMES = { 'POST /logout': '退出登录', 'PUT /me': '改自己的资料', 'POST /me/kick': '让其他设备退出', 'PUT /templates': '修改商品模板', 'PUT /products/order': '调整商品顺序', 'POST /orders/archive': '归档或放回订单', 'POST /orders/:id/pickup': '收款取货', 'POST /orders/:id/undo-pickup': '撤回取货', 'POST /tr/auto': '自动翻译', 'POST /mail/test': '发测试邮件', 'POST /upload': '上传图片', 'DELETE /media/:name': '删除图片', 'PATCH /feedback/:id': '处理反馈', 'DELETE /feedback/:id': '删除反馈', 'PATCH /posts/:id': '置顶公告', 'POST /folders': '新建图片文件夹', 'PATCH /folders/:id': '改图片文件夹', 'DELETE /folders/:id': '删除图片文件夹', 'POST /media/move': '移动图片' };
 
 export function createApp(opts) {
   const { dataDir, imgHost = '', adminPassword } = opts;
@@ -75,6 +75,7 @@ function assemble({ dataDir, adminUser = 'admin', adminPassword, trustProxy = fa
   const folders = createFolders(db), media = createMedia(db, path.join(dataDir, 'uploads'), settings, posts, folders), feedback = createFeedback(db), faults = createFaults(db), mailer = createMailer(db, settings, { ...mailOptions, onFault: (m) => faults.add('邮件发不出去', m) });
   const notify = createNotify({ settings, mailer, limiter });
   if (withSeed) seed(db, catalog, events);
+  posts.ensure();
   const guard = createGuard(db, { dataDir, faults, trustProxy, imgHost, on: guardOn, streams: (ip) => pub.ips.get(ip) || 0 });
   placeArt(db, settings, dataDir, artFile);
   const reader = createReader(dbFile, (e) => faults.add('统计出错', e.message), dbUrl); // 后台的重查询都走独立线程

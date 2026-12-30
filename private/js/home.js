@@ -9,7 +9,7 @@ import { upgrade } from '/js/lib/place.js';
 import { sortable } from '/admin/js/sortable.js';
 
 const TYPES = { news: '公告', goods: '商店', follow: '关注', gallery: '图集', text: '图文', banner: '横幅' };
-const AUTO = { goods: '自动显示所有上架的商品，循环滑动。', follow: '店铺、QQ 群在「设置 → 关注」里改。页脚固定在这一页最下面。', news: '内容在左边「公告」里写。「展会」里填了日期的场次会自动出现，不用再写一遍。' }, ONE = ['goods', 'follow', 'news']; // 这三种只能有一个
+const AUTO = { goods: '自动显示所有上架的商品，循环滑动。', follow: '店铺、QQ 群在「设置 → 关注」里改。页脚固定在这一页最下面。', news: '内容在左边「公告」里写。「展会」里填了日期的场次会自动有一条，也在「公告」里改。' }, ONE = ['goods', 'follow', 'news']; // 这三种只能有一个
 let policy = '', doc = null, site = null, opened = '';
 export const dirty = () => !!doc && route().a === 'home' && !$('.savebar')?.hidden;
 let posts = [];
@@ -18,7 +18,7 @@ function touch() { store.set('draft:site3', doc); preview(); $('.savebar')?.remo
 addEventListener('message', (e) => { if (e.origin === location.origin && e.data?.type === 'preview-ready') preview(); });
 
 export async function pageHome() {
-  try { const [r, pub] = await Promise.all([api('GET', '/api/admin/settings'), api('GET', '/api/admin/posts'), loadEvents()]); posts = pub.posts.filter((p) => p.status === 'on').map((p) => ({ id: p.id, date: p.date, tag: p.tag, text: p.title, image: p.cover, url: p.url, pin: p.pin, more: true })); site = { ...r.site, extras: r.site.extras || [], fmt: r.site.fmt || {}, place: upgrade(r.site.place), seen: r.seen.site }; policy = r.privacy; } catch (e) { return fail(e); }
+  try { const [r, pub] = await Promise.all([api('GET', '/api/admin/settings'), api('GET', '/api/admin/posts'), loadEvents()]); posts = pub.index; site = { ...r.site, extras: r.site.extras || [], fmt: r.site.fmt || {}, place: upgrade(r.site.place), seen: r.seen.site }; policy = r.privacy; } catch (e) { return fail(e); }
   if (route().a !== 'home') return;
   const saved = store.get('draft:site3');
   doc = saved?.blocks && saved.name ? { statusUrl: site.statusUrl, extras: site.extras || [], fmt: site.fmt || {}, ...saved, place: upgrade(saved.place), acceptingOrders: site.acceptingOrders } : structuredClone(site);
@@ -41,7 +41,7 @@ export async function pageHome() {
   if (saved && changed) toast('已恢复没发布的修改');
 }
 /** 会显示出来的每一页，第一个是首屏。get / set 是这一页的图 */
-const sheets = () => [{ id: '', name: '首屏', get: () => doc.slides[0]?.image || '', set(u) { if (u) doc.slides[0] = { image: u, x: 55 }; else doc.slides.shift(); } }, ...doc.blocks.map((b) => ({ id: b.id, name: b.title || TYPES[b.type], off: !b.on || (b.type === 'gallery' ? !b.images.length : b.type === 'text' ? !(b.body || b.image) : b.type === 'banner' ? !b.image : b.type === 'news' && !posts.length && !ctx.events.some((e) => e.startsOn && !e.ended)), get: () => b.bg || '', set(u) { b.bg = u; b.bgx = 50; } }))];
+const sheets = () => [{ id: '', name: '首屏', get: () => doc.slides[0]?.image || '', set(u) { if (u) doc.slides[0] = { image: u, x: 55 }; else doc.slides.shift(); } }, ...doc.blocks.map((b) => ({ id: b.id, name: b.title || TYPES[b.type], off: !b.on || (b.type === 'gallery' ? !b.images.length : b.type === 'text' ? !(b.body || b.image) : b.type === 'banner' ? !b.image : b.type === 'news' && !posts.length && !ctx.events.some((e) => (e.startsOn || e.place || e.booth) && !e.ended && e.status === 'on')), get: () => b.bg || '', set(u) { b.bg = u; b.bgx = 50; } }))];
 function drawBgs() {
   put($('#bgs'), sheets().map((s, i) => html`<figure class="${s.off ? 'off' : ''}"><button data-act="bg-one" data-i="${i}" aria-label="${s.name}：${s.get() ? '换一张' : '选图'}">${s.get() ? html`<img src="${s.get()}" alt="">` : html`<span>${icon('plus')}${i ? '跟着首屏' : '默认夜空'}</span>`}</button><figcaption><b class="num">${i + 1}</b>${s.name}${s.off && html`<small>没内容，不显示</small>`}${s.get() && html`<button class="ico" data-act="bg-del" data-i="${i}" aria-label="移除${s.name}的图">${icon('x')}</button>`}</figcaption></figure>`));
 }

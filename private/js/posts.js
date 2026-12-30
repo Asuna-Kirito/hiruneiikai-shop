@@ -3,12 +3,16 @@ import { $, html, icon, put, raw, when } from '/js/lib/dom.js';
 import { store } from '/js/lib/store.js';
 import { ask, busy, copy, toast } from '/js/lib/ui.js';
 import { article } from '/js/lib/article.js';
-import { eventDays } from '/js/lib/goods.js';
-import { label } from '/js/lib/news.js';
+import { eachDay, eventDays, eventPlace, oneDay } from '/js/lib/goods.js';
+import { facts, label, mark, stateOf, updates } from '/js/lib/news.js';
 import { api, ctx, dayText, fail, field, input, loadEvents, none, opts, panel, popup, route, save, sw, view } from '/admin/js/core.js';
 import { pickImages, pics } from '/admin/js/pics.js';
 
 const TAGS = ['参展', '发售', '更新', '维护', '活动', '通知'];
+const PROG = [['', '不标'], ['soon', '未开始'], ['on', '进行中'], ['done', '已完成'], ['changed', '有调整'], ['delayed', '延期'], ['off', '已取消']];
+/** 展会空着就是按日期自动算 */
+const progs = (e, v) => opts(PROG.map(([k, n]) => [k, k || !e ? n : `自动${stateOf({ event: e }) ? '（' + stateOf({ event: e })[1] + '）' : ''}`]), v || '');
+const nameOf = (p) => p.title || p.event?.name || '';
 const f = { q: '', tag: '', status: '', page: 1 }, SIZE = 20;
 let list = [], cur = null, ed = null, dirtyAt = 0;
 export const writing = () => !!cur?.changed && route().a === 'posts' && !!route().b;
@@ -19,17 +23,24 @@ export async function pagePosts(b) {
   if (b === 'tpls') return pageTpls();
   if (b) return write(b);
   put(view, html`<div class="head"><h1>公告</h1><a class="btn soft sm" href="#/posts/tpls">${icon('grid')}模板</a><a class="btn sm" href="#/posts/new">${icon('edit')}写公告</a></div><div class="filters" id="nf"></div><div id="nl"></div>`);
+  $('#nl').onchange = async (e) => {
+    const p = list.find((x) => x.id === e.target.dataset.prog); if (!p) return;
+    const v = e.target.value;
+    if (v === 'off' && p.event && !p.event.ended && !(await ask({ title: `「${nameOf(p)}」取消了？`, body: '这场会同时停止接单。已经下的单不会自动取消，要在订单里处理', ok: '标成已取消', danger: true }))) return draw();
+    try { swap(p, (await api('PATCH', '/api/admin/posts/' + p.id, { state: v })).post); toast(p.status === 'on' ? '标好了，前台已更新' : '标好了，发布后看得到'); } catch (x) { fail(x); } draw();
+  };
   $('#nf').oninput = (e) => { const k = e.target.dataset.r; if (k) { f[k] = e.target.value; f.page = 1; draw(); } };
   try { list = (await api('GET', '/api/admin/posts')).posts; } catch (e) { return fail(e); }
   if (route().a !== 'posts' || route().b) return;
   put($('#nf'), html`<input data-r="q" type="search" placeholder="搜索标题、内容" aria-label="搜索公告" value="${f.q}"><select data-r="tag" aria-label="分类">${opts([['', '全部分类'], ...[...new Set(list.map((p) => p.tag).filter(Boolean))].map((x) => [x, x])], f.tag)}</select><select data-r="status" aria-label="状态">${opts([['', '全部状态'], ['on', '已发布'], ['draft', '草稿']], f.status)}</select>`);
   draw();
 }
+const swap = (p, post) => Object.assign(p, post, { summary: p.summary });
 function draw() {
-  const k = f.q.trim().toLowerCase(), hit = list.filter((p) => (!k || (p.title + p.summary).toLowerCase().includes(k)) && (!f.tag || p.tag === f.tag) && (!f.status || p.status === f.status)), pages = Math.max(1, Math.ceil(hit.length / SIZE));
+  const k = f.q.trim().toLowerCase(), hit = list.filter((p) => (!k || (nameOf(p) + p.summary + (p.event?.name || '')).toLowerCase().includes(k)) && (!f.tag || p.tag === f.tag) && (!f.status || p.status === f.status)), pages = Math.max(1, Math.ceil(hit.length / SIZE));
   f.page = Math.min(f.page, pages);
-  put($('#nl'), hit.length ? html`<div class="lines posts">${hit.slice((f.page - 1) * SIZE, f.page * SIZE).map((p) => html`<article class="line ${p.status}" data-id="${p.id}">${label(p)}<a href="#/posts/${p.id}"><b>${p.pin && html`<em>置顶</em>`}${p.title}</b><small>${p.summary || (p.url ? '点开跳到链接' : '只有标题')}</small></a><time class="num">${p.date || '没填日期'}</time><span class="state">${p.status === 'on' ? '已发布' : '草稿'}</span>
-    <span class="do"><button class="ico" data-act="n-pin" data-id="${p.id}" aria-pressed="${String(p.pin)}" aria-label="置顶" title="置顶">${icon('up')}</button><button class="ico" data-act="n-link" data-id="${p.id}" aria-label="复制网址" title="复制网址">${icon('link')}</button><button class="ico" data-act="n-copy" data-id="${p.id}" aria-label="复制一篇" title="复制一篇">${icon('copy')}</button><button class="ico" data-act="n-del" data-id="${p.id}" aria-label="删除" title="删除">${icon('trash')}</button></span></article>`)}</div>
+  put($('#nl'), hit.length ? html`<div class="lines posts">${hit.slice((f.page - 1) * SIZE, f.page * SIZE).map((p) => html`<article class="line ${p.status}" data-id="${p.id}">${label(p)}<a href="#/posts/${p.id}"><b>${p.pin && html`<em>置顶</em>`}${nameOf(p)}</b><small>${p.event ? [eventDays(p.event) || '日期待定', eventPlace(p.event)].filter(Boolean).join('　') : p.summary || (p.url ? '点开跳到链接' : '只有标题')}</small></a><select class="prog-pick" data-prog="${p.id}" aria-label="进度标签：${nameOf(p)}" title="标题后面的标签，选了马上生效">${progs(p.event, p.state)}</select><time class="num">${p.date || '没填日期'}</time><span class="state">${p.status !== 'on' ? '草稿' : p.event?.status === 'off' ? '展会没显示' : '已发布'}</span>
+    <span class="do"><button class="ico" data-act="n-say" data-id="${p.id}" aria-label="加一条更新" title="加一条更新">${icon('talk')}</button><button class="ico" data-act="n-flash" data-id="${p.id}" aria-pressed="${String(p.flash)}" aria-label="快讯" title="标成快讯：每一页顶上滚动显示">${icon('bell')}</button><button class="ico" data-act="n-pin" data-id="${p.id}" aria-pressed="${String(p.pin)}" aria-label="置顶" title="置顶">${icon('up')}</button><button class="ico" data-act="n-link" data-id="${p.id}" aria-label="复制网址" title="复制网址">${icon('link')}</button><button class="ico" data-act="n-copy" data-id="${p.id}" aria-label="复制一篇" title="复制一篇">${icon('copy')}</button>${p.event ? html`<button class="ico" data-act="n-hide" data-id="${p.id}" aria-label="${p.status === 'on' ? '撤下' : '发布'}" title="${p.status === 'on' ? '撤下，顾客看不到' : '发布'}">${icon(p.status === 'on' ? 'eye' : 'up')}</button>` : html`<button class="ico" data-act="n-del" data-id="${p.id}" aria-label="删除" title="删除">${icon('trash')}</button>`}</span></article>`)}</div>
     ${pages > 1 && html`<div class="pager"><button class="ico" data-act="n-page" data-d="-1" aria-label="上一页" ${raw(f.page <= 1 ? 'disabled' : '')}>${icon('left')}</button><span class="num">${f.page} / ${pages}</span><button class="ico" data-act="n-page" data-d="1" aria-label="下一页" ${raw(f.page >= pages ? 'disabled' : '')}>${icon('right')}</button></div>`}`
     : none(list.length ? '没有找到' : '还没有公告', !list.length && html`<p class="hint">参展、发售、维护都写在这里，可以排版、放图、放地图。</p><a class="btn" href="#/posts/new">写第一篇</a>`));
 }
@@ -39,15 +50,18 @@ const P = (...t) => ({ type: 'paragraph', content: t.filter(Boolean).map((x) => 
 const UL = (...l) => ({ type: 'bulletList', content: l.map((x) => ({ type: 'listItem', content: [P(x)] })) }), doc = (...content) => ({ type: 'doc', content });
 const T = (head, ...rows) => ({ type: 'table', content: [head, ...rows].map((r, i) => ({ type: 'tableRow', content: r.map((c) => ({ type: i ? 'tableCell' : 'tableHeader', content: [c ? P(c) : { type: 'paragraph' }] })) })) });
 const spot = (e) => (e?.place ? [{ type: 'place', attrs: { name: e.place, address: '', city: e.city } }] : []);
+/** 每天不一样的写成“5月2日 A12，5月3日 B07” */
+const per = (e, k) => { if (!e) return ''; const l = eachDay(e), all = new Set(l.map((x) => x[k])); return !e.days?.length || all.size < 2 ? l[0]?.[k] ?? e[k] : l.map((x) => `${oneDay(x.date)} ${x[k] || '待定'}`).join('，'); };
+const spell = (e) => [`日期：${(e && eventDays(e)) || '【几月几日】'}`, `时间：${per(e, 'hours') || '【几点到几点】'}`, `摊位：${per(e, 'booth') || '【摊位号】'}`];
 const START = {
-  event: ['参展公告', (e) => ({ tag: '参展', title: e ? `${e.name} 参展公告` : '参展公告', body: doc(P('我们会参加 ', B(e?.name || '【展会名】'), '，欢迎来摊位玩。'), H('时间和地点'), UL(`日期：${(e && eventDays(e)) || '【几月几日】'}`, `时间：${e?.hours || '【几点到几点】'}`, `摊位：${e?.booth || '【摊位号】'}`), ...spot(e), H('带什么来'), T(['制品', '价格', '备注'], ['【名称】', '¥', ''], ['', '', '']), H('怎么取货'), P('可以先在网站下单，到摊位报四位取件码，付款取货。')) })],
+  event: ['参展公告', (e) => ({ tag: '参展', title: e ? `${e.name} 参展公告` : '参展公告', body: doc(P('我们会参加 ', B(e?.name || '【展会名】'), '，欢迎来摊位玩。'), ...(e ? [] : [H('时间和地点'), UL(...spell())]), ...spot(e), H('带什么来'), T(['制品', '价格', '备注'], ['【名称】', '¥', ''], ['', '', '']), H('怎么取货'), P('可以先在网站下单，到摊位报四位取件码，付款取货。')) })],
   sale: ['发售公告', () => ({ tag: '发售', title: '新品发售', body: doc(P('【一句话介绍这次出什么】'), H('内容'), UL('【制品名】  ¥'), H('怎么买'), UL('现场：【哪一场】', '网购：【哪家店】【几月几日几点开售】'), H('说明'), P('')) })],
-  maint: ['维护公告', () => ({ tag: '维护', title: '网站维护通知', body: doc(P('网站会在下面的时间维护，期间打不开属于正常。'), T(['开始', '结束'], ['【几月几日 几点】', '【几月几日 几点】']), H('影响'), UL('维护时不能下单和修改订单', '已经下好的订单不受影响，到摊位报取件码照常取货'), P('提前完成会提前开放。')) })],
+  maint: ['维护公告', () => ({ tag: '维护', state: 'soon', title: '网站维护通知', body: doc(P('网站会在下面的时间维护，期间打不开属于正常。'), T(['开始', '结束'], ['【几月几日 几点】', '【几月几日 几点】']), H('影响'), UL('维护时不能下单和修改订单', '已经下好的订单不受影响，到摊位报取件码照常取货'), P('提前完成会提前开放。')) })],
 };
 /* ---------- 模块：右边一排，拖进正文；手机上点「加模块」，插到光标后面 ---------- */
 const near = () => { const l = ctx.events.filter((e) => !e.ended); return l.length === 1 ? l[0] : null; }; // 只有一场时，时间地点直接填好
 const BLOCKS = {
-  when: ['cal', '时间地点', () => { const e = near(); return [H('时间和地点'), UL(`日期：${(e && eventDays(e)) || '【几月几日】'}`, `时间：${e?.hours || '【几点到几点】'}`, `摊位：${e?.booth || '【摊位号】'}`), ...spot(e)]; }],
+  when: ['cal', '时间地点', () => { const e = near(); return [H('时间和地点'), UL(...spell(e)), ...spot(e)]; }],
   price: ['grid', '价格表', () => [H('带什么来'), T(['制品', '价格', '备注'], ['【名称】', '¥【价格】', ''], ['【名称】', '¥【价格】', ''])]],
   image: ['image', '图片'], place: ['pin', '地点地图'], button: ['link', '按钮链接'],
   pickup: ['slip', '怎么取货', () => [H('怎么取货'), { type: 'orderedList', content: ['在网站上选好要的，下单', '记下四位取件码', '到摊位报取件码，付款取货'].map((x) => ({ type: 'listItem', content: [P(x)] })) }]],
@@ -80,7 +94,7 @@ function askButton(had, at) {
 /* 自己的模板。里面写了【展会名】【几月几日】【几点到几点】【摊位号】【场馆】【城市】的，用的时候按选的那一场自动填上 */
 let tpls = [];
 const loadTpls = async () => { tpls = (await api('GET', '/api/admin/post-templates')).templates; };
-const FILL = { 展会名: (e) => e.name, 几月几日: (e) => eventDays(e), 几点到几点: (e) => e.hours, 摊位号: (e) => e.booth, 场馆: (e) => e.place, 城市: (e) => e.city };
+const FILL = { 展会名: (e) => e.name, 几月几日: (e) => eventDays(e), 几点到几点: (e) => per(e, 'hours'), 摊位号: (e) => per(e, 'booth'), 场馆: (e) => per(e, 'place'), 城市: (e) => e.city };
 const fill = (v, e) => (e ? JSON.parse(JSON.stringify(v), (k, x) => (typeof x === 'string' ? x.replace(/【(.+?)】/g, (m, n) => FILL[n]?.(e) || m) : x)) : v);
 const needs = (v) => new RegExp(`【(${Object.keys(FILL).join('|')})】`).test(JSON.stringify(v));
 const starter = (k) => (START[k] ? { name: START[k][0], ask: k === 'event', make: START[k][1] } : (() => { const t = tpls.find((x) => x.id === k); return t && { name: t.name, ask: needs([t.title, t.body]), make: (e) => fill({ tag: t.tag, title: t.title, body: t.body }, e) }; })());
@@ -115,22 +129,30 @@ function stopEditor() { if (dirtyAt) { clearTimeout(dirtyAt); stash(); } ed?.des
 async function write(id) {
   if (id.startsWith('tpl-')) return writeTpl(id);
   const start = /^new-(\w+)$/.exec(id)?.[1]; if (start) id = 'new';
-  let p = { title: '', tag: '', date: dayText(Date.now()), cover: '', url: '', pin: false, status: 'draft', body: null };
+  let p = { title: '', tag: '', date: dayText(Date.now()), cover: '', url: '', pin: false, status: 'draft', body: null, state: '', eventId: 0, flash: false };
   try { if (id !== 'new') p = (await api('GET', '/api/admin/posts/' + id)).post; await Promise.all([loadEvents(), loadTpls()]); } catch (e) { fail(e); return void location.replace('#/posts'); }
   if (route().b !== (start ? 'new-' + start : id)) return;
-  const saved = store.get('draft:post:' + id), { updatedAt, id: pid, ...data } = p;
-  cur = { id: pid || '', seen: saved?.seen ?? updatedAt, status: p.status, data: saved ? { ...data, ...saved } : data, changed: !!saved }; delete cur.data.seen;
+  const saved = store.get('draft:post:' + id), { updatedAt, id: pid, event, log, touched, bumped, ...data } = p;
+  cur = { id: pid || '', seen: saved?.seen ?? updatedAt, status: p.status, data: saved ? { ...data, ...saved } : data, changed: !!saved, log: log || [], was: p.state }; delete cur.data.seen;
   const d = cur.data;
   put(view, html`<div class="head"><a class="ico" href="#/posts" aria-label="返回公告列表">${icon('left')}</a><h1>${pid ? '改公告' : '写公告'}</h1><span class="mute" id="nstate">${saved ? '有没保存的内容' : ''}</span><span class="acts"><button class="btn soft sm" data-act="n-clear">${icon('trash')}清空重写</button><button class="btn soft sm" data-act="n-see">${icon('eye')}预览</button><button class="btn soft sm" data-act="n-save" data-s="draft">${p.status === 'on' ? '撤下，存草稿' : '存草稿'}</button><button class="btn sm" data-act="n-save" data-s="on">${p.status === 'on' ? '保存' : '发布'}</button></span></div>
     <div class="desk"><section class="paper-in">${!pid && !saved && html`<div class="starts"><span>套个模板</span>${[...tpls.map((t) => [t.id, t.name]), ...Object.entries(START).map(([k, [n]]) => [k, n])].map(([k, n]) => html`<button class="btn soft sm" data-act="n-start" data-k="${k}">${n}</button>`)}<a class="btn soft sm" href="#/posts/tpl-new">${icon('plus')}新建模板</a></div>`}
-      <input class="big" name="title" maxlength="80" placeholder="标题" aria-label="标题" value="${d.title}"><div class="tools-ed" role="toolbar" aria-label="排版"></div><div id="ed"></div></section>
-      <aside><section class="box mods-box"><h2>模块</h2><p class="hint">拖进正文，或者点一下</p><div class="mods">${mods()}</div></section><section class="box">${field('分类', input('tag', d.tag, 'maxlength="6" list="ntags" placeholder="例如 参展"'))}<datalist id="ntags">${TAGS.map((x) => html`<option value="${x}">`)}</datalist>${field('日期', input('date', d.date, 'type="date"'))}<div class="f">封面（选填）<div id="cv" class="fit"></div></div>${field('链接（选填）', input('url', d.url, 'inputmode="url" placeholder="https://"'), '文章末尾会多一个“打开链接”按钮')}<div class="f">${sw('pin', d.pin, '置顶')}</div><button class="btn soft sm" data-act="t-keep">${icon('save')}存成模板</button></section></aside></div>`);
-  drawCover();
-  $('.desk').addEventListener('input', (e) => { const t = e.target; if (!t.name || !(t.name in d)) return; d[t.name] = t.type === 'checkbox' ? t.checked : t.value; touch(); });
+      <input class="big" name="title" maxlength="80" placeholder="标题" aria-label="标题" value="${d.title}"><div id="nev"></div><div class="tools-ed" role="toolbar" aria-label="排版"></div><div id="ed"></div></section>
+      <aside><section class="box" id="nprog"></section><section class="box mods-box"><h2>模块</h2><p class="hint">拖进正文，或者点一下</p><div class="mods">${mods()}</div></section><section class="box">${field('分类', input('tag', d.tag, 'maxlength="6" list="ntags" placeholder="例如 参展"'))}<datalist id="ntags">${TAGS.map((x) => html`<option value="${x}">`)}</datalist>${field('日期', input('date', d.date, 'type="date"'))}<div class="f">封面（选填）<div id="cv" class="fit"></div></div>${field('链接（选填）', input('url', d.url, 'inputmode="url" placeholder="https://"'), '文章末尾会多一个“打开链接”按钮')}<div class="f">${sw('pin', d.pin, '置顶')}</div><div class="f">${sw('flash', d.flash, '标成快讯')}<small>每一页顶上滚动显示 BREAKING NEWS，标题也会闪。挂七天自己下来，标成已完成马上下来</small></div><button class="btn soft sm" data-act="t-keep">${icon('save')}存成模板</button></section></aside></div>`);
+  drawCover(); drawEvent();
+  $('.desk').addEventListener('input', (e) => { const t = e.target; if (!t.name || !(t.name in d)) return; d[t.name] = t.type === 'checkbox' ? t.checked : t.name === 'eventId' ? Number(t.value) : t.value; if (t.name === 'eventId') drawEvent(); touch(); });
   tools();
   await mount();
   if (start) { history.replaceState(null, '', '#/posts/new'); if (starter(start)) return postActs['n-start']({ dataset: { k: start } }); }
   if (saved) toast('已恢复上次没保存的内容', false, { label: '丢弃', run: () => { cur.changed = false; store.del('draft:post:' + id); stopEditor(); write(id); } });
+}
+const eventNow = () => ctx.events.find((e) => e.id === cur?.data.eventId);
+/** 连着展会的公告：正文上面有一块资料，跟着展会自动变；右边是进度标签和更新记录 */
+function drawEvent() {
+  const e = eventNow(), d = cur.data; if (!$('#nev')) return;
+  $('[name=title]').placeholder = e ? e.name : '标题';
+  put($('#nev'), e && html`<div class="from-ev">${facts(e)}<p class="hint">这一块自动显示在公告最上面，展会改了它就跟着变。<a href="#/events/${e.id}">改日期、摊位、时间</a></p></div>`);
+  put($('#nprog'), html`<h2>进度和更新</h2>${field('标题后面的标签', html`<select name="state">${progs(e, d.state)}</select>`)}${field('对应哪场展会', html`<select name="eventId">${opts([[0, '不对应'], ...ctx.events.filter((x) => !x.ended || x.id === d.eventId).map((x) => [x.id, x.name])], d.eventId)}</select>`)}${cur.id && html`<button class="btn soft sm" data-act="n-say" data-id="${cur.id}">${icon('talk')}加一条更新</button>${cur.log.length > 0 && html`<div class="had">${updates(cur.log)}<button class="btn soft sm" data-act="n-unsay">删掉写错的</button></div>`}`}`);
 }
 function drawCover() { const el = $('#cv'), d = cur?.data; if (!el) return; const l = d.cover ? [d.cover] : []; pics(el, l, 1, () => { d.cover = l[0] || ''; touch(); }); }
 async function mount() {
@@ -187,8 +209,12 @@ export const postActs = {
   },
   async 'n-start'(b) {
     const t = starter(b.dataset.k), make = t?.make; if (!t) return;
-    const live = ctx.events.filter((e) => !e.ended), use = (e) => {
-      const v = make(e); Object.assign(cur.data, { title: v.title, tag: v.tag, body: v.body }); $('[name=title]').value = v.title; $('[name=tag]').value = v.tag; ed?.commands.setContent(v.body); touch();
+    const live = ctx.events.filter((e) => !e.ended), use = async (e) => {
+      if (e && ['参展', '展会'].includes(make(e).tag) && cur.data.eventId !== e.id) { // 每场只有一条公告。已经写过的去改那条，没动过的直接接着写
+        const mine = cur; if (e.post && e.post !== cur.id) { try { const { post } = await api('GET', '/api/admin/posts/' + e.post); if (cur !== mine) return; if (post.touched) { if (await ask({ title: `「${e.name}」已经有公告了`, body: '一场展会一条公告，去改那一条就行', ok: '去改那条', cancel: '留在这里' })) location.hash = '#/posts/' + e.post; return; } } catch (x) { return fail(x); } }
+        cur.data.eventId = e.id;
+      }
+      const v = make(e); Object.assign(cur.data, { title: v.title, tag: v.tag, body: v.body }); $('[name=title]').value = v.title; $('[name=tag]').value = v.tag; ed?.commands.setContent(v.body); if (v.state) cur.data.state = v.state; drawEvent(); touch();
     };
     if (!empty(cur.data) && !(await ask({ title: '换成这个模板？', body: '现在写的会被替换', ok: '替换', danger: true }))) return;
     if (!t.ask || !live.length) return use();
@@ -215,21 +241,39 @@ export const postActs = {
   /** 正在写的这篇存成模板 */
   't-keep'() { const d = cur.data; if (empty(d)) return toast('先写点内容', true); panel({ title: '存成模板', data: { name: d.title.slice(0, 20) }, body: (p) => field('模板名', input('name', p.name, 'maxlength="20"')), saveText: '保存', async save(p) { if (!p.name.trim()) { toast('给模板起个名字', true); return false; } await api('POST', '/api/admin/post-templates', { name: p.name, title: d.title, tag: d.tag, body: d.body }); toast('存好了，下次写公告时在最上面'); } }); },
   async 't-del'(b) { const t = tpls.find((x) => x.id === b.dataset.id); if (!(await ask({ title: `删除模板「${t.name}」？`, body: '用它写过的公告不受影响', ok: '删除', danger: true }))) return; try { await api('DELETE', '/api/admin/post-templates/' + t.id); store.del('draft:post:tpl-' + t.id); toast('已删除'); pageTpls(); } catch (e) { fail(e); } },
-  'n-see'() { const d = cur.data; popup('doc notice-pop see', html`<p class="meta">${label(d)}<time>${d.date || ''}</time></p><h2>${d.title || '没写标题'}</h2>${article(d.body)}`); },
+  'n-see'() { const d = cur.data; popup('doc notice-pop see', html`<p class="meta">${label(d)}<time>${d.date || ''}</time>${mark({ ...d, event: eventNow() })}</p><h2>${d.title || eventNow()?.name || '没写标题'}</h2>${eventNow() && facts(eventNow())}${updates(cur.log)}${article(d.body)}`); },
   'n-save': (b) => busy(b, async () => {
     const d = { ...cur.data, status: b.dataset.s }, was = cur;
-    if (!d.title.trim()) { $('[name=title]').focus(); return toast('还没写标题', true); }
+    if (!d.title.trim() && !d.eventId) { $('[name=title]').focus(); return toast('还没写标题', true); }
+    if (d.state === 'off' && d.eventId && was.was !== 'off' && !(await ask({ title: '这场取消了？', body: '保存后这场会同时停止接单。已经下的单不会自动取消，要在订单里处理', ok: '保存', danger: true }))) return;
     if (b.dataset.s === 'on' && /【[^】]*】/.test(d.title + JSON.stringify(d.body || '')) && !(await ask({ title: '还有【】没填', body: '模板里带【】的地方要换成你的内容', ok: '就这样发', cancel: '去填' }))) return;
     try {
       const k = key(), { post } = await (was.id ? save('/api/admin/posts/' + was.id, { ...d, seen: was.seen }) : api('POST', '/api/admin/posts', d));
       store.del(k); if (cur !== was) return;
       cur.changed = false; clearTimeout(dirtyAt); dirtyAt = 0;
-      if (post.status === 'on') { toast(was.status === 'on' ? '已保存，前台已更新' : '已发布', false, { label: '去看看', run: () => open(url(post), '_blank') }); location.hash = '#/posts'; } else { toast('已存成草稿，顾客看不到'); if (!was.id) location.replace('#/posts/' + post.id); else { Object.assign(cur, { seen: post.updatedAt, status: 'draft' }); $('#nstate').replaceChildren('已保存 ' + when(Date.now()).slice(11)); } }
-    } catch (e) { if (e.stale) { store.del(key()); write(was.id); } fail(e); }
+      if (post.status === 'on') { toast(was.status === 'on' ? '已保存，前台已更新' : '已发布', false, { label: '去看看', run: () => open(url(post), '_blank') }); location.hash = '#/posts'; } else { toast('已存成草稿，顾客看不到'); if (!was.id) location.replace('#/posts/' + post.id); else { Object.assign(cur, { seen: post.updatedAt, status: 'draft', log: post.log, was: post.state }); drawEvent(); $('#nstate').replaceChildren('已保存 ' + when(Date.now()).slice(11)); } }
+    } catch (e) { if (e.code === 'EVENT_HAS_POST') { toast('这场展会已经有公告了。去改那一条，或者把「对应哪场展会」改成不对应', true); return; } if (e.stale) { store.del(key()); write(was.id); } fail(e); }
   }),
   'n-page'(b) { f.page += Number(b.dataset.d); draw(); scrollTo(0, 0); },
-  async 'n-pin'(b) { const p = byId(b); try { Object.assign(p, (await api('PATCH', '/api/admin/posts/' + p.id, { pin: !p.pin })).post, { summary: p.summary }); list.sort((x, y) => y.pin - x.pin || y.date.localeCompare(x.date)); draw(); toast(p.pin ? '已置顶' : '已取消置顶'); } catch (e) { fail(e); } },
+  async 'n-pin'(b) { const p = byId(b); try { Object.assign(p, (await api('PATCH', '/api/admin/posts/' + p.id, { pin: !p.pin })).post, { summary: p.summary }); list = (await api('GET', '/api/admin/posts')).posts; draw(); toast(p.pin ? '已置顶' : '已取消置顶'); } catch (e) { fail(e); } },
   'n-link'(b) { const p = byId(b); copy(url(p), p.status === 'on' ? '网址已复制' : '网址已复制，发布后才打得开'); },
-  'n-copy': (b) => busy(b, async () => { try { const { post: { id, updatedAt, ...p } } = await api('GET', '/api/admin/posts/' + b.dataset.id), r = await api('POST', '/api/admin/posts', { ...p, title: [...p.title].slice(0, 76).join('') + ' 副本', date: dayText(Date.now()), pin: false, status: 'draft' }); location.hash = '#/posts/' + r.post.id; toast('已复制成草稿'); } catch (e) { fail(e); } }),
+  'n-copy': (b) => busy(b, async () => { try { const { post: { id, updatedAt, event, eventId, state, log, flash, ...p } } = await api('GET', '/api/admin/posts/' + b.dataset.id), r = await api('POST', '/api/admin/posts', { ...p, title: [...(p.title || event?.name || '')].slice(0, 76).join('') + ' 副本', date: dayText(Date.now()), pin: false, status: 'draft' }); location.hash = '#/posts/' + r.post.id; toast('已复制成草稿'); } catch (e) { fail(e); } }),
+  async 'n-flash'(b) { const p = byId(b), on = !p.flash; try { await api('PATCH', '/api/admin/posts/' + p.id, { flash: on }); list = (await api('GET', '/api/admin/posts')).posts; draw(); toast(!on ? '不再是快讯了' : p.status === 'on' ? '已标成快讯，每一页顶上都看得到' : '已标成快讯，发布后开始显示'); } catch (e) { fail(e); } },
+  async 'n-hide'(b) { const p = byId(b), on = p.status !== 'on'; try { swap(p, (await api('PATCH', '/api/admin/posts/' + p.id, { status: on ? 'on' : 'draft' })).post); draw(); toast(on ? '已发布' : '已撤下，顾客看不到。展会照常能下单'); } catch (e) { fail(e); } },
+  /** 加一条更新：不用打开整篇，发出去这条公告会排到前面 */
+  'n-say'(b) {
+    const id = b.dataset.id, mine = cur, p = mine ? { ...mine.data, event: eventNow() } : byId(b);
+    panel({ title: '加一条更新', data: { text: '', state: p.state || '' }, draft: 'say:' + id, saveText: p.status === 'on' ? '发出去' : '保存',
+      body: (d) => html`<p class="hint">${nameOf(p)}</p>${field('改了什么、有什么新消息', html`<textarea name="text" maxlength="200" placeholder="例如 5 月 3 日摊位换到 B07，时间不变">${d.text}</textarea>`, '带时间显示在公告最上面，原来的正文不动。这条公告会排到前面')}${field('标题后面的标签', html`<select name="state">${progs(p.event, d.state)}</select>`)}`,
+      async save(d, el) {
+        if (!d.text.trim()) { toast('写一句更新了什么', true); $('textarea', el).focus(); return false; }
+        const { post } = await api('POST', `/api/admin/posts/${id}/log`, d); toast(post.status === 'on' ? '已更新，前台看得到了' : '已记下，发布后看得到');
+        if (mine) { if (cur === mine) { Object.assign(cur, { seen: post.updatedAt, log: post.log, was: post.state }); cur.data.state = post.state; if (cur.changed) stash(); drawEvent(); } } else if (route().a === 'posts' && !route().b) { list = (await api('GET', '/api/admin/posts')).posts; draw(); }
+      } });
+  },
+  'n-unsay'() {
+    const mine = cur, d = popup('doc', html`<h2>删掉哪一条</h2><div class="dellog">${[...cur.log].reverse().map((x) => html`<div>${updates([x])}<button class="ico" data-at="${x.at}" aria-label="删除" title="删除">${icon('trash')}</button></div>`)}</div>`);
+    d.addEventListener('click', async (e) => { const b = e.target.closest('[data-at]'); if (!b) return; try { const { post } = await api('DELETE', `/api/admin/posts/${mine.id}/log/${b.dataset.at}`); b.parentElement.remove(); if (cur === mine) { Object.assign(cur, { seen: post.updatedAt, log: post.log }); if (cur.changed) stash(); drawEvent(); } toast('已删除'); if (!post.log.length) d.close(); } catch (x) { fail(x); } });
+  },
   async 'n-del'(b) { const p = byId(b); if (!(await ask({ title: `删除「${p.title}」？`, body: '不能恢复。只想先不显示，可以改成草稿', ok: '删除', danger: true }))) return; try { await api('DELETE', '/api/admin/posts/' + p.id); store.del('draft:post:' + p.id); list = list.filter((x) => x !== p); draw(); toast('已删除'); } catch (e) { fail(e); } },
 };

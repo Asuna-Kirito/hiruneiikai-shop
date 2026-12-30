@@ -1,7 +1,7 @@
 /* 展会：时间、地点、摊位，以及每场卖什么、带多少 */
 import { $, cost, html, icon, patch, put, raw } from '/js/lib/dom.js';
 import { ask, busy, copy, pic, toast } from '/js/lib/ui.js';
-import { eventDays, eventPlace } from '/js/lib/goods.js';
+import { eventDays, eventPlace, oneDay } from '/js/lib/goods.js';
 import { api, can, ctx, fail, field, input, loadEvents, none, panel, route, save as store409, stop, sw, view } from '/admin/js/core.js';
 import { goods, loadProducts } from '/admin/js/products.js';
 
@@ -19,31 +19,37 @@ function draw() {
     ${old.length > 0 && html`<details class="old"><summary>已结束 ${old.length} 场</summary><div class="venues">${old.map(card)}</div></details>`}`);
 }
 const card = (e) => html`<article class="venue ${e.status} ${e.ended ? 'ended' : ''}"><header><span class="num">${eventDays(e) || '没填日期'}</span>${e.ended ? html`<em>已结束</em>` : e.status === 'off' ? html`<em>没显示</em>` : !e.accepting && html`<em class="warn">暂停接单</em>`}</header>
-  <h2>${e.name}</h2><p>${eventPlace(e) || '没填地点'}</p><p>${e.hours}</p><ul><li><b class="num">${e.goods}</b>种商品</li><li><b class="num">${e.pending}</b>笔待取</li></ul>
-  <footer>${can('admin') && html`<a class="btn soft sm" href="#/events/${e.id}">编辑</a>`}<button class="btn sm" data-act="e-goods" data-id="${e.id}">选商品</button>${can('admin') && html`<button class="ico" data-act="e-copy" data-id="${e.id}" aria-label="复制一场" title="复制一场">${icon('copy')}</button>`}<button class="ico" data-act="e-link" data-id="${e.id}" aria-label="复制这场的网址" title="复制网址">${icon('link')}</button>${!e.ended && sw('acc', e.accepting, '接单', `data-act="e-acc" data-id="${e.id}"`)}</footer></article>`;
+  <h2>${e.name}</h2><p>${eventPlace(e) || '没填地点'}</p><p>${e.days.length ? '每天的摊位或时间不一样' : e.hours}</p><ul><li><b class="num">${e.goods}</b>种商品</li><li><b class="num">${e.pending}</b>笔待取</li></ul>
+  <footer>${can('admin') && html`<a class="btn soft sm" href="#/events/${e.id}">编辑</a>`}<button class="btn sm" data-act="e-goods" data-id="${e.id}">选商品</button>${can('admin') && html`<button class="ico" data-act="e-copy" data-id="${e.id}" aria-label="复制一场" title="复制一场">${icon('copy')}</button>${e.post && html`<a class="ico" href="#/posts/${e.post}" aria-label="这场的公告" title="这场的公告">${icon('news')}</a>`}`}<button class="ico" data-act="e-link" data-id="${e.id}" aria-label="复制这场的网址" title="复制网址">${icon('link')}</button>${!e.ended && sw('acc', e.accepting, '接单', `data-act="e-acc" data-id="${e.id}"`)}</footer></article>`;
 
 function edit(id) {
   const src = ctx.events.find((x) => x.id === Number(id));
   if (id !== 'new' && !src) return void (location.hash = '#/events');
-  const data = src ? { name: src.name, city: src.city, place: src.place, booth: src.booth, hours: src.hours, note: src.note, startsOn: src.startsOn, endsOn: src.endsOn, on: src.status === 'on', seen: src.updatedAt } : { name: '', city: '', place: '', booth: '', hours: '', note: '', startsOn: '', endsOn: '', on: true };
+  const data = src ? { name: src.name, city: src.city, place: src.place, booth: src.booth, hours: src.hours, note: src.note, startsOn: src.startsOn, endsOn: src.endsOn, on: src.status === 'on', seen: src.updatedAt, byDay: src.days.length > 0, days: Object.fromEntries(src.days.map((x) => [x.date, x])), tell: true } : { name: '', city: '', place: '', booth: '', hours: '', note: '', startsOn: '', endsOn: '', on: true, byDay: false, days: {} };
   panel({
     title: src ? '编辑展会' : '新增展会', data, draft: 'e:' + id,
     body: (p) => html`<section class="part">${field('展会名称', input('name', p.name, 'maxlength="40" placeholder="例如 CP32"'))}
       <div class="two">${field('开始日期', input('startsOn', p.startsOn, 'type="date"'))}${field('结束日期', input('endsOn', p.endsOn, 'type="date"'), '过了这天，前台自动不再显示')}</div>
       <div class="two">${field('城市', input('city', p.city, 'maxlength="12" placeholder="上海"'))}${field('摊位号', input('booth', p.booth, 'maxlength="30" placeholder="A12"'))}</div>
-      ${field('取货地点', input('place', p.place, 'maxlength="80" placeholder="国家会展中心 3 号馆"'))}${field('取货时间', input('hours', p.hours, 'maxlength="40" placeholder="10:00–16:30"'))}${field('备注', input('note', p.note, 'maxlength="200" placeholder="选填，顾客选展会时看得到"'))}</section>`,
+      ${field('取货地点', input('place', p.place, 'maxlength="80" placeholder="国家会展中心 3 号馆"'))}${field('取货时间', input('hours', p.hours, 'maxlength="40" placeholder="10:00–16:30"'))}${field('备注', input('note', p.note, 'maxlength="200" placeholder="选填，顾客选展会时看得到"'))}<div id="byday"></div>${src?.post && src.status === 'on' && src.startsOn && !src.ended && html`<div class="f">${sw('tell', p.tell, '日期、摊位、时间改了，在公告里记一条')}<small>顾客在公告里看得到从哪改到哪。只是改错别字就关掉</small></div>`}</section>`,
     foot: html`${src && html`<button class="ico" data-k="del" aria-label="删除展会">${icon('trash')}</button>`}${sw('on', data.on, '前台显示')}`,
     saveText: src ? '保存' : '保存，去选商品',
-    setup(d) {
+    setup(d, p, keep) {
+      /** 好几天的展：打开开关，一天一行。没填的和上面一样 */
+      const dates = () => { const a = p.startsOn || p.endsOn, b = p.endsOn || a, out = []; if (a) for (let x = Date.parse(a); x <= Date.parse(b) && out.length < 31; x += 864e5) out.push(new Date(x).toISOString().slice(0, 10)); return out; };
+      const rows = () => { const l = dates(); patch($('#byday', d), l.length > 1 && html`${sw('byDay', p.byDay, '每天的摊位或时间不一样')}${p.byDay && html`<p class="hint">只填不一样的，空着的和上面一样。</p>${l.map((x) => html`<fieldset class="oneday"><legend>${oneDay(x, true)}</legend>${[['booth', '摊位号', p.booth, 30], ['hours', '时间', p.hours, 40], ['place', '地点', p.place, 80]].map(([k, n, same, max]) => html`<label>${n}<input data-day="${x}" data-k="${k}" maxlength="${max}" value="${p.days[x]?.[k] || ''}" placeholder="${same || '没填'}"></label>`)}</fieldset>`)}`}`); };
+      rows();
+      d.addEventListener('input', (e) => { const t = e.target; if (!t.dataset.day) return; (p.days[t.dataset.day] ??= { date: t.dataset.day })[t.dataset.k] = t.value; keep(); });
+      d.addEventListener('change', (e) => { if (['startsOn', 'endsOn', 'byDay', 'booth', 'hours', 'place'].includes(e.target.name)) rows(); });
       d.addEventListener('click', async (e) => {
-        if (e.target.closest('[data-k]')?.dataset.k !== 'del' || !(await ask({ title: `删除「${src.name}」？`, body: '以前的订单还能查到', ok: '删除', danger: true }))) return;
+        if (e.target.closest('[data-k]')?.dataset.k !== 'del' || !(await ask({ title: `删除「${src.name}」？`, body: '以前的订单还能查到。这场的公告会一起删，写过内容的留成草稿', ok: '删除', danger: true }))) return;
         try { await api('DELETE', '/api/admin/events/' + src.id); d.close(); toast('已删除'); await loadEvents(); draw(); } catch (x) { fail(x); }
       });
     },
     async save(p, d) {
       if (!p.name.trim()) return stop(d, 'name', '还没填展会名称');
       if (p.startsOn && p.endsOn && p.endsOn < p.startsOn) return stop(d, 'endsOn', '结束日期早于开始日期');
-      const body = { ...p, status: p.on ? 'on' : 'off', accepting: src?.accepting ?? true }, { event } = await (src ? store409('/api/admin/events/' + src.id, body) : api('POST', '/api/admin/events', body));
+      const body = { ...p, days: p.byDay ? Object.values(p.days) : [], status: p.on ? 'on' : 'off', accepting: src?.accepting ?? true }, { event } = await (src ? store409('/api/admin/events/' + src.id, body) : api('POST', '/api/admin/events', body));
       toast('已保存'); await loadEvents(); draw();
       if (!src) setTimeout(() => pickGoods(event.id), 50);
     },

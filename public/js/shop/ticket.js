@@ -7,7 +7,7 @@ import { lightbox } from '/js/lib/lightbox.js';
 import { calm, confetti, gsap, tear } from '/js/lib/motion.js';
 import { conf, mark } from '/js/lib/site.js';
 import { t, tx } from '/js/lib/i18n.js';
-import { eventDays, eventPlace } from '/js/lib/goods.js';
+import { dayLines, eventDays, eventPlace, whenWhere } from '/js/lib/goods.js';
 import { changed, findSku, getEditing, PATHS, S, setEvent } from '/js/shop/state.js';
 import { setMode } from '/js/shop/list.js';
 import { empty, fill, go, isAt, page, sheetEl, show, title } from '/js/shop/sheet.js';
@@ -18,7 +18,7 @@ import { dropOrder, getOrder, STATUS, syncOrder, why } from '/js/shop/mine.js';
 const FEW = 3; // 明细超过这么多行就先收起来
 function slip(o) {
   const p = o.status === 'pending', e = o.event, n = o.items.reduce((s, i) => s + i.qty, 0), line = (i) => html`<li><span>${tx(i.name)} <span class="mute">${tx(i.spec)} ×${i.qty}</span></span><b class="num">${yuan(i.price * i.qty)}</b></li>`;
-  const info = e ? [[t('时间'), [eventDays(e), tx(e.hours)].filter(Boolean).join(' ')], [t('地点'), eventPlace(e)]].filter(([, v]) => v) : [];
+  const info = whenWhere(e);
   return html`<div class="slip ${p ? '' : 'shut'}"><header>${mark()}<span>${tx(e?.name)}</span></header>
     <div class="ring"><span class="code" aria-label="${t('取件码')} ${o.pickupCode}">${[...o.pickupCode].map((c, i) => html`<i style="--i:${i}">${c}</i>`)}</span>${!p && html`<em class="stamp ${o.status}">${o.status === 'picked_up' ? t('取货完成') : STATUS.cancelled}</em>`}</div>
     <p class="state">${p ? t('到摊位报这个码取货') : o.status === 'picked_up' ? `${when(o.pickedUpAt).slice(5)} ${t('已取走，谢谢')}` : why(o)}</p>
@@ -58,7 +58,7 @@ function print(o) {
 /* ---------- 存图 ---------- */
 async function slipImage(o) {
   await Promise.all(['italic 700 40px', '700 32px', '500 34px'].map((f) => document.fonts?.load(f + ' Chakra'))).catch(() => {});
-  const e = o.event, info = e ? [tx(e.name), [eventDays(e), tx(e.hours)].filter(Boolean).join(' '), eventPlace(e)].filter(Boolean) : [];
+  const e = o.event, info = e ? [tx(e.name), ...(e.days?.length ? [[eventDays(e), tx(e.city)].filter(Boolean).join(' '), ...dayLines(e)] : [[eventDays(e), tx(e.hours)].filter(Boolean).join(' '), eventPlace(e)])].filter(Boolean) : [];
   const c = Object.assign(document.createElement('canvas'), { width: 900, height: 1010 + info.length * 48 + o.items.length * 56 }), g = c.getContext('2d');
   const grad = (x0, x1, l) => { const x = g.createLinearGradient(x0, 0, x1, 0); l.forEach((v, i) => x.addColorStop(i / (l.length - 1), v)); return x; };
   g.fillStyle = grad(0, 900, ['#ffc4dc', '#dcd4fb', '#a5d8ff']); g.fillRect(0, 0, c.width, c.height);

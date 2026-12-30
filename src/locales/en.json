@@ -269,5 +269,17 @@
  "#TOO_MANY_PENDING": "You have too many orders waiting. Pick one up or cancel one first",
  "#WRONG_ANSWER": "Not quite. Try again",
  "#INTERNAL": "Something went wrong on our side. Please try again",
- "#OTHER": "That did not work. Please try again"
+ "#OTHER": "That did not work. Please try again",
+ "今天": "Today",
+ "未开始": "Upcoming",
+ "进行中": "In progress",
+ "已结束": "Ended",
+ "已完成": "Completed",
+ "有调整": "Changed",
+ "延期": "Postponed",
+ "更新": "updated",
+ "日期": "Date",
+ "城市": "City",
+ "更新记录": "Updates",
+ "快讯": "Breaking news"
 }

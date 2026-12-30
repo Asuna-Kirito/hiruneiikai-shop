@@ -10,6 +10,7 @@ export const WIDGETS = {
   image: ['图片', 'image', () => ({ type: 'image', look: 'plain', text: '' })], photo: ['相片', 'image', () => ({ type: 'image', look: 'photo', text: '' })], round: ['圆形图', 'user', () => ({ type: 'image', look: 'round', text: '' })],
   button: ['按钮', 'link', () => ({ type: 'button', look: 'main', text: '去看看', url: '/shop' })], count: ['倒计时', 'clock', () => ({ type: 'count', text: '距离开场', to: soon(), done: '已经开始了' })], goods: ['商品卡', 'bag', () => ({ type: 'goods' })], event: ['下一场', 'pin', () => ({ type: 'event' })],
   qr: ['二维码', 'qr', () => ({ type: 'qr', text: '扫码进店', url: '/shop' })], icon: ['图标', 'heart', () => ({ type: 'icon', icon: 'heart', color: 'pink' })], line: ['分隔线', 'minus', () => ({ type: 'line', color: 'white' })],
+  rect: ['色块', 'box', () => ({ type: 'shape', look: 'rect', color: 'pink' })], circle: ['圆', 'spark0', () => ({ type: 'shape', look: 'round', color: 'blue' })],
 };
 /** 现成模板：几个组件一起放好。[组件, 横向、纵向离中心多远（占屏幕的百分之几）, 改哪些内容, 位置上的调整] */
 export const KITS = {
@@ -20,3 +21,4 @@ export const KITS = {
   hello: ['社团招募', [['big', 0, -14, { text: '招募画师' }], ['card', 0, 4, { text: '我们在找\n画星野的画师、排版、周边设计' }], ['button', 0, 20, { text: '联系我们', url: '/#follow' }]]],
   scan: ['扫码进店', [['qr', 0, -2], ['rib', 0, 22, { text: '手机扫一扫' }]]],
 };
+export const SHAPES = [['rect', '方形'], ['round', '圆形'], ['slant', '斜条'], ['tri', '三角'], ['star', '星形']];

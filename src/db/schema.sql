@@ -39,6 +39,7 @@ CREATE TABLE IF NOT EXISTS events (
   note       TEXT    NOT NULL DEFAULT '',
   starts_on  TEXT    NOT NULL DEFAULT '',
   ends_on    TEXT    NOT NULL DEFAULT '',                  -- 过了这天自动从前台消失
+  days       TEXT    NOT NULL DEFAULT '',                  -- 好几天的展，和上面不一样的那几天：[{date,booth,place,hours}]
   status     TEXT    NOT NULL DEFAULT 'on' CHECK (status IN ('on','off','deleted')),
   accepting  INTEGER NOT NULL DEFAULT 1,
   created_at INTEGER NOT NULL,
@@ -135,6 +136,11 @@ CREATE TABLE IF NOT EXISTS posts (
   body       TEXT    NOT NULL DEFAULT '',
   pin        INTEGER NOT NULL DEFAULT 0,
   status     TEXT    NOT NULL DEFAULT 'draft' CHECK (status IN ('draft','on')),
+  event_id   INTEGER NOT NULL DEFAULT 0,                   -- 哪一场展会的公告，0 = 普通公告。一场只有一条
+  state      TEXT    NOT NULL DEFAULT '',                  -- 标题后面的进度标签，空 = 展会按日期自动算，别的不标
+  log        TEXT    NOT NULL DEFAULT '',                  -- 更新记录：[{at, text} 或 {at, state} 或 {at, k, d, from, to}]
+  flash      INTEGER NOT NULL DEFAULT 0,                   -- 什么时候标成快讯的，0 = 不是。挂七天自己下来
+  bumped     INTEGER NOT NULL DEFAULT 0,                   -- 最近一次值得再看一眼的更新，排序用
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
 );

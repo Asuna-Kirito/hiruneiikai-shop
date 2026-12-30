@@ -3,7 +3,7 @@ import { $, html, icon, patch, put, raw, yuan } from '/js/lib/dom.js';
 import { store, uid, visitorId } from '/js/lib/store.js';
 import { api } from '/js/lib/api.js';
 import { ask, pic, toast } from '/js/lib/ui.js';
-import { eventDays, eventPlace } from '/js/lib/goods.js';
+import { eventDays, whenWhere } from '/js/lib/goods.js';
 import { lang, t, tx } from '/js/lib/i18n.js';
 import { conf } from '/js/lib/site.js';
 import { active, changed, event, getCart, getEditing, putCart, S, saveActive } from '/js/shop/state.js';
@@ -35,7 +35,7 @@ page('checkout', 'mid', (_, first) => {
   if (!c.items.length || (!at && S.products)) return fill(empty(t('购物车是空的'), html`<button class="btn" data-act="close">${t('去逛逛')}</button>`));
   if (!at) return fill(html`<div class="ghost"></div>`);
   if (!first && $('#who')) { const open = $('.bill-box').open; put($('#bill'), goods()); $('.bill-box').open = open; return drawFoot(); } // 只更新金额，不碰正在填的框
-  fill(html`<div class="check"><div><section class="take"><h3>${icon('pin')}${tx(at.name)}</h3><dl>${[[t('时间'), [eventDays(at), tx(at.hours)].filter(Boolean).join(' ')], [t('地点'), eventPlace(at)]].map(([k, v]) => v && html`<div><dt>${k}</dt><dd>${v}</dd></div>`)}</dl></section>
+  fill(html`<div class="check"><div><section class="take"><h3>${icon('pin')}${tx(at.name)}</h3><dl>${whenWhere(at).map(([k, v]) => html`<div><dt>${k}</dt><dd>${v}</dd></div>`)}</dl></section>
       <form id="who" novalidate><label>${t('邮箱')}<em>${t('选填')}</em><input id="email" type="email" inputmode="email" autocomplete="email" autocapitalize="off" spellcheck="false" enterkeyhint="done" maxlength="100" value="${field('email')}" placeholder="${e?.email || 'name@example.com'}"></label><p class="err" id="mail-err" role="alert"></p>
         <p class="vow">${icon('lock')}<span>${conf.mail ? t('只用来找回订单，并发一份取件码给你。') : t('只用来找回订单。')}${t('不发广告，不给任何人。')}${conf.rules.mailDays > 0 && t('订单结束 {n} 天后自动删除。', { n: conf.rules.mailDays })}<br>${t('不填也行，下单后把取件码截个图。')}</span></p></form></div><div id="bill">${goods()}</div></div>`);
   drawFoot();

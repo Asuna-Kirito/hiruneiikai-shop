@@ -51,8 +51,8 @@ export function parsePlace(v, ids, extras = []) {
     const num = (x, lo, hi, d) => { if (x === undefined || x === null) return d; if (typeof x !== 'number' || !Number.isFinite(x) || x < lo || x > hi) throw bad('位置不正确'); return Math.round(x * 10) / 10; };
     const o = { x: num(p.x, -100, 100, 0), y: num(p.y, -100, 100, 0), s: num(p.s, 5, 500, 100), r: num(p.r, -180, 180, 0), w: num(p.w, 0, 60, 0), d: Math.sign(num(p.d, -1, 1, 0)) };
     if (p.at !== undefined && p.at !== null) { const lim = [[-50, 150], [-50, 150], [100, 20000], [100, 20000], [0, 2000], [0, 20000]]; if (!Array.isArray(p.at) || p.at.length !== 6 || p.at.some((x, i) => typeof x !== 'number' || !Number.isFinite(x) || x < lim[i][0] || x > lim[i][1])) throw bad('位置不正确'); o.at = p.at.map((x) => Math.round(x * 100) / 100); if (p.z === 1) o.z = 1; }
-    if (p.o === 1) o.o = 1;
-    if (o.at || o.o || o.x || o.y || o.s !== 100 || o.r || o.w || o.d) (out[k] ??= {})[id] = o;
+    if (p.o === 1) o.o = 1; if (p.l === 1) o.l = 1;
+    if (o.at || o.o || o.l || o.x || o.y || o.s !== 100 || o.r || o.w || o.d) (out[k] ??= {})[id] = o;
   }
   return out;
 }
@@ -68,6 +68,7 @@ const EXTRA = {
   qr: (x) => ({ url: goTo(x.url, '二维码的网址') }),
   goods: (x) => ({ pid: int(x.pid, '商品', 1, Number.MAX_SAFE_INTEGER) }),
   icon: (x) => ({ icon: one(x.icon, ['heart', 'spark', 'gift', 'bell', 'bag', 'pin', 'clock', 'image', 'news', 'right']) }),
+  shape: (x) => ({ look: one(x.look, ['rect', 'round', 'tri', 'star', 'slant']) }),
   event: () => ({}), line: () => ({}),
 };
 /** at 在哪一页。摆在哪由 place 管，每种设备各一份 */
@@ -83,7 +84,9 @@ function parseExtras(v, ids) {
 const RGB = (v) => { if (typeof v !== 'string' || !/^#[0-9a-f]{6}$/i.test(v)) throw bad('颜色不正确'); return v.toLowerCase(); };
 const within = (lo, hi) => (v) => { if (typeof v !== 'number' || !Number.isFinite(v) || v < lo || v > hi) throw bad('文字格式不正确'); return Math.round(v * 100) / 100; };
 const among = (...l) => (v) => { if (!l.includes(v)) throw bad('文字格式不正确'); return v; };
-const FMT = { f: among('art', 'hei', 'song', 'kai', 'yuan', 'mono', 'num'), a: among('left', 'center', 'right', 'justify'), b: among(300, 400, 500, 600, 700, 900), i: among(0, 1), u: among(0, 1), k: among(0, 1), v: among(0, 1), c: RGB, sp: within(-0.2, 2), lh: within(0.8, 5), pg: within(0, 5), ti: within(0, 8), fx: among('none', 'soft', 'white', 'dark', 'glow'), bg: RGB, bo: within(0, 100), pd: within(0, 4), rd: within(0, 60), op: within(5, 100) };
+const FMT = { f: among('art', 'hei', 'song', 'kai', 'yuan', 'mono', 'num'), a: among('left', 'center', 'right', 'justify'), b: among(300, 400, 500, 600, 700, 900), i: among(0, 1), u: among(0, 1), k: among(0, 1), v: among(0, 1), c: RGB, sp: within(-0.2, 2), lh: within(0.8, 5), pg: within(0, 5), ti: within(0, 8), fx: among('none', 'soft', 'white', 'dark', 'glow'), bg: RGB, bo: within(0, 100), pd: within(0, 4), rd: within(0, 300), op: within(5, 100),
+  sc: RGB, sw: within(0, 0.3), hc: RGB, hx: within(-1, 1), hy: within(-1, 1), hb: within(0, 2), g1: RGB, g2: RGB, ga: within(0, 360),
+  ar: within(0.1, 10), ox: within(0, 100), oy: within(0, 100), fh: among(0, 1), fv: among(0, 1), br: within(0, 300), ct: within(0, 300), sa: within(0, 300), hu: within(-180, 180), bl: within(0, 40), bw: within(0, 40), bc: RGB, mx: among('multiply', 'screen', 'overlay', 'soft-light', 'darken', 'lighten') };
 export function parseFmt(v, ids, extras = []) {
   const out = {}, mine = new Set(extras.map((x) => `${x.at}.${x.id}`)); if (v !== undefined && v !== null && (typeof v !== 'object' || Array.isArray(v))) throw bad('文字格式不正确');
   for (const [id, one] of Object.entries(v || {}).slice(0, 300)) {
