@@ -45,8 +45,9 @@ export function publicRoutes({ r, faults, orders, settings, users, feedback, lim
     // 摊主取消、拿掉商品的通知不受“下单改单发确认信”开关影响：不说一声，顾客会白跑一趟
     if (byStall) mailer.queue(to, m, { pri: PRI.notice }); else mailer.queueOrder(to, m);
   };
+  const ROOMY = 256 * 1024; // 有一版页面会把一大堆商品误当成摊位码钥匙带上来，离线缓存里还留着它的设备也要能下单
   r.add('POST', '/api/orders', async ({ req, res, ip }) => {
-    const body = await readJson(req);
+    const body = await readJson(req, ROOMY);
     const again = orders.replay(body);
     if (again) return again;
     if (settings.resumeDue()) live.siteChanged();
@@ -69,7 +70,7 @@ export function publicRoutes({ r, faults, orders, settings, users, feedback, lim
   });
   r.add('POST', '/api/orders/recover', async ({ req, ip }) => { limiter.take('recover:' + ip, guard.room(ip, 300, 5), MIN); return { order: orders.recover((await readJson(req)).idempotencyKey) }; });
   r.add('PUT', '/api/orders/:no', async ({ req, params, ip }) => {
-    const b = await readJson(req);
+    const b = await readJson(req, ROOMY);
     limiter.take(`edit:${ip}:${params.no}`, 20, MIN);
     const order = guarded(ip, params.no, () => orders.update(params.no, b, settings.getRules().maxQty));
     live.orderChanged(order);

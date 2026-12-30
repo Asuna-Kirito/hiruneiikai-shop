@@ -75,7 +75,7 @@ async function open() {
   const on = all.find((e) => e.startsOn && e.startsOn <= now && (e.endsOn || e.startsOn) >= now) || all.find((e) => e.id === kept().last) || all[0];
   s = { events: all, event: on.id, goods: [], cart: new Map(), total: null, key: uid(), q: '', cat: '', busy: false, off: false, loading: true };
   d = Object.assign(document.createElement('dialog'), { className: 'till' }); d.innerHTML = '<div class="till-box"></div>'; document.body.append(d);
-  d.addEventListener('close', () => { d.remove(); d = s = null; dispatchEvent(new Event('till-closed')); });
+  d.addEventListener('close', () => { d.remove(); d = s = null; if (history.state?.till) history.back(); dispatchEvent(new Event('till-closed')); });
   d.addEventListener('cancel', (e) => { if (s.cart.size && !s.sure) { e.preventDefault(); toast('还有没收款的商品，再按一次关掉', true); s.sure = true; } });
   d.addEventListener('input', (e) => { if (e.target.matches('[data-q]')) { s.q = e.target.value; draw(); } });
   d.addEventListener('change', (e) => { if (e.target.matches('[data-ev]')) { s.event = Number(e.target.value); store.set(KEY, { ...kept(), last: s.event }); clear(); s.goods = []; s.loading = true; draw(); load().finally(() => { if (s) { s.loading = false; draw(); } }); } });
@@ -84,6 +84,10 @@ async function open() {
     if (x.add) add(Number(x.add)); else if (x.less) { const id = Number(x.less), n = s.cart.get(id) - 1; if (n > 0) s.cart.set(id, n); else s.cart.delete(id); s.total = null; draw(); } else if (x.pay) pay(x.pay); else if ('cat' in x) { s.cat = x.cat; draw(); } else if ('cut' in x) cut(); else if ('clear' in x) { clear(); draw(); }
     else if ('x' in x) { if (s.cart.size && !s.sure) { s.sure = true; return toast('还有没收款的商品，再点一次关掉', true); } d.close(); }
   });
-  draw(); d.showModal(); await load(); if (s) { s.loading = false; draw(); }
+  draw(); d.showModal(); step(); await load(); if (s) { s.loading = false; draw(); }
 }
+/* 手机上习惯按返回来关：打开时多记一步，返回就是关掉它。还有没收款的，先提醒一次 */
+const step = () => history.pushState({ till: 1 }, '');
+addEventListener('popstate', () => { if (!d || history.state?.till) return; if (s.cart.size && !s.sure) { s.sure = true; step(); return toast('还有没收款的商品，再按一次返回就关掉', true); } d.close(); });
+addEventListener('hashchange', () => { if (d) d.close(); }); // 去了别的页，不能还盖在上面
 export const boothActs = { 'till-open': () => open() };
