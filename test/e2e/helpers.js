@@ -31,7 +31,7 @@ export async function boot(t, { context = PHONE, app = {}, noEvent = false, askP
   s.admin = async (method, url, body) => { const r = await fetch(s.base + '/api/admin' + url, { method, headers: { Cookie: cookie, ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body && JSON.stringify(body) }), j = await r.json(); assert.ok(r.ok, `${method} ${url} ${JSON.stringify(j)}`); return j; };
   s.orders = async (q = '') => (await s.admin('GET', '/orders' + q)).orders;
   s.event = async (o = {}) => (await s.admin('POST', '/events', { name: '现场', status: 'on', accepting: true, ...o })).event;
-  if (!askPay) await s.admin('PUT', '/rules', { ...(await s.admin('GET', '/settings')).rules, askPay: false }); // 别的测试不管收款方式，一步取货
+  if (!askPay && !app.forceChange) await s.admin('PUT', '/rules', { ...(await s.admin('GET', '/settings')).rules, askPay: false }); // 别的测试不管收款方式，一步取货
   s.E = noEvent ? 0 : (await s.event()).id;
   s.product = async ({ skus = [{ specName: '默认', price: 1000 }], ...o } = {}) => (await s.admin('POST', '/products', { name: '立牌', description: '', category: '', images: [], status: 'on', sort: 0, events: s.E ? [s.E] : [], ...o, skus: skus.map((k) => ({ ...k, stock: typeof k.stock === 'number' ? { [s.E]: k.stock } : k.stock })) })).product;
   /** 发一条公告，body 是纯文字 */
