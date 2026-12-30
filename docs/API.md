@@ -92,7 +92,7 @@ POST /api/orders        请求头 X-Visitor-Id：浏览器生成的随机 ID（�
 | POST | `/api/admin/orders/:id/forget-mail` 删掉这笔订单的邮箱 | |
 | GET | `/api/admin/audit?before=&who=` 操作记录，一次 10 条；`/audit.xlsx?who=` 导出三个月 | 超级管理员 |
 | GET | `/api/admin/faults?before=` 异常，一次 10 条 | |
-| GET PUT POST | `/api/admin/backup` 看列表、改 `{every, keep}`、马上备份；DELETE `/backup/:name` | 超级管理员 |
+| GET PUT POST | `/api/admin/backup` 看列表、改 `{every, keep, at, dow, dom}`（几天一次、留几份、几点、星期几、几号）、马上备份；DELETE `/backup/:name` | 超级管理员 |
 | GET | `/api/admin/export?name=` 全部数据打成 tar.gz，边打包边下载。不写 `name` 是现在的数据 | 超级管理员 |
 | POST PUT GET DELETE | `/api/admin/restore` 导入：POST `{id, size}` 开始，PUT `?at=` 一块块传（最大 4MB，返回 `{have}`），GET 看进度 | 超级管理员 |
 | POST | `/api/admin/restore/from` `{name}` 用某一份备份；`/restore/apply` `{password, undo?}` 换上 | 超级管理员 |

@@ -5,7 +5,7 @@ import { api, ctx, fail, field, input, opts, panel, rawApi, route, view } from '
 
 const mb = (n) => (n >= 1e9 ? (n / 1e9).toFixed(1) + ' GB' : n >= 1e6 ? Math.round(n / 1e6) + ' MB' : Math.max(1, Math.round(n / 1e3)) + ' KB'), wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const EVERY = [[1, '每天'], [3, '每 3 天'], [7, '每周'], [10, '每 10 天'], [30, '每月'], [0, '不自动备份']], KEEP = [1, 2, 3, 5, 7, 14].map((n) => [n, `最新 ${n} 份`]);
-const WHY = { update: '更新前自动存的', auto: '定期自动存的', hand: '手动存的' };
+const WHY = { update: '更新前自动存的', auto: '定期自动存的', hand: '手动存的', '': '旧版本存的，没记来由' }, WEEK = '日一二三四五六', PLAN = ['every', 'dow', 'dom', 'at', 'keep'];
 let d = null, sending = null;
 const here = () => route().a === 'backup';
 
@@ -15,11 +15,12 @@ export async function pageBackup() {
   const last = d.list[0], more = (l, v, f) => (l.some(([k]) => k === v) ? l : [...l, [v, f(v)]]);
   put(view, html`<div class="head"><h1>备份</h1></div><div class="bk">
     <section class="box"><h2>备份</h2><p class="bk-now ${last ? '' : 'bad'}"><b>${last ? when(last.at).slice(0, 16) : '还没有备份'}</b><span>${last ? '最近一次' : '点下面的按钮，马上存一份'}</span></p><button class="btn" data-act="bk-now">${icon('save')}立即备份</button>
-      <div class="two">${field('自动备份', html`<select id="bk-e">${opts(more(EVERY, d.every, (n) => `每 ${n} 天`), d.every)}</select>`)}${field('留几份', html`<select id="bk-k">${opts(more(KEEP, d.keep, (n) => `最新 ${n} 份`), d.keep)}</select>`)}</div><p class="hint">${d.every && d.next ? `下次大约在 ${when(Math.max(d.next, Date.now())).slice(0, 10)}。` : ''}存在这台服务器上，存好新的才删旧的。服务器整台坏掉时会一起没，重要的时候再导出一份到自己电脑上。</p></section>
+      <div class="two">${field('自动备份', html`<select id="bk-e">${opts(more(EVERY, d.every, (n) => `每 ${n} 天`), d.every)}</select>`)}${d.every === 7 ? field('星期几', html`<select id="bk-w">${opts([1, 2, 3, 4, 5, 6, 0].map((n) => [n, '周' + WEEK[n]]), d.dow)}</select>`) : d.every === 30 ? field('几号', html`<select id="bk-d">${opts(Array.from({ length: 28 }, (_, i) => [i + 1, `${i + 1} 号`]), d.dom)}</select>`) : ''}${d.every ? field('几点（北京时间）', html`<input type="time" id="bk-t" value="${d.at}" required>`) : ''}${field('留几份', html`<select id="bk-k">${opts(more(KEEP, d.keep, (n) => `最新 ${n} 份`), d.keep)}</select>`)}</div><p class="hint">${d.next ? html`下次在 <b>${when(d.next).slice(0, 16)}（周${WEEK[new Date(d.next + 288e5).getUTCDay()]}）</b>。那时服务器关着，开机后会补上。` : ''}存在这台服务器上，存好新的才删旧的。服务器整台坏掉时会一起没，重要的时候再导出一份到自己电脑上。</p></section>
     <section class="box"><h2>服务器上的备份</h2>${d.list.length ? html`<ul class="bk-l">${d.list.map((x) => html`<li><span><b class="num">${when(x.at).slice(0, 16)}</b><small>${[WHY[x.why], mb(x.size)].filter(Boolean).join('　')}</small></span><a class="ico" href="/api/admin/export?name=${x.name}" download aria-label="下载" title="下载">${icon('save')}</a><button class="ico" data-act="bk-use" data-n="${x.name}" aria-label="恢复成这一份" title="恢复成这一份">${icon('undo')}</button><button class="ico" data-act="bk-del" data-n="${x.name}" aria-label="删除" title="删除">${icon('trash')}</button></li>`)}</ul>` : html`<p class="mute">还没有</p>`}<p class="hint">每次更新网站前会自动存一份，万一有问题能退回，只留最近两份，不占「留几份」的数。图片和正在用的共用一份空间，不会翻倍占硬盘。磁盘还剩 ${mb(d.free)}。</p></section>
     <section class="box"><h2>导出全部数据</h2><p class="hint">换服务器用。商品、图片、展会、订单、公告、账号、设置、历史记录，全部打成一个压缩包下载，现在大约 ${mb(d.data)}。点了才打包。</p><a class="btn" href="/api/admin/export" download data-act="bk-out">${icon('save')}导出全部数据</a><p class="hint">包里有顾客邮箱和账号信息，别发给别人。</p></section>
     <section class="box" id="bk-in"></section></div>`);
-  $('#bk-e').onchange = $('#bk-k').onchange = async () => { try { await api('PUT', '/api/admin/backup', { every: Number($('#bk-e').value), keep: Number($('#bk-k').value) }); toast('已保存'); pageBackup(); } catch (e) { fail(e); } };
+  const pick = { every: '#bk-e', dow: '#bk-w', dom: '#bk-d', at: '#bk-t', keep: '#bk-k' };
+  for (const k of PLAN) if ($(pick[k])) $(pick[k]).onchange = async (e) => { if (!e.target.value) return; try { await api('PUT', '/api/admin/backup', Object.fromEntries(PLAN.map((x) => { const v = $(pick[x])?.value || d[x]; return [x, x === 'at' ? v : Number(v)]; }))); toast('已保存'); pageBackup(); } catch (x) { fail(x); } };
   drawIn();
   if (['check', 'swap'].includes(d.restore.step)) watch();
 }

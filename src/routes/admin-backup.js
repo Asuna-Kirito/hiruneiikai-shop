@@ -10,10 +10,10 @@ import { bad, HttpError, readBody, readJson } from '../lib/http.js';
 import { isUpload, work } from '../backup/job.js';
 import { pack } from '../backup/tar.js';
 import { olds, READY } from '../backup/swap.js';
+import { due, nextAt, say, timeOf as when } from '../backup/plan.js';
 
 const NAME = /^\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-\d{3}Z$/, PIECE = 4 * 1024 * 1024;
-const when = (d) => Date.parse(d.replace(/T(\d\d)-(\d\d)-(\d\d)-(\d+)Z/, 'T$1:$2:$3.$4Z'));
-export function adminBackupRoutes({ r, root, dataDir, backupDir, users, settings, audit, faults, onSwap, dbUrl, db }) {
+export function adminBackupRoutes({ r, root, dataDir, backupDir, users, settings, audit, faults, onSwap, dbUrl, db, autoBackup }) {
   const box = path.join(dataDir, '.restore'), file = path.join(box, 'pack.tgz');
   const size = async (dir) => { let n = 0; for (const f of await readdir(dir, { withFileTypes: true, recursive: true }).catch(() => [])) if (f.isFile()) n += await stat(path.join(f.parentPath, f.name)).then((x) => x.size, () => 0); return n; };
   const one = (name) => { if (!NAME.test(name)) throw new HttpError(404, 'NOT_FOUND', '没有这份备份'); return path.join(backupDir, name); };
@@ -23,14 +23,21 @@ export function adminBackupRoutes({ r, root, dataDir, backupDir, users, settings
   /** 备份另开一个进程做，出什么问题都不影响网站 */
   const backup = (auto) => (running ||= new Promise((ok, no) => execFile(process.execPath, [path.join(root, 'tools/backup.js'), ...(auto ? ['--auto'] : [])], { cwd: root, timeout: 30 * 60000, env: { ...process.env, DATA_DIR: dataDir, BACKUP_DIR: backupDir, DB_URL: dbUrl } }, (e, out, err) => (e ? no(new Error(String(err || e.message).trim().slice(0, 200))) : ok()))).finally(() => { running = null; }));
 
+  const names = async () => (await readdir(backupDir).catch(() => [])).filter((x) => NAME.test(x)).sort().reverse(), whyOf = (d) => readFile(path.join(backupDir, d, 'why'), 'utf8').then((x) => (['update', 'auto', 'hand'].includes(x.trim()) ? x.trim() : ''), () => '');
+  /** 到点了才备。时间一到自己来，定时整理时再看一眼兜底 */
+  let clock = null, ended = false;
+  async function auto() { try { if (!ended && due(settings.getBackup(), await Promise.all((await names()).map(async (d) => ({ at: when(d), why: await whyOf(d) }))))) await backup(true); } catch (e) { faults.add('自动备份失败', e.message); } }
+  function arm() { clearTimeout(clock); if (ended || !autoBackup) return; let t = 0; try { t = nextAt(settings.getBackup()); } catch { t = Date.now() + 6e4; } if (t) { clock = setTimeout(() => auto().finally(arm), Math.min(t - Date.now() + 1000, 6 * 36e5)); clock.unref(); } } // 最多睡六小时就重新算：服务器校过时间也不会错过
+  arm();
+
   r.add('GET', '/api/admin/backup', async () => {
     const list = [];
-    for (const d of (await readdir(backupDir).catch(() => [])).filter((x) => NAME.test(x)).sort().reverse()) { if (!sizes.has(d)) sizes.set(d, await size(path.join(backupDir, d))); list.push({ name: d, at: when(d), size: sizes.get(d), why: await readFile(path.join(backupDir, d, 'why'), 'utf8').then((x) => (['update', 'auto', 'hand'].includes(x.trim()) ? x.trim() : ''), () => '') }); }
+    for (const d of await names()) { if (!sizes.has(d)) sizes.set(d, await size(path.join(backupDir, d))); list.push({ name: d, at: when(d), size: sizes.get(d), why: await whyOf(d) }); }
     for (const k of sizes.keys()) if (!list.some((x) => x.name === k)) sizes.delete(k);
-    const disk = await statfs(dataDir).catch(() => null), { every, keep } = settings.getBackup(), before = olds(dataDir).at(-1);
-    return { list, every, keep, next: every ? (list.find((x) => x.why !== 'update')?.at ?? Date.now() - every * 864e5) + every * 864e5 : 0, running: !!running, data: await size(path.join(dataDir, 'uploads')) + (db.size ? db.size() : await stat(path.join(dataDir, 'shop.db')).then((x) => x.size, () => 0)), free: disk ? disk.bavail * disk.bsize : 0, restore: got, undo: before ? Number(before.slice(7)) : 0 };
+    const disk = await statfs(dataDir).catch(() => null), { from, ...set } = settings.getBackup(), before = olds(dataDir).at(-1);
+    return { list, ...set, next: nextAt({ ...set, from }), running: !!running, data: await size(path.join(dataDir, 'uploads')) + (db.size ? db.size() : await stat(path.join(dataDir, 'shop.db')).then((x) => x.size, () => 0)), free: disk ? disk.bavail * disk.bsize : 0, restore: got, undo: before ? Number(before.slice(7)) : 0 };
   }, 'super');
-  r.add('PUT', '/api/admin/backup', async ({ req }) => { const b = settings.saveBackup(await readJson(req)); audit(req, '修改自动备份', b.every ? `每 ${b.every} 天一次，留 ${b.keep} 份` : '关闭'); return b; }, 'super');
+  r.add('PUT', '/api/admin/backup', async ({ req }) => { const b = settings.saveBackup(await readJson(req)); arm(); audit(req, '修改自动备份', b.every ? `${say(b)}，留 ${b.keep} 份` : '关闭'); return b; }, 'super');
   r.add('POST', '/api/admin/backup', async ({ req }) => { try { await backup(false); } catch (e) { faults.add('备份失败', e.message); throw new HttpError(500, 'BACKUP_FAILED', '备份没成功：' + e.message); } audit(req, '立即备份'); return { ok: true }; }, 'super');
   r.add('DELETE', '/api/admin/backup/:name', async ({ req, params }) => { await rm(one(params.name), { recursive: true, force: true }); audit(req, '删除备份', params.name.slice(0, 10)); return { ok: true }; }, 'super');
 
@@ -95,5 +102,5 @@ export function adminBackupRoutes({ r, root, dataDir, backupDir, users, settings
     return { ok: true };
   }, 'super');
 
-  return { auto: () => backup(true).catch((e) => faults.add('自动备份失败', e.message)) };
+  return { auto, stop() { ended = true; clearTimeout(clock); } };
 }

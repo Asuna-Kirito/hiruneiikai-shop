@@ -101,7 +101,7 @@ function assemble({ dataDir, adminUser = 'admin', adminPassword, trustProxy = fa
   db.run("INSERT INTO meta(k,v) VALUES('alive','1') ON CONFLICT(k) DO UPDATE SET v='1'");
 
   const r = new Router();
-  const ctx = { r, db, dataDir, root, limiter, pub, adm, settings, events, catalog, posts, orders, users, media, folders, feedback, notify, push, mailer, reader, live, secure, ipTag, audit, faults, vitals, health, about: createAbout(root, db), imgHost, peeking, backupDir, onSwap, dbUrl, guard };
+  const ctx = { r, db, dataDir, root, limiter, pub, adm, settings, events, catalog, posts, orders, users, media, folders, feedback, notify, push, mailer, reader, live, secure, ipTag, audit, faults, vitals, health, about: createAbout(root, db), imgHost, peeking, backupDir, onSwap, dbUrl, guard, autoBackup };
   for (const routes of [publicRoutes, accountRoutes, adminOrderRoutes, adminGoodsRoutes, adminPostRoutes, adminSiteRoutes]) routes(ctx);
   const tally = createTally(); diagRoutes({ ...ctx, tally, update: adminUpdateRoutes({ ...ctx, updateDir, fetcher }) });
   const backups = adminBackupRoutes(ctx);
@@ -238,7 +238,7 @@ function assemble({ dataDir, adminUser = 'admin', adminPassword, trustProxy = fa
   return {
     server, db, maintain, beat, mailer, faults, note: (action, detail) => audit({}, action, detail),
     close: () => ending ||= new Promise((ok) => {
-      closed = true; timers.forEach(clearInterval); clearTimeout(dueTimer); live.close(); push.close(); lag.disable(); pub.close(); adm.close(); limiter.close();
+      closed = true; timers.forEach(clearInterval); clearTimeout(dueTimer); live.close(); push.close(); backups.stop(); lag.disable(); pub.close(); adm.close(); limiter.close();
       server.close(async () => { await mailer.close(); await reader.close(); guard.close(); db.run("UPDATE meta SET v='0' WHERE k='alive'"); db.close(); ok(); });
       server.closeAllConnections();
     }),

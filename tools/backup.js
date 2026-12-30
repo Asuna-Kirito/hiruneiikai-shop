@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { dbUrl } from '../src/db/url.js';
 import { openReader } from '../src/db/index.js';
 import { connect, dump, pointer } from '../src/db/transfer.js';
+import { DEFAULT_BACKUP, due, timeOf } from '../src/backup/plan.js';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 if (existsSync(path.join(root, '.env'))) process.loadEnvFile(path.join(root, '.env'));
@@ -24,8 +25,8 @@ try {
   const url = dbUrl(), file = path.join(data, 'shop.db'), db = openReader(file, url);
   let set = {}; try { set = JSON.parse(db.get("SELECT data FROM config WHERE k='backup'")?.data || '{}'); } catch { /* 很老的库没有这张表 */ }
   db.close();
-  const { every = 7, keep = 2 } = set, last = all().filter((d) => whyOf(d) !== 'update').at(-1), at = last ? Date.parse(last.replace(/T(\d\d)-(\d\d)-(\d\d)-(\d+)Z/, 'T$1:$2:$3.$4Z')) : 0;
-  if (process.argv.includes('--auto') && (!every || Date.now() - at < every * 864e5 - 2 * 36e5)) { console.log('还没到时间'); process.exit(0); }
+  const plan = { ...DEFAULT_BACKUP, ...set }, { keep } = plan;
+  if (process.argv.includes('--auto') && !due(plan, all().map((d) => ({ at: timeOf(d), why: whyOf(d) })))) { console.log('还没到时间'); process.exit(0); }
   mkdirSync(path.join(tmp, 'uploads'), { recursive: true });
   if (url) { const c = await connect(url, pointer(data)); try { await dump(c, path.join(tmp, 'shop.db')); } finally { await c.end(); } } // MariaDB 也存成 SQLite 文件：一份就是一个文件，哪种装法都能恢复
   else { const d = new DatabaseSync(file); d.exec('PRAGMA busy_timeout=10000'); d.prepare('VACUUM INTO ?').run(path.join(tmp, 'shop.db')); d.close(); }

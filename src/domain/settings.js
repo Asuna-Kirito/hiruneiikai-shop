@@ -1,3 +1,4 @@
+import { DEFAULT_BACKUP } from '../backup/plan.js';
 import { PRIVACY_V1 } from '../db/migrate.js';
 import { PRIVACY } from './privacy.js';
 import { createHash, randomBytes, randomInt } from 'node:crypto';
@@ -295,8 +296,12 @@ export function createSettings(db, posts) {
   }
   function dropPostTpl(id) { const l = getPostTpl(), t = l.find((x) => x.id === id); if (!t) throw bad('这个模板已经被删掉了'); write('ptpl', { list: l.filter((x) => x !== t) }); return t; }
   /* ---------- 自动备份：隔几天一次，留最新几份 ---------- */
-  const getBackup = () => read('backup', { every: 7, keep: 2 });
-  function saveBackup(b) { write('backup', { every: int(b.every, '间隔天数', 0, 90), keep: int(b.keep, '保留份数', 1, 30) }); return getBackup(); }
+  const getBackup = () => read('backup', DEFAULT_BACKUP);
+  function saveBackup(b) {
+    const old = getBackup(), at = b.at ?? old.at; if (typeof at !== 'string' || !/^([01]\d|2[0-3]):[0-5]\d$/.test(at)) throw bad('几点备份填得不对');
+    const s = { every: int(b.every, '间隔天数', 0, 90), keep: int(b.keep, '保留份数', 1, 30), at, dow: int(b.dow ?? old.dow, '星期几', 0, 6), dom: int(b.dom ?? old.dom, '几号', 1, 28) };
+    write('backup', { ...s, from: ['every', 'at', 'dow', 'dom'].some((k) => s[k] !== old[k]) || !old.from ? Date.now() : old.from }); return getBackup(); // 只改留几份的，不打乱原来的时间
+  }
   /* ---------- 自动翻译的接口。密钥只写不读 ---------- */
   const getAuto = () => read('auto', DEFAULT_AUTO);
   function saveAuto(b) {

@@ -4,7 +4,7 @@
 set -Eeuo pipefail
 OLD="${1:?旧版的标签}" W=$(mktemp -d); trap 'echo "✗ 第 $LINENO 行：$BASH_COMMAND"' ERR
 sudo apt-get update -qq; sudo apt-get install -y -qq qemu-system-x86 qemu-utils cloud-image-utils >/dev/null
-curl -fsSL -o "$W/d.qcow2" https://cloud.debian.org/images/cloud/trixie/latest/debian-13-genericcloud-amd64.qcow2; qemu-img resize -q "$W/d.qcow2" 24G
+curl -fsSL --connect-timeout 20 --speed-limit 100000 --speed-time 30 --retry 5 --retry-all-errors -o "$W/d.qcow2" https://cloud.debian.org/images/cloud/trixie/latest/debian-13-genericcloud-amd64.qcow2; qemu-img resize -q "$W/d.qcow2" 24G
 ssh-keygen -q -t ed25519 -N '' -f "$W/key"; printf '#cloud-config\nusers:\n  - name: me\n    sudo: ALL=(ALL) NOPASSWD:ALL\n    shell: /bin/bash\n    ssh_authorized_keys: ["%s"]\n' "$(cat "$W/key.pub")" > "$W/user"; cloud-localds "$W/seed.img" "$W/user"
 sudo qemu-system-x86_64 -enable-kvm -cpu host -m 3G -smp 2 -drive "file=$W/d.qcow2,if=virtio" -drive "file=$W/seed.img,if=virtio,format=raw" -nic user,model=virtio-net-pci,hostfwd=tcp:127.0.0.1:2222-:22 -display none -serial "file:$W/serial" -daemonize
 o=(-i "$W/key" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=5 -o ServerAliveInterval=15); for _ in $(seq 60); do ssh "${o[@]}" -p 2222 me@127.0.0.1 true 2>/dev/null && break; sleep 3; done
