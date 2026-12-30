@@ -38,6 +38,8 @@ export function send(req, res, status, type, body, headers = {}) {
     const enc = /\bbr\b/.test(accept) ? 'br' : /\bgzip\b/.test(accept) ? 'gzip' : '';
     if (enc) { buf = pack(buf, enc, etag); h['Content-Encoding'] = enc; }
   }
+  // 后台的数据每次都不一样，不进缓存，现压现发：四十 KB 压完四五 KB，花不到半毫秒
+  if (!cacheable && buf.length > 2048 && /json|text/.test(type) && !h['Content-Encoding'] && /\bgzip\b/.test(req.headers['accept-encoding'] || '')) { buf = gzipSync(buf, { level: 3 }); h['Content-Encoding'] = 'gzip'; h.Vary = 'Accept-Encoding'; }
   h['Content-Length'] = buf.length;
   res.writeHead(status, h);
   res.end(req.method === 'HEAD' ? undefined : buf);

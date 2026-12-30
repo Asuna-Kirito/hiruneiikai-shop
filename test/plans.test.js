@@ -12,7 +12,7 @@ const N = Number(process.env.PLAN_ORDERS || 20000), BIG = ['orders', 'order_item
 const WHOLE = [
   [/COUNT\(\*\) n, COALESCE\(SUM\(o\.total_amount\),0\) sum FROM orders o\s*$/, '全部订单的笔数和合计'],
   [/LIKE \? ESCAPE/, '按称呼模糊找'], [/^SELECT COUNT\(\*\) n FROM orders$/, '服务器信息里的订单总数'], [/AS id, COUNT\(\*\) n, SUM\(o\.status/, '归档分文件夹，后台线程'],
-  [/created_at\+#\)\/# b, COUNT\(\*\) n FROM orders WHERE event_id/, '多日展每天下单数，后台线程'], [/SELECT DISTINCT who|SELECT MAX\(id\) FROM audit/, '只翻索引，每人一条'],
+  [/created_at\+#\)\/# b, COUNT\(\*\) n FROM orders WHERE event_id/, '多日展每天下单数，后台线程'], [/FROM order_log WHERE id>\? AND at>=/, '最多翻最近五万条'], [/i\.name, i\.spec, SUM\(i\.qty\).*picked_up/, '多日展每天卖了什么，后台线程'], [/SELECT DISTINCT who|SELECT MAX\(id\) FROM audit/, '只翻索引，每人一条'],
 ];
 test('每条语句都走索引；大表不整张翻', { timeout: 300000 }, async (t) => {
   const s = await boot(t, { guard: false }), { admin, guest, app: { db } } = s, E2 = (await s.event({ name: '多日', startsOn: day(-1), endsOn: day(1) })).id, ps = []; for (let i = 0; i < 40; i++) ps.push(await s.product({ name: '货' + i, events: [s.E, E2], skus: [{ specName: 'A', price: 1000, stock: { [s.E]: 100000, [E2]: 100000 } }] }));

@@ -45,3 +45,7 @@ test('标签页图标是社团标志，每个页面都有，文件拿得到', as
   const { guest, admin } = await boot(t); for (const [who, u] of [[guest, '/'], [guest, '/shop'], [guest, '/admin'], [admin, '/admin']]) assert.match((await who('GET', u)).text, /rel="icon" href="\/img\/icon-64\.png"[^]*rel="apple-touch-icon"/);
   for (const f of ['icon-64.png', 'icon-180.png']) { const r = await guest('GET', '/img/' + f); assert.equal(r.status, 200); assert.equal(r.headers.get('content-type'), 'image/png'); }
 });
+test('后台的大块数据压缩着发，小的、不支持压缩的原样发，内容一样', async (t) => {
+  const { admin, product } = await boot(t); for (let i = 0; i < 20; i++) await product({ name: '货' + i }); const u = '/api/admin/products', a = await admin('GET', u, null, { 'Accept-Encoding': 'gzip' }), b = await admin('GET', u, null, { 'Accept-Encoding': 'identity' });
+  assert.equal(a.headers.get('content-encoding'), 'gzip'); assert.equal(b.headers.get('content-encoding'), null); assert.equal(a.text, b.text); assert.ok(Number(a.headers.get('content-length')) * 4 < Number(b.headers.get('content-length'))); assert.equal(a.headers.get('cache-control'), 'no-store'); assert.equal((await admin('GET', '/api/admin/me', null, { 'Accept-Encoding': 'gzip' })).headers.get('content-encoding'), null);
+});

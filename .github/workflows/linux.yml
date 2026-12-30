@@ -120,3 +120,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: bash test/linux/live.sh ${{ matrix.old }}
+  soak: # 连续压 45 分钟，盯内存、连接、快慢，最后对账。只在指名时跑
+    if: ${{ inputs.only == 'soak' }}
+    runs-on: ubuntu-24.04
+    continue-on-error: true # 没过也不发失败邮件，看每一项自己的结果
+    timeout-minutes: 65
+    strategy: { fail-fast: false, matrix: { db: [sqlite, mariadb] } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 26.15.1 }
+      - if: matrix.db == 'mariadb'
+        run: docker run -d --name db -e MARIADB_ROOT_PASSWORD=test -p 127.0.0.1:3307:3306 mariadb:11.8 --collation-server=utf8mb4_nopad_bin && for _ in $(seq 60); do docker exec db healthcheck.sh --connect --innodb_initialized && break; sleep 1; done
+      - run: npm ci && npm run build && node test/linux/soak.mjs 45
+        env: { MALLOC_ARENA_MAX: "2", NODE_ENV: production, SOAK_DB: "${{ matrix.db == 'mariadb' && 'mariadb://root:test@127.0.0.1:3307/shop' || '' }}" }
