@@ -116,7 +116,7 @@ jobs:
     runs-on: ubuntu-24.04
     continue-on-error: true # 没过也不发失败邮件，看每一项自己的结果
     timeout-minutes: 20
-    strategy: { fail-fast: false, matrix: { old: [v2026.12.30-031d61c] } }
+    strategy: { fail-fast: false, matrix: { old: [v2026.12.30-604c40d] } }
     steps:
       - uses: actions/checkout@v4
       - run: bash test/linux/live.sh ${{ matrix.old }}
