@@ -15,18 +15,24 @@ export const put = (el, h) => { el.innerHTML = out(h); };
 /* 原地更新：只改变了的文字和属性，元素本身不换。
    手指正按着的按钮要是被重画换掉，iPhone 上这一下点击就丢了，所以会自己刷新的地方都用它而不是 put。
    带 data-keep 的元素内容由别处维护，标识没变就整个跳过 */
-const MARKS = ['id', 'href', 'data-act', 'data-id', 'data-pid', 'data-sku', 'data-no', 'data-keep'];
+const MARKS = ['id', 'href', 'data-act', 'data-id', 'data-pid', 'data-sku', 'data-no', 'data-g', 'data-u', 'data-keep'];
+/* 有自己编号的：换了位置就把原来那个挪过去，不重新造一个。重造的话图片要重新解码，会空白一下，看起来就是闪 */
+const KEYS = ['id', 'data-id', 'data-pid', 'data-sku', 'data-no', 'data-g', 'data-u'], keyed = (x) => x.nodeType === 1 && KEYS.some((k) => x.hasAttribute(k));
 const alike = (a, b) => a.nodeType === b.nodeType && (a.nodeType !== 1 || (a.tagName === b.tagName && MARKS.every((k) => a.getAttribute(k) === b.getAttribute(k))));
 function sync(a, b) {
-  const old = [...a.childNodes], next = [...b.childNodes];
+  const next = [...b.childNodes];
   next.forEach((n, i) => {
-    const o = old[i];
+    let o = a.childNodes[i];
     if (!o) return a.append(n);
+    if (!alike(o, n) && keyed(n)) {
+      let m = o.nextSibling; while (m && !alike(m, n)) m = m.nextSibling;
+      if (m) { a.insertBefore(m, o); o = m; } else if (keyed(o) && next.some((x, j) => j > i && alike(o, x))) return a.insertBefore(n, o); // 多出来一个：插进去，后面的不动
+    }
     if (!alike(o, n)) return o.replaceWith(n); // 换成了别的东西：宁可这次点击作废，也不能点到另一件上
     if (n.nodeType !== 1) { if (o.data !== n.data) o.data = n.data; return; }
     renew(o, n);
   });
-  old.slice(next.length).forEach((n) => n.remove());
+  while (a.childNodes.length > next.length) a.lastChild.remove();
 }
 function renew(o, n) {
   if (n.hasAttribute('data-keep')) return;

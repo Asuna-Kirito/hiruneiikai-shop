@@ -7,7 +7,7 @@ import { lightbox } from '/js/lib/lightbox.js';
 import { calm, confetti, gsap, tear } from '/js/lib/motion.js';
 import { conf, mark } from '/js/lib/site.js';
 import { t, tx } from '/js/lib/i18n.js';
-import { dayLines, eventDays, eventPlace, whenWhere } from '/js/lib/goods.js';
+import { billLines, dayLines, eventDays, eventPlace, specOf, whenWhere } from '/js/lib/goods.js';
 import { changed, findSku, getEditing, PATHS, S, setEvent } from '/js/shop/state.js';
 import { setMode } from '/js/shop/list.js';
 import { empty, fill, go, isAt, page, sheetEl, show, title } from '/js/shop/sheet.js';
@@ -17,14 +17,14 @@ import { dropOrder, getOrder, STATUS, syncOrder, why } from '/js/shop/mine.js';
 
 const FEW = 3; // 明细超过这么多行就先收起来
 function slip(o) {
-  const p = o.status === 'pending', e = o.event, n = o.items.reduce((s, i) => s + i.qty, 0), line = (i) => html`<li><span>${tx(i.name)} <span class="mute">${tx(i.spec)} ×${i.qty}</span></span><b class="num">${yuan(i.price * i.qty)}</b></li>`;
+  const p = o.status === 'pending', e = o.event, n = o.items.reduce((s, i) => s + i.qty, 0), line = (i) => html`<li class="${i.head ? '' : 'more'}"><span>${i.head && tx(i.name)} <span class="mute">${tx(i.say)} ×${i.qty}</span></span><b class="num">${yuan(i.price * i.qty)}</b></li>`;
   const info = whenWhere(e);
   return html`<div class="slip ${p ? '' : 'shut'}"><header>${mark()}<span>${tx(e?.name)}</span></header>
     <div class="ring"><span class="code" aria-label="${t('取件码')} ${o.pickupCode}">${[...o.pickupCode].map((c, i) => html`<i style="--i:${i}">${c}</i>`)}</span>${!p && html`<em class="stamp ${o.status}">${o.status === 'picked_up' ? t('取货完成') : STATUS.cancelled}</em>`}</div>
     <p class="state">${p ? t('到摊位报这个码取货') : o.status === 'picked_up' ? `${when(o.pickedUpAt).slice(5)} ${t('已取走，谢谢')}` : why(o)}</p>
     ${o.note && html`<p class="told"><b>${t('摊主留言')}</b>${o.note}</p>`}
     ${info.length > 0 && html`<dl class="where">${info.map(([k, v]) => html`<div><dt>${k}</dt><dd>${v}</dd></div>`)}</dl>`}
-    <hr><details class="bill" ${raw(o.items.length > FEW ? '' : 'open')}><summary>${t('共 {n} 件', { n })}<b class="num">${yuan(o.totalAmount)}</b>${icon('down')}</summary><ul>${o.items.map(line)}</ul></details>
+    <hr><details class="bill" ${raw(o.items.length > FEW ? '' : 'open')}><summary>${t('共 {n} 件', { n })}<b class="num">${yuan(o.totalAmount)}</b>${icon('down')}</summary><ul>${billLines(o.items).map(line)}</ul></details>
     <div class="keep"><button data-act="copy-no" data-no="${o.orderNo}"><small>${t('订单号')}</small><b class="num">${o.orderNo}</b>${icon('copy')}</button><p>${o.email ? html`${t('换了手机，用订单号和邮箱找回')}<br>${o.email}` : t('没留邮箱。存图或记下订单号，换手机时靠它找回')}</p>${p && o.holdUntil > 0 && html`<p>${t('保留到')} ${when(o.holdUntil - 1).slice(5)}</p>`}<p>${o.customerLabel && html`${o.customerLabel}　`}${t('下单时间')} ${when(o.createdAt).slice(5)}</p></div></div>`;
 }
 page('order', 'slip', (no) => {
@@ -76,7 +76,7 @@ async function slipImage(o) {
   info.forEach((s, i) => { text(s, 450, y, `${i ? 400 : 700} ${i ? 30 : 36}px ${cn}`, i ? MUTE : INK, 'center', 740); y += 48; });
   text(`${t('订单号')} ${o.orderNo}`, 450, y + 14, `500 34px Chakra,${cn}`, INK); y += 90;
   g.fillStyle = '#ff9cc3'; g.fillRect(90, y - 30, 720, 3); y += 24;
-  for (const i of o.items) { text(`${tx(i.name)} ${tx(i.spec)} ×${i.qty}`, 90, y, `30px ${cn}`, INK, 'left', 560); text(yuan(i.price * i.qty), 810, y, '700 32px Chakra', INK, 'right'); y += 56; }
+  for (const i of o.items) { text([tx(i.name), tx(specOf(i.name, i.spec)), '×' + i.qty].filter(Boolean).join(' '), 90, y, `30px ${cn}`, INK, 'left', 560); text(yuan(i.price * i.qty), 810, y, '700 32px Chakra', INK, 'right'); y += 56; }
   text(yuan(o.totalAmount), 810, y + 40, '700 54px Chakra', INK, 'right');
   text(when(o.createdAt), 90, y + 36, '500 28px Chakra', MUTE, 'left');
   return new Promise((ok, no) => c.toBlob((b) => (b ? ok(b) : no(new Error('toBlob'))), 'image/png'));

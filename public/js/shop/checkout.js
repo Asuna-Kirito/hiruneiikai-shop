@@ -3,7 +3,7 @@ import { $, html, icon, patch, put, raw, yuan } from '/js/lib/dom.js';
 import { store, uid, visitorId } from '/js/lib/store.js';
 import { api } from '/js/lib/api.js';
 import { ask, pic, toast } from '/js/lib/ui.js';
-import { eventDays, whenWhere } from '/js/lib/goods.js';
+import { eventDays, specOf, whenWhere } from '/js/lib/goods.js';
 import { lang, t, tx } from '/js/lib/i18n.js';
 import { conf } from '/js/lib/site.js';
 import { active, changed, event, getCart, getEditing, putCart, S, saveActive } from '/js/shop/state.js';
@@ -27,7 +27,7 @@ const setField = (k, v) => { const e = getEditing(); if (e) store.set('editing',
 
 function goods() {
   const ls = lines(), n = ls.reduce((s, l) => s + l.qty, 0), many = ls.length > 3;
-  return html`<details class="bill-box" ${raw(many ? '' : 'open')}><summary>${t('共 {n} 件', { n })}<b class="num">${yuan(total())}</b>${icon('down')}</summary><ul>${ls.map((l) => html`<li>${pic(l.image, tx(l.name))}<span>${tx(l.name)}<small>${tx(l.spec)} ×${l.qty}</small>${l.bad && html`<small class="bad">${l.bad}</small>`}</span><b class="num">${yuan(l.sub)}</b></li>`)}</ul></details>`;
+  return html`<details class="bill-box" ${raw(many ? '' : 'open')}><summary>${t('共 {n} 件', { n })}<b class="num">${yuan(total())}</b>${icon('down')}</summary><ul>${ls.map((l) => html`<li>${pic(l.image, tx(l.name))}<span>${tx(l.name)}<small>${tx(specOf(l.name, l.spec))} ×${l.qty}</small>${l.bad && html`<small class="bad">${l.bad}</small>`}</span><b class="num">${yuan(l.sub)}</b></li>`)}</ul></details>`;
 }
 page('checkout', 'mid', (_, first) => {
   const e = getEditing(), at = e?.event || event(), c = active();

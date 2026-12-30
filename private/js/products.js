@@ -1,5 +1,5 @@
 /* 商品：列表、上下架、排序、编辑。编辑面板分三步：是什么 → 多少钱 → 在哪儿卖 */
-import { $, cost, html, icon, put, raw } from '/js/lib/dom.js';
+import { $, cost, html, icon, patch, put, raw } from '/js/lib/dom.js';
 import { ask, busy, pic, toast } from '/js/lib/ui.js';
 import { api, cents, ctx, fail, field, input, loadEvents, none, opts, panel, popup, route, save as save409, stop, sw, view } from '/admin/js/core.js';
 import { pickImages, pics } from '/admin/js/pics.js';
@@ -35,6 +35,7 @@ const say = (t) => { const [d, h] = bjText(t).split('T'), [y, m, n] = d.split('-
 const QUICK = [['1 小时后', () => Date.now() + 36e5], [() => (Date.now() + 6e4 < bjTime(bjText(Date.now()).slice(0, 10) + 'T20:00') ? '今晚 8 点' : '明晚 8 点'), () => { const t = bjTime(bjText(Date.now()).slice(0, 10) + 'T20:00'); return t > Date.now() + 6e4 ? t : t + 864e5; }], ['明天中午', () => bjTime(bjText(Date.now() + 864e5).slice(0, 10) + 'T12:00')]];
 const NAMES = { taobao: '淘宝', pdd: '拼多多', booth: 'BOOTH', amazon: '亚马逊' };
 
+const sorting = new WeakSet(); let inGroups = false;
 export function drawProducts() {
   if (route().a !== 'products') return;
   if (!$('#rows-box')) {
@@ -48,9 +49,9 @@ export function drawProducts() {
   else $('[data-act=p-flat]')?.setAttribute('aria-pressed', String(!flat));
   blank = blank.filter((g) => !goods.list.some((p) => groupOf(p) === g)); const list = found(), some = f.q.trim() || f.event || f.show, drag = !some && !f.sort, on = list.filter((p) => p.status === 'on').length, gs = !flat && !f.sort ? groups(list, drag) : [];
   const grouped = gs.length > 1 || (gs.length === 1 && gs[0][0] !== ''), shown = grouped ? gs : [['', list]];
-  put($('#rows-box'), list.length ? html`<p class="pcount mute"><label class="check"><input type="checkbox" data-all="*" aria-label="全选">全选</label>${list.length} 件，在卖 ${on}${drag ? '。按住左边的点拖动，能换顺序，也能拖进别的分类；勾了几件，拖一件就一起走' : ''}</p><div class="rows" id="rows">${shown.map(([g, l], i) => html`${grouped && head(g, l, i, shown.length, drag, some)}${!(grouped && shut.has(g) && !some) && l.map((p) => row(p, drag))}`)}</div>`
+  patch($('#rows-box'), list.length ? html`<p class="pcount mute"><label class="check"><input type="checkbox" data-all="*" aria-label="全选">全选</label>${list.length} 件，在卖 ${on}${drag ? '。按住左边的点拖动，能换顺序，也能拖进别的分类；勾了几件，拖一件就一起走' : ''}</p><div class="rows" id="rows">${shown.map(([g, l], i) => html`${grouped && head(g, l, i, shown.length, drag, some)}${!(grouped && shut.has(g) && !some) && l.map((p) => row(p, drag))}`)}</div>`
     : none(goods.list.length ? '没有找到' : '还没有商品', !goods.list.length && html`<a class="btn" href="#/products/new">新增第一个</a>`));
-  if (drag && $('#rows')) sortable($('#rows'), (items, it) => dropped(it, grouped));
+  inGroups = grouped; const rows = $('#rows'); if (drag && rows && !sorting.has(rows)) { sorting.add(rows); sortable(rows, (items, it) => dropped(it, inGroups)); } // 列表原地更新，只登记一次
   marks();
 }
 const head = (g, l, i, n, drag, some) => html`<div class="pgrp" data-g="${g}" ${raw(drag ? 'data-spot' : '')}><input type="checkbox" data-all="${g}" aria-label="选中「${g || '未分类'}」全部"><button class="fold" data-act="p-fold" data-g="${g}" aria-expanded="${String(!shut.has(g) || !!some)}">${icon('right')}<b>${g || '未分类'}</b><span class="mute">${l.length ? `${l.length} 件` : '空的，把商品拖到这里'}</span></button><span class="do">${drag && html`<button class="ico" data-act="g-move" data-g="${g}" data-d="-1" aria-label="这组往前" title="这组往前" ${raw(i ? '' : 'disabled')}>${icon('up')}</button><button class="ico" data-act="g-move" data-g="${g}" data-d="1" aria-label="这组往后" title="这组往后" ${raw(i < n - 1 ? '' : 'disabled')}><span class="flip">${icon('up')}</span></button>`}<button class="ico" data-act="g-name" data-g="${g}" aria-label="改分类名" title="${g ? '改分类名' : '给它们起个分类'}">${icon('edit')}</button>${g && html`<button class="ico" data-act="g-del" data-g="${g}" aria-label="去掉这个分类" title="去掉这个分类，商品留着">${icon('trash')}</button>`}</span></div>`;

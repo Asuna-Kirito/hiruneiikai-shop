@@ -1,9 +1,10 @@
-/* 订单：一行一笔，点开看细节。查码、核销、撤回、取消、归档、导出。取货员只看得到自己的展会。手机上右滑取货、左滑取消 */
-import { $, $$, html, icon, put, raw, when, yuan } from '/js/lib/dom.js';
+/* 订单：一行一笔，点开看细节。查码、核销、撤回、取消、归档、导出。取货员只看得到自己的展会。手机上左滑取货、右滑取消 */
+import { $, $$, html, icon, patch, put, raw, when, yuan } from '/js/lib/dom.js';
 import { ask, busy, toast } from '/js/lib/ui.js';
 import { api, can, ctx, eventBox, fail, loadEvents, none, opts, pagerBox, panel, RANGES, rangeBox, route, span, sw, view } from '/admin/js/core.js';
 import { alertOn } from '/admin/js/push.js';
 import { PAY, pickPay } from '/admin/js/booth.js';
+import { billLines, byProduct } from '/js/lib/goods.js';
 import { goods, loadProducts } from '/admin/js/products.js';
 import { flush, keepList, lost, note, printList, queued, search, unnote } from '/admin/js/away.js';
 
@@ -80,7 +81,7 @@ function draw() {
   const list = filter.q.trim() ? [...rows].sort((a, b) => (b.status === 'pending') - (a.status === 'pending')) : rows, many = ctx.events.length > 1, act = (o) => (filter.status === 'pending' || !filter.status ? o.status === 'pending' : o.status !== 'pending');
   for (const id of sel) if (!rows.some((o) => o.id === id && act(o))) sel.delete(id);
   const folders = boxed() && !filter.event && info.folders, done = !boxed() && !filter.q.trim() && filter.status !== 'pending' && s.done > 0 && can('lead') && !away;
-  put($('#list'), folders ? shelf(folders) : list.length || filter.event && boxed() ? html`<div class="count">${boxed() && filter.event && html`<button class="btn soft sm" data-act="o-shelf" data-id="">${icon('left')}全部归档</button>`}<span class="mute">${info.total} 笔${info.sum !== undefined && `，共 ${yuan(info.sum)}`}</span>${done && html`<button class="btn soft sm" data-act="o-tidy">${icon('box')}${filter.event ? '这场' : ''}结束的 ${s.done} 笔都归档</button>`}${touchy && list.length > 0 && !boxed() && filter.status !== 'cancelled' && html`<span class="how mute">${filter.status === 'picked_up' ? '右滑撤回' : can('lead') && !away ? '右滑取货，左滑取消' : '右滑取货'}</span>`}</div><div class="cards ${many ? '' : 'one'}">${list.map((o) => card(o, many, act(o)))}</div>
+  patch($('#list'), folders ? shelf(folders) : list.length || filter.event && boxed() ? html`<div class="count">${boxed() && filter.event && html`<button class="btn soft sm" data-act="o-shelf" data-id="">${icon('left')}全部归档</button>`}<span class="mute">${info.total} 笔${info.sum !== undefined && `，共 ${yuan(info.sum)}`}</span>${done && html`<button class="btn soft sm" data-act="o-tidy">${icon('box')}${filter.event ? '这场' : ''}结束的 ${s.done} 笔都归档</button>`}${touchy && list.length > 0 && !boxed() && filter.status !== 'cancelled' && html`<span class="how mute">${filter.status === 'picked_up' ? '左滑撤回' : can('lead') && !away ? '左滑取货，右滑取消' : '左滑取货'}</span>`}</div><div class="cards ${many ? '' : 'one'}">${list.map((o) => card(o, many, act(o)))}</div>
     ${pagerBox(info.page, info.pages, 'page')}`
     : none(filter.q.trim() ? '没有找到' : boxed() ? '归档是空的' : '暂无订单', boxed() ? html`<p class="hint">已取、已取消的订单，过几天会自动收进来。天数在「设置 → 下单规则」里改。</p>` : done && html`<button class="btn soft sm" data-act="o-tidy">结束的 ${s.done} 笔都归档</button>`));
   $('#list').classList.toggle('can-cancel', can('lead') && !away);
@@ -95,11 +96,11 @@ function card(o, many, pickable) {
   const p = o.status === 'pending', shop = o.via === 'booth', boss = can('lead') && !away, n = o.items.reduce((s, i) => s + i.qty, 0), auto = !!filter.q.trim() && p && rows.length <= 3, on = wide.has(o.id) || (auto && !shut.has(o.id));
   return html`<article data-id="${o.id}" class="card ${o.status} ${fresh.has(o.id) ? 'new' : ''} ${sel.has(o.id) ? 'sel' : ''} ${on ? 'open' : ''}"><div class="line-o">
     ${pickable && can('admin') && !away ? html`<label class="pick"><input type="checkbox" data-act="o-sel" data-id="${o.id}" aria-label="选中 ${o.pickupCode}" ${raw(sel.has(o.id) ? 'checked' : '')}></label>` : html`<i class="pick"></i>`}<span class="num c ${shop ? 'shop' : ''}">${shop ? '现场' : o.pickupCode}</span><span class="st">${state(o)}</span>
-    <button class="what" data-act="o-open" data-id="${o.id}" aria-expanded="${String(on)}"><span>${o.items.length ? o.items.map((i) => html`<span class="it">${i.name} <i>${i.spec}</i><b>×${i.qty}</b></span>`) : html`<span class="it mute">商品都拿掉了</span>`}</span>${o.note && html`<small>${o.note.split('\n').at(-1)}</small>`}</button>
+    <button class="what" data-act="o-open" data-id="${o.id}" aria-expanded="${String(on)}"><span>${o.items.length ? byProduct(o.items).map((g) => html`<span class="it">${g.name}${g.items.map((i) => html`<span class="sp">${i.say && html` <i>${i.say}</i>`}<b>×${i.qty}</b></span>`)}</span>`) : html`<span class="it mute">商品都拿掉了</span>`}</span>${o.note && html`<small>${o.note.split('\n').at(-1)}</small>`}</button>
     ${many && html`<span class="ev">${o.event?.name}</span>`}<span class="num sum">${yuan(o.totalAmount)}<small>${n} 件</small></span><time class="num">${when(o.pickedUpAt || o.cancelledAt || o.createdAt).slice(5)}</time>
     <span class="do">${p ? html`<button class="btn sm" data-act="o-pickup" data-id="${o.id}">${icon('check')}${o.totalAmount ? '收款取货' : '取货'}</button>${boss && html`<button class="ico" data-act="o-cancel" data-id="${o.id}" aria-label="取消订单" title="取消订单">${icon('x')}</button>`}` : html`${o.status === 'picked_up' && html`<button class="btn soft sm" data-act="o-undo" data-id="${o.id}">${shop ? '作废' : '撤回'}</button>`}${boss && html`<button class="ico" data-act="o-box" data-id="${o.id}" aria-label="${o.archivedAt ? '放回列表' : '归档'}" title="${o.archivedAt ? '放回列表' : '归档'}">${icon(o.archivedAt ? 'undo' : 'box')}</button>`}`}</span>
     <button class="ico more" data-act="o-open" data-id="${o.id}" aria-label="细节" aria-expanded="${String(on)}">${icon('down')}</button></div>
-    ${on && html`<div class="more-o"><div><ul>${o.items.map((i) => html`<li><span>${i.name} <span class="mute">${i.spec}</span></span><span class="num">${yuan(i.price)}</span><b>×${i.qty}</b>${p && boss && html`<button class="gone" data-act="o-gone" data-id="${o.id}" data-sku="${i.skuId}">没货</button>`}</li>`)}</ul>${o.note && html`<p class="note">${o.note}</p>`}</div>
+    ${on && html`<div class="more-o"><div><ul>${billLines(o.items).map((i) => html`<li class="${i.head ? '' : 'more'}"><span>${i.head && i.name} <span class="mute">${i.say}</span></span><span class="num">${yuan(i.price)}</span><b>×${i.qty}</b>${p && boss && html`<button class="gone" data-act="o-gone" data-id="${o.id}" data-sku="${i.skuId}">没货</button>`}</li>`)}</ul>${o.note && html`<p class="note">${o.note}</p>`}</div>
       <dl><div><dt>订单号</dt><dd class="sel">${o.orderNo}</dd></div><div><dt>下单</dt><dd>${when(o.createdAt).slice(5)}${p && o.version > 1 && '，改过单'}</dd></div>${o.pay && html`<div><dt>收款</dt><dd>${PAY[o.pay]}</dd></div>`}${o.pickedUpAt && html`<div><dt>取货</dt><dd>${when(o.pickedUpAt).slice(5)}</dd></div>`}${o.cancelledAt && html`<div><dt>取消</dt><dd>${when(o.cancelledAt).slice(5)}</dd></div>`}${o.customerLabel && html`<div><dt>称呼</dt><dd>${o.customerLabel}</dd></div>`}${o.email && html`<div><dt>邮箱</dt><dd class="sel">${o.email}${can('admin') && !away && html` <button class="lnk" data-act="o-mail" data-id="${o.id}">删除</button>`}</dd></div>`}${o.source && html`<div><dt>来源</dt><dd>${o.source}</dd></div>`}</dl>
       ${o.log?.length > 0 && html`<ol class="hist">${o.log.map((l) => html`<li><time>${when(l.at).slice(5)}</time><b>${l.who || '系统'}</b><span>${l.action}${l.detail && html`<small>${l.detail}</small>`}</span></li>`)}</ol>`}
       ${!p && can('admin') && !away && html`<footer><button class="lost" data-act="o-del" data-id="${o.id}">${icon('trash')}删除这笔记录</button></footer>`}</div>`}</article>`;
@@ -190,7 +191,7 @@ document.addEventListener('pointermove', (e) => { if (e.pointerType !== 'mouse')
 document.addEventListener('pointerdown', (e) => { if (e.pointerType !== 'mouse' && e.target.closest?.('#list')) { touchUntil = Date.now() + 2500; setTimeout(settle, 2600); } }, { passive: true });
 document.documentElement.addEventListener('pointerleave', () => { over = false; settle(); });
 
-/* ---------- 滑动：右滑取货（已取的右滑是撤回），左滑取消。只认手指横着划，竖着划照常滚动 ---------- */
+/* ---------- 滑动：左滑取货（已取的左滑是撤回），右滑取消。只认手指横着划，竖着划照常滚动 ---------- */
 const FAR = 108; // 划过这么远才算数，没到就弹回
 let drag = null;
 const back = (el) => { el.style.transition = 'transform .25s cubic-bezier(.34, 1.4, .64, 1)'; el.style.transform = ''; delete el.dataset.go; setTimeout(() => { el.style.transition = ''; }, 260); };
@@ -202,7 +203,7 @@ document.addEventListener('pointermove', (e) => {
   if (!drag || !e.isPrimary) return;
   const dx = e.clientX - drag.x, dy = e.clientY - drag.y, { el } = drag;
   if (!drag.on) { if (Math.abs(dy) > 12 && Math.abs(dy) > Math.abs(dx)) { drag = null; return; } if (Math.abs(dx) < 14) return; drag.on = true; }
-  const right = !!$('[data-act=o-pickup], [data-act=o-undo]', el), left = !!$('[data-act=o-cancel]', el);
+  const left = !!$('[data-act=o-pickup], [data-act=o-undo]', el), right = !!$('[data-act=o-cancel]', el);
   drag.d = dx > 0 ? (right ? dx : dx * .15) : left ? dx : dx * .15; // 没有对应操作的方向只能拽动一点
   el.style.transform = `translateX(${drag.d}px)`;
   const go = drag.d > FAR ? 'right' : drag.d < -FAR ? 'left' : '';
@@ -215,10 +216,11 @@ const release = (e) => {
   const eat = (c) => { c.stopPropagation(); c.preventDefault(); }; // 滑完手指底下正好是按钮，那一下不算点
   addEventListener('click', eat, true); setTimeout(() => removeEventListener('click', eat, true), 80);
   if (e.type === 'pointercancel' || Math.abs(d) < FAR) return back(el);
-  const b = $(d > 0 ? '[data-act=o-pickup], [data-act=o-undo]' : '[data-act=o-cancel]', el);
+  const b = $(d < 0 ? '[data-act=o-pickup], [data-act=o-undo]' : '[data-act=o-cancel]', el);
   if (!b) return back(el);
-  if (d < 0) { back(el); return orderActs['o-cancel'](b); } // 取消要选原因，先弹回再打开
-  el.style.transition = 'transform .2s ease-in, opacity .2s'; el.style.transform = 'translateX(110%)'; el.style.opacity = '0';
+  if (d > 0) { back(el); return orderActs['o-cancel'](b); } // 取消要选原因，先弹回再打开
+  if ($('[data-act=o-pickup]', el) && ctx.askPay) { back(el); return orderActs['o-pickup'](b); } // 还要选怎么收的款：先弹回来，选好了才算
+  el.style.transition = 'transform .2s ease-in, opacity .2s'; el.style.transform = 'translateX(-110%)'; el.style.opacity = '0';
   orderActs[b.dataset.act](b)?.finally?.(() => { if (el.isConnected) { el.style.opacity = ''; back(el); } });
 };
 for (const n of ['pointerup', 'pointercancel']) document.addEventListener(n, release);

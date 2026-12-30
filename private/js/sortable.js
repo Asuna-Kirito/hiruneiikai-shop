@@ -40,7 +40,7 @@ export function sortable(box, done) {
     const stop = () => { clearTimeout(timer); holding = false; removeEventListener('pointermove', move); delete box.dataset.held; };
     const end = () => {
       stop();
-      it.classList.remove('lift'); it.style.transform = '';
+      const from = it.style.transform; it.classList.remove('lift'); it.style.transform = ''; if (on && from) it.animate([{ transform: from }, { transform: 'none' }], { duration: 160, easing: 'ease-out' }); // 滑进空位，不是一下子跳过去
       for (const h of box.querySelectorAll(':scope > .into')) h.classList.remove('into');
       if (on && where() !== before) done(items(), it); else dispatchEvent(new CustomEvent('panel-closed', { detail: false })); // 按着时错过的刷新，现在补上
     };

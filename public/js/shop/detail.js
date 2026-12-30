@@ -3,7 +3,7 @@ import { $, $$, cost, html, icon, patch, raw } from '/js/lib/dom.js';
 import { api } from '/js/lib/api.js';
 import { pic, sharp } from '/js/lib/ui.js';
 import { lightbox } from '/js/lib/lightbox.js';
-import { eventDays, eventPlace, linksOf, soldAt, stockAt, tile } from '/js/lib/goods.js';
+import { eventDays, eventPlace, linksOf, soldAt, specOf, stockAt, tile } from '/js/lib/goods.js';
 import { t, tx } from '/js/lib/i18n.js';
 import { count, event, getEditing, inMode, onCart, product, S, setEvent } from '/js/shop/state.js';
 import { empty, fill, isAt, page, route, show, title } from '/js/shop/sheet.js';
@@ -16,7 +16,7 @@ export const forget = () => { gone = null; };
 /** 能看到的全部图：商品图在前，规格自己的图不在里面的接在后面 */
 const gallery = (p) => [...new Set([...p.images, ...p.skus.map((s) => s.image).filter(Boolean)])];
 /** 规格一行：有配图的先放小图，点它（或这一行的名字）上面的大图就换成它 */
-const specRow = (p, s, note = '', end = '') => { const some = p.skus.some((x) => x.image), u = s.image || (some ? p.images[0] : ''), i = u ? gallery(p).indexOf(u) : -1; return html`<li class="${some ? 'has-pic' : ''}">${some && html`<button class="sku-pic" data-act="sku" data-i="${i}" aria-label="${t('看图')} ${tx(s.specName)}">${pic(u, '')}</button>`}<span ${raw(s.image ? `data-act="sku" data-i="${i}"` : '')}>${tx(s.specName)}${note}</span><b class="num">${cost(s.price)}</b>${end}</li>`; };
+const specRow = (p, s, note = '', end = '') => { const some = p.skus.some((x) => x.image), u = s.image || (some ? p.images[0] : ''), i = u ? gallery(p).indexOf(u) : -1; return html`<li class="${some ? 'has-pic' : ''}">${some && html`<button class="sku-pic" data-act="sku" data-i="${i}" aria-label="${t('看图')} ${tx(s.specName)}">${pic(u, '')}</button>`}<span ${raw(s.image ? `data-act="sku" data-i="${i}"` : '')}>${(p.skus.length > 1 ? s.specName : specOf(p.name, s.specName)) ? tx(s.specName) : t('数量')}${note}</span><b class="num">${cost(s.price)}</b>${end}</li>`; };
 function pickup(p, off) {
   const here = event();
   if (off) return html`<p class="off-t">${t('已下架')}</p>`;

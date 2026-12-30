@@ -1,5 +1,5 @@
 /* 账号：超级管理员管所有人；管理员只能管取货员和场次负责人。新建时随机生成密码，只显示这一次 */
-import { $, html, icon, put, raw, when } from '/js/lib/dom.js';
+import { $, html, icon, patch, put, raw, when } from '/js/lib/dom.js';
 import { ask, busy, copy, toast } from '/js/lib/ui.js';
 import { api, can, ctx, dayText, fail, field, input, loadEvents, opts, panel, popup, route, stop, view } from '/admin/js/core.js';
 import { ua } from '/admin/js/me.js';
@@ -35,7 +35,7 @@ function draw() {
     <footer><a class="btn soft sm" href="#/users/${u.id}">编辑</a>${!me && html`<button class="btn soft sm" data-act="u-more" data-id="${u.id}">${icon('more')}管理</button>`}</footer></article>`; };
   const head = (g, n) => html`<div class="pgrp" data-g="${g}" ${raw(drag ? 'data-spot' : '')}><button class="fold" data-act="ug-fold" data-g="${g}" aria-expanded="${String(!shut.has(g) || !drag)}">${icon('right')}<b>${g || '没分组'}</b><span class="mute">${n.length ? `${n.length} 人${n.some((u) => u.online) ? `，在线 ${n.filter((u) => u.online).length}` : ''}` : '空的，把人拖到这里'}</span></button>${n.length > 0 && html`<button class="btn soft sm" data-act="ug-all" data-g="${g}">整组管理</button>`}${g && html`<button class="ico" data-act="ug-name" data-g="${g}" aria-label="改分组名" title="改分组名">${icon('edit')}</button><button class="ico" data-act="ug-del" data-g="${g}" aria-label="去掉这个分组" title="去掉这个分组，人都留着">${icon('trash')}</button>`}</div>`;
   const parts = gs.length ? [...gs, ''].map((g) => [g, l.filter((u) => u.team === g)]).filter(([g, n]) => n.length || (drag && g)) : [];
-  put($('#ulist'), !l.length ? html`<p class="mute">没有找到</p>` : parts.length ? parts.map(([g, n]) => html`${head(g, n)}${!(drag && shut.has(g)) && n.map(one)}`) : l.map(one));
+  patch($('#ulist'), !l.length ? html`<p class="mute">没有找到</p>` : parts.length ? parts.map(([g, n]) => html`${head(g, n)}${!(drag && shut.has(g)) && n.map(one)}`) : l.map(one));
   if (drag && !$('#ulist').dataset.sort) { $('#ulist').dataset.sort = '1'; sortable($('#ulist'), moved); }
 }
 /** 拖完看它落在哪个分组标题下面 */

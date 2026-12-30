@@ -183,10 +183,10 @@ input[type=date] { min-width: 0; padding-inline: 8px !important; }
 /* 滑动：卡片移开时露出要做的事 */
 @media (hover: none) { #list .card { position: relative; background: #fff; touch-action: pan-y; } #list { overflow-x: clip; } #list .card[style*=trans] { z-index: 2; }
   #list .card:not([style*=trans])::before, #list .card:not([style*=trans])::after { display: none !important; } /* 只在滑动时露出：平板有两列，常驻的话会盖住旁边那张 */
-  #list .card.pending::before, #list .card.picked_up::before, .can-cancel .card.pending::after { position: absolute; top: 0; bottom: 0; width: 100%; display: grid; align-items: center; padding: 0 26px; font: 400 24px/1 var(--art); transition: background .15s; }
-  #list .card.pending::before { content: '取货'; right: 100%; margin-right: 10px; justify-items: end; background: #cdeedd; color: #14613f; } #list .card.picked_up::before { content: '撤回'; right: 100%; margin-right: 10px; justify-items: end; background: #dfe6fb; color: var(--ink); }
-  .can-cancel .card.pending::after { content: '取消'; left: 100%; margin-left: 10px; background: #ffe0e8; color: #a5124f; }
-  #list .card[data-go=right]::before { background: #1f9d66; color: #fff; } #list .card[data-go=left]::after { background: var(--rose); color: #fff; } }
+  #list .card.pending::after, #list .card.picked_up::after, .can-cancel .card.pending::before { position: absolute; top: 0; bottom: 0; width: 100%; display: grid; align-items: center; padding: 0 26px; font: 400 24px/1 var(--art); transition: background .15s; }
+  #list .card.pending::after { content: '取货'; left: 100%; margin-left: 10px; background: #cdeedd; color: #14613f; } #list .card.picked_up::after { content: '撤回'; left: 100%; margin-left: 10px; background: #dfe6fb; color: var(--ink); }
+  .can-cancel .card.pending::before { content: '取消'; right: 100%; margin-right: 10px; justify-items: end; background: #ffe0e8; color: #a5124f; }
+  #list .card[data-go=left]::after { background: #1f9d66; color: #fff; } #list .card[data-go=right]::before { background: var(--rose); color: #fff; } }
 .focus { display: flex; align-items: center; gap: 12px; margin-top: 10px; font-size: 14px; } .focus img { width: 46px; height: 84px; object-fit: cover; border: 2px solid var(--line); } .focus input { flex: 1; min-width: 0; padding: 0; border: 0; accent-color: var(--rose); }
 .people em.lead { background: var(--gold); }
 /* 各场实时 */

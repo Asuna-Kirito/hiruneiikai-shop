@@ -20,7 +20,8 @@ body {
   -webkit-tap-highlight-color: transparent; touch-action: manipulation;
   -webkit-user-select: none; user-select: none; /* 连点按钮时不会把旁边的字选中；要复制的内容单独放开 */
 }
-input, textarea, select, .pre, .sel { -webkit-user-select: text; user-select: text; }
+dialog, [popover] { -webkit-user-select: none; user-select: none; } /* 浏览器自带的规则让弹窗里能选中，得再说一遍 */
+input, textarea, select, .pre, .sel, [contenteditable=true] { -webkit-user-select: text; user-select: text; }
 ::selection { background: #ffc4de; color: var(--ink); }
 h1, h2, h3, p, ul, ol { margin: 0; }
 ul, ol { padding: 0; list-style: none; }

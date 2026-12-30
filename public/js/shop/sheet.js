@@ -63,9 +63,10 @@ async function hide() {
   if (!sheet.open || sheet.dataset.at === '') return;
   sheet.dataset.at = ''; delete sheet.dataset.printing;
   const wide = innerWidth >= 760, side = sheet.dataset.kind === 'side', from = getComputedStyle(sheet).transform;
-  if (!calm) await sheet.animate([{ transform: from }, wide && !side ? { transform: 'scale(.97)', opacity: 0 } : { transform: wide ? 'translateX(100%)' : 'translateY(100%)' }], { duration: 200, easing: 'ease-in' }).finished.catch(() => {});
-  if (sheet.dataset.at !== '') return; // 关闭途中又打开了别的
-  sheet.close(); sheet.style.transform = '';
+  const out = calm ? null : sheet.animate([{ transform: from }, wide && !side ? { transform: 'scale(.97)', opacity: 0 } : { transform: wide ? 'translateX(100%)' : 'translateY(100%)' }], { duration: 200, easing: 'ease-in', fill: 'forwards' }); // 停在最后一帧，等真的关掉再撤：不然会先弹回原位闪一下
+  await out?.finished.catch(() => {});
+  if (sheet.dataset.at !== '') return out?.cancel(); // 关闭途中又打开了别的
+  sheet.close(); sheet.style.transform = ''; out?.cancel();
   document.documentElement.style.overflow = '';
 }
 sheet.tabIndex = -1;

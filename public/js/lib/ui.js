@@ -76,3 +76,11 @@ export async function busy(btn, fn) {
   btn.disabled = true; btn.classList.add('busy');
   try { return await fn(); } finally { btn.disabled = false; btn.classList.remove('busy'); }
 }
+/* 连点加减、按钮时，第二下常常落在旁边的空处，浏览器会就近选中一个词。装了“解除复制限制”插件的，样式管不住，在这里拦。
+   能打字、特意放开给人复制的地方照旧 */
+document.addEventListener('mousedown', (e) => { if (e.detail > 1 && !e.target.closest?.('input, textarea, select, [contenteditable=true], .sel, .pre')) e.preventDefault(); });
+/* 弹窗只有按下、松开都在外面才算“点外面关掉”。从输入框里按住往外拖、在外面松手，浏览器也会报成点了弹窗，不能算：填到一半的会没了 */
+const outside = (d, e) => { const r = d.getBoundingClientRect(); return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom; };
+let pressed = null;
+document.addEventListener('pointerdown', (e) => { pressed = e.target.tagName === 'DIALOG' && outside(e.target, e) ? e.target : null; }, true);
+document.addEventListener('click', (e) => { if (e.target.tagName === 'DIALOG' && e.detail && (pressed !== e.target || !outside(e.target, e))) e.stopImmediatePropagation(); }, true);

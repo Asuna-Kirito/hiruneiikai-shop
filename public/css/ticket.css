@@ -33,3 +33,4 @@
 .lookup p { margin-bottom: 6px; } .lookup label { display: block; margin-top: 14px; font-weight: 600; } .lookup label input { margin-top: 6px; } #found { margin-top: 18px; } #found > .mute { margin-top: 12px; font-size: 14px; }
 .codes { display: flex; gap: 8px; } .codes .btn { flex: none; padding: 0 20px; } .codes input { flex: 1; min-width: 0; letter-spacing: .12em; font-weight: 700; } .codes input::placeholder { letter-spacing: 0; font-weight: 400; }
 .hints { margin: 8px 0 14px; } .hints li { display: grid; grid-template-columns: 1fr auto; padding: 9px 12px; margin-top: 4px; background: #eef6ff; font-size: 14px; } .hints small { grid-column: 1 / -1; color: var(--mute); }
+.bill li.more > span:first-child { padding-left: 1em; }

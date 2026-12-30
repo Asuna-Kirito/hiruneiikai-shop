@@ -1,0 +1,12 @@
+/* 连点按钮、点得快，不会把旁边的字选中；要复制的照样能选 */
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { boot, DESK, nap } from './helpers.js';
+/** 在弹窗里到处双击，记下选中了什么 */
+const poke = (p, box) => p.evaluate((q) => { const r = document.querySelector(q).getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; }, box).then(async ([X, Y, W, H]) => { const out = []; for (let y = Y + 20; y < Math.min(Y + H, 880) - 10; y += 26) for (let x = X + 15; x < X + W - 10; x += 60) { if (!(await p.evaluate(([x, y]) => { const e = document.elementFromPoint(x, y); return e && !e.closest('button, a, input, select, textarea, summary, label, .sel, .pre'); }, [x, y]))) continue; await p.mouse.dblclick(x, y); const v = await p.evaluate(() => { const v = String(getSelection()).trim(); getSelection().removeAllRanges(); return v; }); if (v) out.push(v.slice(0, 12)); } return out; });
+test('商品详情、确认订单、开单页里到处连点，都选不中字；装了解除限制的插件也一样；编号能选', async (t) => {
+  const s = await boot(t, { context: DESK }), x = await s.product({ name: '一套', skus: ['吧唧', '镭射票', '拍立得', '挂画'].map((specName) => ({ specName, price: 800, stock: 9 })) }), p = s.page; await s.shop('#/p/' + x.id); await p.waitForSelector('#sheet[open]'); await nap(900); assert.deepEqual(await poke(p, '#sheet'), []);
+  await p.addStyleTag({ content: '* { user-select: text !important; -webkit-user-select: text !important; }' }); assert.deepEqual(await poke(p, '#sheet'), [], '插件强行放开也拦得住'); await p.reload(); await p.waitForSelector('#sheet[open]'); await nap(700); await p.locator('#sheet .add, #sheet [data-act=inc], #sheet .step button').first().click(); await p.goto(s.base + '/shop#/checkout'); await p.waitForSelector('#email'); await nap(700); assert.deepEqual(await poke(p, '#sheet'), []);
+  await p.click('[data-act=submit]'); await p.click('.ask [value=ok]'); await s.ticket(p); await nap(400); const no = p.locator('#sheet .sel, #sheet .pre').first(); if (await no.count()) { await no.dblclick(); assert.notEqual(await p.evaluate(() => String(getSelection()).trim()), '', '编号要能选中复制'); }
+  const a = await s.adminPage('#/orders', DESK); await a.click('[data-act=till-open]'); await a.waitForSelector('dialog.till .tl'); await nap(400); assert.deepEqual(await poke(a, 'dialog.till'), []); await a.click('dialog.till [data-x]'); await a.click('.card [data-act=o-open]'); await a.locator('.card dd.sel').first().dblclick(); assert.notEqual(await a.evaluate(() => String(getSelection()).trim()), '', '后台的订单号能复制');
+});

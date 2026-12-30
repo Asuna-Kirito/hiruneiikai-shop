@@ -1,4 +1,5 @@
 /* 购物车。电脑上是商品右边的一张卡片，和第一排商品对齐，可以收起；手机上是底部一条，点开往上展开。空的时候也在 */
+import { specOf } from '/js/lib/goods.js';
 import { $, html, icon, patch, put, raw, yuan } from '/js/lib/dom.js';
 import { store } from '/js/lib/store.js';
 import { api } from '/js/lib/api.js';
@@ -48,7 +49,7 @@ export function drawCart() {
   const ul = $('.cart-lines', box), ids = ls.map((l) => l.skuId).join();
   if (ul.dataset.ids !== ids || !ls.length) {
     ul.dataset.ids = ids;
-    put(ul, ls.length ? ls.map((l) => html`<li class="line" data-sku="${l.skuId}">${pic(l.image, tx(l.name))}<div><h3><a href="#/p/${l.productId}">${tx(l.name)}</a><b class="num" data-sub></b></h3><div class="row"><span>${tx(l.spec)}</span>${step(l.skuId, `${tx(l.name)} ${tx(l.spec)}`)}</div><div data-note></div></div></li>`)
+    put(ul, ls.length ? ls.map((l) => html`<li class="line" data-sku="${l.skuId}">${pic(l.image, tx(l.name))}<div><h3><a href="#/p/${l.productId}">${tx(l.name)}</a><b class="num" data-sub></b></h3><div class="row"><span>${tx(specOf(l.name, l.spec))}</span>${step(l.skuId, `${tx(l.name)} ${tx(l.spec)}`)}</div><div data-note></div></div></li>`)
       : html`<li class="none"><img src="/img/halo.svg" alt="">${e ? t('没有商品了') : t('购物车是空的')}${e && html`<button class="btn sm warn" data-act="cancel" data-no="${e.orderNo}">${t('取消订单')}</button>`}</li>`);
   }
   ls.forEach((l, i) => {

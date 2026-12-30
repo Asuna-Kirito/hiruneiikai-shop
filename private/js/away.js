@@ -1,6 +1,7 @@
 /* 断网取货：待取名单在这台设备上留一份。没网时照样查码、点取货，先记在本机，网一恢复自动补交 */
 import { html, put, when, yuan } from '/js/lib/dom.js';
 import { store } from '/js/lib/store.js';
+import { byProduct } from '/js/lib/goods.js';
 import { ask, toast } from '/js/lib/ui.js';
 import { api, ctx, rawApi } from '/admin/js/core.js';
 
@@ -75,7 +76,7 @@ export async function printList(event) {
   el.className = 'paper-list';
   const many = new Set(rows.map((o) => o.event.id)).size > 1;
   put(el, html`<h1>待取清单　${many ? '' : rows[0].event.name}</h1><p>${rows.length} 笔，截至 ${when(at)}</p><table><thead><tr><th>取件码</th>${many && html`<th>展会</th>`}<th>称呼</th><th>商品</th><th>金额</th><th>已取</th></tr></thead>
-    <tbody>${[...rows].sort((a, b) => a.pickupCode.localeCompare(b.pickupCode)).map((o) => html`<tr><td class="num">${o.pickupCode}</td>${many && html`<td>${o.event.name}</td>`}<td>${o.customerLabel}</td><td>${o.items.map((i) => html`<div>${i.name} ${i.spec} ×${i.qty}</div>`)}</td><td class="num">${yuan(o.totalAmount)}</td><td class="box"><i></i></td></tr>`)}</tbody></table>`);
+    <tbody>${[...rows].sort((a, b) => a.pickupCode.localeCompare(b.pickupCode)).map((o) => html`<tr><td class="num">${o.pickupCode}</td>${many && html`<td>${o.event.name}</td>`}<td>${o.customerLabel}</td><td>${byProduct(o.items).map((g) => html`<div>${g.name}${g.items.map((i) => ` ${i.say} ×${i.qty}`).join('，')}</div>`)}</td><td class="num">${yuan(o.totalAmount)}</td><td class="box"><i></i></td></tr>`)}</tbody></table>`);
   document.body.append(el);
   const done = () => { el.remove(); removeEventListener('afterprint', done); };
   addEventListener('afterprint', done);

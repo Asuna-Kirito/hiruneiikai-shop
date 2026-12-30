@@ -1,5 +1,5 @@
 /* 图片字段：从图片库选，或现场上传；可拖动排序 */
-import { $, $$, html, icon, put, raw } from '/js/lib/dom.js';
+import { $, $$, html, icon, patch, put, raw } from '/js/lib/dom.js';
 import { lightbox } from '/js/lib/lightbox.js';
 import { pic, toast } from '/js/lib/ui.js';
 import { library } from '/admin/js/library.js';
@@ -20,10 +20,10 @@ export function pickImages(max = Infinity, plain = false) {
 /** 图片字段。list 原地修改，变化后调用 changed。max 是 Infinity 就不限张数。点图看大图，按住拖动换顺序 */
 export function pics(el, list, max, changed, plain = false) {
   const add = (urls) => { const room = max - list.length; if (urls.length > room) toast(`最多 ${max} 张`, true); list.push(...urls.slice(0, Math.max(0, room))); draw(); changed(); };
-  const draw = () => {
-    put(el, html`${list.map((u, i) => html`<div data-u="${u}"><span ${raw(max > 1 ? 'data-drag="hold" tabindex="0"' : '')}>${pic(u)}</span><button type="button" data-del="${i}" aria-label="移除">${icon('x')}</button></div>`)}${list.length < max && html`<button type="button" class="addpic" aria-label="选图">${icon('plus')}</button>`}`);
+  const ready = new WeakSet(), draw = () => {
+    patch(el, html`${list.map((u, i) => html`<div data-u="${u}"><span ${raw(max > 1 ? 'data-drag="hold" tabindex="0"' : '')}>${pic(u)}</span><button type="button" data-del="${i}" aria-label="移除">${icon('x')}</button></div>`)}${list.length < max && html`<button type="button" class="addpic" aria-label="选图">${icon('plus')}</button>`}`);
     const a = $('.addpic', el);
-    if (a) { a.onclick = async () => { const u = await pickImages(max - list.length, plain); if (u.length) add(u); }; dropzone(a, async (f) => add((await uploadAll(f, plain)).map((x) => x.url))); }
+    if (a && !ready.has(a)) { ready.add(a); a.onclick = async () => { const u = await pickImages(max - list.length, plain); if (u.length) add(u); }; dropzone(a, async (f) => add((await uploadAll(f, plain)).map((x) => x.url))); }
     $$('[data-del]', el).forEach((b) => { b.onclick = () => { list.splice(Number(b.dataset.del), 1); draw(); changed(); }; });
   };
   el.classList.add('pics');

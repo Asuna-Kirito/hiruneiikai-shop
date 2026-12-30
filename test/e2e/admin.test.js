@@ -67,13 +67,13 @@ test('每一页在电脑和手机上都打得开、不横向溢出；登录失�
   const p = await s.adminPage(); s.app.db.run('DELETE FROM sessions'); await p.evaluate(() => { location.hash = '#/events'; }); await p.waitForSelector('#f [name=password]');
 });
 
-test('手机后台：右滑取货、可撤回；滑一半弹回；左滑选原因取消；竖着划不误触；每笔有经过', { skip: SAFARI }, async (t) => {
+test('手机后台：左滑取货、可撤回；滑一半弹回；右滑选原因取消；竖着划不误触；每笔有经过', { skip: SAFARI }, async (t) => {
   const s = await boot(t); await s.product(); await s.shop(); for (let i = 0; i < 3; i++) { await s.buy(s.page, i ? '' : 'a@example.com'); await s.page.keyboard.press('Escape'); await s.closed(); }
   const p = await s.adminPage('', PHONE); await p.waitForSelector('.card'); await nap(500); const cd = await p.context().newCDPSession(p), ev = (type, x, y) => cd.send('Input.dispatchTouchEvent', { type, touchPoints: x === undefined ? [] : [{ x, y }] }), list = await s.orders();
   const swipe = async (id, dx, dy = 0) => { await p.locator(`.card[data-id="${id}"]`).scrollIntoViewIfNeeded(); await nap(200); const b = await p.locator(`.card[data-id="${id}"]`).boundingBox(), x = b.x + b.width / 2, y = b.y + 60; await ev('touchStart', x, y); for (let i = 1; i <= 8; i++) { await ev('touchMove', x + dx * i / 8, y + dy * i / 8); await nap(16); } await ev('touchEnd'); await nap(700); };
-  await swipe(list[0].id, 60); assert.equal((await s.orders('?status=picked_up')).length, 0, '没划够'); await swipe(list[0].id, 20, -160); assert.equal((await s.orders('?status=picked_up')).length, 0, '竖着划是滚动');
-  await swipe(list[0].id, 170); await p.waitForSelector('.toast:has-text("已取货")'); assert.equal((await s.orders('?status=picked_up'))[0].id, list[0].id); await p.click('.toast button'); await p.waitForSelector(`.card.pending[data-id="${list[0].id}"]`); await nap(400);
-  await swipe(list[1].id, -170); await p.waitForSelector('dialog.panel'); await p.click('[data-k=save]'); await p.waitForSelector('.toast:has-text("已取消")'); assert.equal((await s.orders('?status=cancelled'))[0].id, list[1].id);
+  await swipe(list[0].id, -60); assert.equal((await s.orders('?status=picked_up')).length, 0, '没划够'); await swipe(list[0].id, 20, -160); assert.equal((await s.orders('?status=picked_up')).length, 0, '竖着划是滚动');
+  await swipe(list[0].id, -170); await p.waitForSelector('.toast:has-text("已取货")'); assert.equal((await s.orders('?status=picked_up'))[0].id, list[0].id); await p.click('.toast button'); await p.waitForSelector(`.card.pending[data-id="${list[0].id}"]`); await nap(400);
+  await swipe(list[1].id, 170); await p.waitForSelector('dialog.panel'); await p.click('[data-k=save]'); await p.waitForSelector('.toast:has-text("已取消")'); assert.equal((await s.orders('?status=cancelled'))[0].id, list[1].id);
   await p.click(`.card[data-id="${list[0].id}"] .more`); assert.match(await p.textContent(`.card[data-id="${list[0].id}"] ol.hist`), /下单[\s\S]*收款取货[\s\S]*撤回取货/);
 });
 

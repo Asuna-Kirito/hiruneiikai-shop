@@ -65,3 +65,14 @@ export const dayTable = (e) => { if (!e.days?.length) return ''; const left = da
 export const whenWhere = (e) => (e ? [[t('时间'), [eventDays(e), !e.days?.length && tx(e.hours)].filter(Boolean).join(' ')], [t('地点'), e.days?.length ? html`${tx(e.city)}${dayTable(e)}` : eventPlace(e)]].filter(([, v]) => String(v)) : []);
 export const dayLines = (e) => (daysLeft(e).length ? daysLeft(e) : eachDay(e)).map((x) => [`DAY ${x.no}`, oneDay(x.date), x.hours, x.place, x.booth].filter(Boolean).map(tx).join(' '));
 export const shortDate = (d) => (d ? d.replaceAll('-', '.') : '');
+/* ---------- 商品名和规格怎么一起写 ---------- */
+const bare = (s) => String(s || '').normalize('NFKC').toLowerCase().replace(/[\s·、，,.&＆+\-_/|()（）【】\[\]「」]/g, '');
+/** 只有一种的商品，规格名常常就是商品名抄一遍：重复的不再写。“A 款”这种短的照写，不然分不清是哪个 */
+export const specOf = (name, spec) => { const a = bare(name), b = bare(spec); return b && (a === b || (b.length >= 4 && b.length * 2 >= a.length && a.includes(b))) ? '' : spec || ''; };
+/** 一单里同一个商品的几种规格归到一起，商品名只写一次。返回 [{ name, items: [{ …, say 要写的规格 }] }]，顺序照原来的 */
+export function byProduct(items) {
+  const m = new Map(); for (const i of items) { const k = i.productId ? i.productId + i.name : i.name; if (!m.has(k)) m.set(k, { name: i.name, items: [] }); m.get(k).items.push(i); }
+  return [...m.values()].map((g) => ({ name: g.name, items: g.items.map((i) => ({ ...i, say: g.items.length > 1 ? i.spec : specOf(i.name, i.spec) })) }));
+}
+/** 一行一种，同一商品只有第一行写名字 */
+export const billLines = (items) => byProduct(items).flatMap((g) => g.items.map((i, n) => ({ ...i, head: n === 0 })));
