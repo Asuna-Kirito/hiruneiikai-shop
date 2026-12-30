@@ -60,6 +60,8 @@ POST /api/orders        请求头 X-Visitor-Id：浏览器生成的随机 ID（�
 | GET | `/api/admin/orders/pending` 全部待取，给断网取货用，不含邮箱 | 取货员 |
 | GET | `/api/admin/events`、`/api/admin/stream` | 取货员 |
 | PUT | `/api/admin/bans/conf` `{scan, other, lists}` 自动封多久（分钟）、要不要参考公开名单 | 管理员 |
+| GET | `/api/admin/booth/:event` 这场在卖的规格和库存 | 取货员，限自己那几场 |
+| POST | `/api/admin/booth` `{eventId, items, pay, idempotencyKey, total?, late?, at?}` 现场开单。`pay`：wechat、alipay、cash、other。`late` 是断网时开的、后来补交 | 取货员；改 `total` 要负责人 |
 | GET | `/api/diag` | 只读钥匙，放在请求头 `Authorization: Bearer 钥匙`。返回一页纯文字的诊断报告 |
 | GET | `/api/admin/diag`；POST、DELETE `/api/admin/diag/key` | 超级管理员。看报告；生成、作废钥匙 |
 | GET POST DELETE | `/api/admin/push`，POST `/api/admin/push/test` | 取货员。这台设备的息屏提醒 |

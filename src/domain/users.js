@@ -106,7 +106,7 @@ export function createUsers(db, { envUser, envPassword, limiter, salt, forceChan
   function doings() {
     const now = Date.now(), day = Math.floor((now + 288e5) / DAY) * DAY - 288e5, by = (l, k) => new Map(l.map((x) => [x[k], x]));
     const at = by(db.all('SELECT user_id, COUNT(*) n, MAX(seen_at) seen FROM sessions WHERE expires_at>? GROUP BY user_id', now), 'user_id'), did = by(db.all("SELECT who, action, at FROM audit WHERE id IN (SELECT MAX(id) FROM audit WHERE who<>'' GROUP BY who)"), 'who');
-    const top = db.get('SELECT MAX(id) n FROM order_log').n || 0, took = by(db.all("SELECT who, COUNT(*) n FROM order_log WHERE id>? AND at>=? AND action='收款取货' GROUP BY who", top - 50000, day), 'who');
+    const top = db.get('SELECT MAX(id) n FROM order_log').n || 0, took = by(db.all("SELECT who, COUNT(*) n FROM order_log WHERE id>? AND at>=? AND action IN ('收款取货','现场开单') GROUP BY who", top - 50000, day), 'who');
     return (u) => ({ devices: at.get(u.id)?.n || 0, seenAt: at.get(u.id)?.seen || u.loginAt || 0, did: did.get(u.username) ? { action: did.get(u.username).action, at: did.get(u.username).at } : null, took: took.get(u.name || u.username)?.n || 0 });
   }
   function setDisabled(id, on) { if (typeof on !== 'boolean') throw bad('开关不正确'); return db.tx(() => { const u = must(id); db.run('UPDATE users SET disabled=? WHERE id=?', on ? 1 : 0, id); if (on) { db.run('DELETE FROM sessions WHERE user_id=?', id); if (u.role === 'super' && !supers()) throw new HttpError(409, 'LAST_SUPER', '至少留一个能登录的超级管理员'); } return view(row(id)); }); }

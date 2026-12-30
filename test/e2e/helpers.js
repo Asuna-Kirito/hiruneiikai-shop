@@ -19,7 +19,7 @@ export const PHONE = { viewport: { width: 390, height: 844 }, isMobile: true, ha
 export const nap = (ms) => new Promise((r) => setTimeout(r, ms));
 export const day = (n = 0) => new Date(Date.now() + 288e5 + n * 864e5).toISOString().slice(0, 10);
 
-export async function boot(t, { context = PHONE, app = {}, noEvent = false } = {}) {
+export async function boot(t, { context = PHONE, app = {}, noEvent = false, askPay = false } = {}) {
   const dataDir = mkdtempSync(path.join(os.tmpdir(), 'e2e-'));
   const start = (port) => new Promise((ok) => { const a = createApp({ dataDir, dbUrl: dbUrl(dataDir), backupDir: dataDir + '-bk', adminPassword: PASS, withSeed: false, forceChange: false, ...app }); a.server.listen(port, '127.0.0.1', () => ok(a)); });
   const s = { app: await start(0) }, port = s.app.server.address().port;
@@ -31,6 +31,7 @@ export async function boot(t, { context = PHONE, app = {}, noEvent = false } = {
   s.admin = async (method, url, body) => { const r = await fetch(s.base + '/api/admin' + url, { method, headers: { Cookie: cookie, ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body && JSON.stringify(body) }), j = await r.json(); assert.ok(r.ok, `${method} ${url} ${JSON.stringify(j)}`); return j; };
   s.orders = async (q = '') => (await s.admin('GET', '/orders' + q)).orders;
   s.event = async (o = {}) => (await s.admin('POST', '/events', { name: '现场', status: 'on', accepting: true, ...o })).event;
+  if (!askPay) await s.admin('PUT', '/rules', { ...(await s.admin('GET', '/settings')).rules, askPay: false }); // 别的测试不管收款方式，一步取货
   s.E = noEvent ? 0 : (await s.event()).id;
   s.product = async ({ skus = [{ specName: '默认', price: 1000 }], ...o } = {}) => (await s.admin('POST', '/products', { name: '立牌', description: '', category: '', images: [], status: 'on', sort: 0, events: s.E ? [s.E] : [], ...o, skus: skus.map((k) => ({ ...k, stock: typeof k.stock === 'number' ? { [s.E]: k.stock } : k.stock })) })).product;
   /** 发一条公告，body 是纯文字 */

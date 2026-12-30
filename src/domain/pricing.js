@@ -17,9 +17,10 @@ export function parseItems(items) {
 
 /**
  * 计价。前端传来的 price 只用于比对“顾客看到的价”，绝不参与金额计算。
+ * free：摊位上现场开单，不受限购管。
  * old 为改单时的原明细：已有的件数沿用成交价，多出来的件数按现价，并检查这一场的库存与上架状态。
  */
-export function price(db, { items, eventId, old = [], maxQty = 99 }) {
+export function price(db, { items, eventId, old = [], maxQty = 99, free = false }) {
   const lines = [], info = [], problems = [], changes = [];
   const skus = items.map((it) => {
     const sku = db.get(`SELECT s.id, s.product_id, s.spec_name, s.price, s.image, s.deleted, p.name, p.images, p.status, p.buy_limit, p.listed, x.stock, x.event_id IS NOT NULL AS here
@@ -42,7 +43,7 @@ export function price(db, { items, eventId, old = [], maxQty = 99 }) {
       left -= take;
     }
     const lockedQty = it.qty - left, image = sku.image || JSON.parse(sku.images)[0] || '', onSale = sku.status === 'on' && !sku.deleted && !!sku.here;
-    const room = Math.max(0, (sku.buy_limit || maxQty) - (totals.get(sku.product_id) - it.qty));
+    const room = free ? 99 : Math.max(0, (sku.buy_limit || maxQty) - (totals.get(sku.product_id) - it.qty));
     let problem = null;
     if (left > 0) {
       if (!onSale) problem = 'OFF_SHELF';

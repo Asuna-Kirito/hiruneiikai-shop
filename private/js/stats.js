@@ -4,6 +4,7 @@ import { ask, toast } from '/js/lib/ui.js';
 import { api, opts, sw, can, ctx, DAY, dayText, eventBox, fail, loadEvents, rangeBox, span, view, route } from '/admin/js/core.js';
 import { oneDay } from '/js/lib/goods.js';
 import { chart } from '/admin/js/chart.js';
+import { PAY } from '/admin/js/booth.js';
 
 const f = { range: 'week', from: '', to: '', event: '' };
 let seq = 0;
@@ -25,7 +26,7 @@ export async function pageStats(quiet) {
   const mb = (n) => (n > 1e9 ? (n / 1e9).toFixed(1) + ' GB' : Math.round(n / 1e6) + ' MB'), hrs = (s) => (s > 86400 ? Math.floor(s / 86400) + ' 天' : Math.floor(s / 3600) + ' 小时');
   const line = (k, v, bad) => html`<li><span>${k}</span><span class="${bad ? 'bad' : ''}">${v}</span></li>`, nil = html`<p class="mute">暂无</p>`;
   put($('#sb'), html`<div class="nums">${num('订单', d.orders)}${num('金额', yuan(d.amount))}${num('客单价', yuan(d.average))}${num('已取', d.picked)}${num('待取', d.pending)}${num('取消', d.cancelled)}${num('平均取货', d.waitMs ? (d.waitMs < 36e5 ? Math.round(d.waitMs / 6e4) + ' 分' : d.waitMs < DAY ? (d.waitMs / 36e5).toFixed(1) + ' 时' : (d.waitMs / DAY).toFixed(1) + ' 天') : '–')}</div>
-    ${shows(d.shows, d.archiveDays)}${days(d.byDay)}
+    ${till(d.till)}${shows(d.shows, d.archiveDays)}${days(d.byDay)}
     <div class="duo"><section><h2>订单数</h2><div class="plot" id="p1"></div></section><section><h2>金额</h2><div class="plot" id="p2"></div></section></div>
     <div class="duo"><section><h2>卖得最好</h2>${d.top.length ? rank(d.top, 'qty') : nil}</section>
       <section><h2>快没货了</h2>${d.low.length ? html`<ul class="kvs">${d.low.map((x) => html`<li><a href="#/products/${x.id}">${x.name} ${x.spec}<small>${x.event}</small></a><span class="${x.stock ? '' : 'bad'}">${x.stock ? '剩 ' + x.stock : '售罄'}</span></li>`)}</ul>` : html`<p class="mute">库存充足</p>`}</section>
@@ -42,14 +43,19 @@ export async function pageStats(quiet) {
   chart($('#p2'), d, 'amount', yuan);
 }
 /** 点某一场只看这一场，再点一次看全部 */
-const showCard = (x) => { const all = x.picked + x.pending, pc = all ? Math.round(x.picked / all * 100) : 0; return html`<button data-act="st-ev" data-id="${x.id}" aria-pressed="${String(String(x.id) === f.event)}"><b>${x.name || '–'}</b><small>${[x.city, x.startsOn && x.startsOn.slice(5) + (x.endsOn > x.startsOn ? ' 到 ' + x.endsOn.slice(5) : '')].filter(Boolean).join('　')}</small>
-      <span class="pc"><strong class="num">${pc}%</strong>提货率</span><i class="bar" style="--p:${pc}%"></i><dl><div><dt>已取</dt><dd>${x.picked}</dd></div><div><dt>待取</dt><dd>${x.pending}</dd></div><div><dt>取消</dt><dd>${x.cancelled}</dd></div><div><dt>已收</dt><dd>${yuan(x.got)}</dd></div><div><dt>待收</dt><dd>${yuan(x.due)}</dd></div></dl></button>`; };
+const showCard = (x) => { const web = x.picked - (x.booth || 0), all = web + x.pending, pc = all ? Math.round(web / all * 100) : 0; /* 现场开的单当场就拿走，不算进提货率 */ return html`<button data-act="st-ev" data-id="${x.id}" aria-pressed="${String(String(x.id) === f.event)}"><b>${x.name || '–'}</b><small>${[x.city, x.startsOn && x.startsOn.slice(5) + (x.endsOn > x.startsOn ? ' 到 ' + x.endsOn.slice(5) : '')].filter(Boolean).join('　')}</small>
+      <span class="pc"><strong class="num">${all ? pc + '%' : '–'}</strong>提货率</span><i class="bar" style="--p:${pc}%"></i><dl><div><dt>已取</dt><dd>${web}</dd></div>${x.booth > 0 && html`<div><dt>现场开单</dt><dd>${x.booth}</dd></div>`}<div><dt>待取</dt><dd>${x.pending}</dd></div><div><dt>取消</dt><dd>${x.cancelled}</dd></div><div><dt>已收</dt><dd>${yuan(x.got)}</dd></div><div><dt>待收</dt><dd>${yuan(x.due)}</dd></div></dl></button>`; };
 /** 各场实时：没结束、或还有人没取的才摆出来；结束了的折起来；一场都没有就整块不显示 */
 /** 好几天的展：按真正取货的那天，一天一行，最下面合计；还没取的单独写。每天卖了什么点开看 */
 function days(x) {
   if (!x) return ''; const now = dayText(Date.now()), sum = (k) => x.days.reduce((n, d) => n + d[k], 0), name = (d) => html`${d.no ? html`<i class="dayno">DAY ${d.no}</i>` : html`<i class="dayno">展期外</i>`} ${oneDay(d.day, true)}${d.day === now ? '　今天' : ''}`, list = (l) => html`<ul class="kvs">${l.map((p) => html`<li><span>${p.name} ${p.spec}</span><b>${p.qty}</b></li>`)}</ul>`;
   return html`<section class="box byday-b"><h2>每一天<small>按取货那天算，看的是整场，不受上面选的时间影响</small></h2><div class="tw"><table><tr><th></th><th>取走</th><th>营业额</th><th>新下单</th></tr>${x.days.map((d) => html`<tr class="${d.day === now ? 'now' : d.day > now ? 'later' : ''}"><td>${name(d)}</td>${d.day > now ? html`<td>–</td><td>–</td><td>–</td>` : html`<td>${d.picked} 单</td><td>${yuan(d.got)}</td><td>${d.made} 单</td>`}</tr>`)}<tr class="all"><td>合计</td><td>${sum('picked')} 单</td><td>${yuan(sum('got'))}</td><td></td></tr></table></div>
     <p class="leftover">还有 <b>${x.left.orders}</b> 单没取，<b>${yuan(x.left.due)}</b> 没收</p>${(x.days.some((d) => d.sold.length) || x.left.need.length > 0) && html`<details><summary>每天卖了什么、还要备哪些货</summary><div class="packs">${x.days.filter((d) => d.sold.length).map((d) => html`<div><h3>${name(d)}</h3>${list(d.sold)}</div>`)}${x.left.need.length > 0 && html`<div><h3>还没取的单里有</h3>${list(x.left.need)}</div>`}</div></details>`}</section>`;
+}
+/** 收摊对账：按收钱那天算，每种方式各多少，网上预订和现场开单分开 */
+function till(l) {
+  if (!l?.length) return ''; const NAME = { ...PAY, '': '没记' }, of = (k, v) => l.find((x) => x.pay === k && x.via === v) || { n: 0, amount: 0 }, all = (v) => l.filter((x) => v === undefined || x.via === v).reduce((a, x) => ({ n: a.n + x.n, amount: a.amount + x.amount }), { n: 0, amount: 0 }), cell = (x) => (x.n ? html`${yuan(x.amount)}<small>${x.n} 笔</small>` : '–'), sum = (k) => ({ n: of(k, '').n + of(k, 'booth').n, amount: of(k, '').amount + of(k, 'booth').amount });
+  return html`<section class="box tillbox"><h2>收了多少<small>按收钱的时间算</small></h2><div class="tw"><table><tr><th></th><th>网上预订</th><th>现场开单</th><th>合计</th></tr>${Object.keys(NAME).filter((k) => sum(k).n).map((k) => html`<tr><td>${NAME[k]}</td><td>${cell(of(k, ''))}</td><td>${cell(of(k, 'booth'))}</td><td>${cell(sum(k))}</td></tr>`)}<tr class="all"><td>合计</td><td>${cell(all(''))}</td><td>${cell(all('booth'))}</td><td>${cell(all())}</td></tr></table></div></section>`;
 }
 let oldOpen = false;
 /** 横着一排，放不下就能左右滑，电脑上点箭头 */

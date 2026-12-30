@@ -40,13 +40,14 @@ async function keep(k, body) {
   try { const r = await save('/api/admin/' + k, { ...body, seen: set.seen[k] }); set[k] = r[k]; set.seen[k] = r.seen; } catch (e) { if (e.stale) pageSettings(route().b); throw e; }
 }
 const whole = (x, n, name) => { const s = x[n].value.trim(); if (!/^\d+$/.test(s)) { x[n].focus(); throw new Error(`${name}填整数`); } return Number(s); };
-const putRules = (over) => keep('rules', { ...set.rules, ...over });
+const putRules = async (over) => { await keep('rules', { ...set.rules, ...over }); ctx.askPay = set.rules.askPay; };
 function rules(el) {
   const r = set.rules, n = (k, label, tip) => field(label, input(k, r[k], 'inputmode="numeric" maxlength="5"'), tip);
   form(el, html`<section class="box"><h2>数量</h2><div class="two">${n('maxQty', '每种商品每单最多几件', '单独设了限购的商品按它自己的')}${n('maxPending', '每人最多几笔没取的订单', '取了货或取消后能再下')}</div></section>
     <section class="box"><h2>保留</h2><div class="two">${n('expireHours', '订单保留几小时', '只管没填日期的展会；填了日期的，保留到展会结束。0 为一直保留')}${n('keepDays', '订单记录存几天', '1095 天是三年，到期自动删除')}</div><div class="two">${n('archiveDays', '订单结束几天后自动归档', '已取、已取消的收进「归档」，随时能找回来。0 为不自动')}${n('mailDays', '订单结束几天后抹掉邮箱', '下单页会把这个天数告诉顾客。0 为不抹')}</div></section>
+    <section class="box"><h2>收款</h2>${sw('askPay', r.askPay !== false, '取货时选怎么收的款')}<p class="hint">微信、支付宝、现金，点一下就行，收摊在「数据」里按方式合计。关掉就一步取货。只是记账，网站不经手钱。</p></section>
     <section class="box"><h2>提醒和防刷</h2><div class="two">${n('lowStock', '库存剩几件时提醒', '显示在「数据」里')}${n('maxPerIp', '同一网络最多几笔没取的订单', '会场 WiFi 人多就调大')}</div></section>`,
-  (x) => putRules({ maxQty: whole(x, 'maxQty', '件数'), maxPending: whole(x, 'maxPending', '笔数'), expireHours: whole(x, 'expireHours', '小时数'), keepDays: whole(x, 'keepDays', '天数'), mailDays: whole(x, 'mailDays', '天数'), archiveDays: whole(x, 'archiveDays', '天数'), lowStock: whole(x, 'lowStock', '件数'), maxPerIp: whole(x, 'maxPerIp', '笔数') }));
+  (x) => putRules({ askPay: x.askPay.checked, maxQty: whole(x, 'maxQty', '件数'), maxPending: whole(x, 'maxPending', '笔数'), expireHours: whole(x, 'expireHours', '小时数'), keepDays: whole(x, 'keepDays', '天数'), mailDays: whole(x, 'mailDays', '天数'), archiveDays: whole(x, 'archiveDays', '天数'), lowStock: whole(x, 'lowStock', '件数'), maxPerIp: whole(x, 'maxPerIp', '笔数') }));
 }
 let ev = '', evDay = '', pic = null, drawing = 0;
 const PAPER = { a5: ['A5', 148, 210], a4: ['A4', 210, 297], a3: ['A3', 297, 420], card: ['卡片 90×54', 54, 90] };

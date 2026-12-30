@@ -80,7 +80,9 @@ CREATE TABLE IF NOT EXISTS orders (
   cancel_by       TEXT    NOT NULL DEFAULT '',             -- customer / admin / expired
   note            TEXT    NOT NULL DEFAULT '',             -- 摊主取消或拿掉商品时写给顾客的话
   lang            TEXT    NOT NULL DEFAULT 'zh-CN',        -- 下单时用的语言，发邮件用
-  archived_at     INTEGER NOT NULL DEFAULT 0               -- 归档时间，0 = 没归档。归档的不出现在平时的列表里
+  archived_at     INTEGER NOT NULL DEFAULT 0,              -- 归档时间，0 = 没归档。归档的不出现在平时的列表里
+  via             TEXT    NOT NULL DEFAULT '',             -- booth = 摊位上现场开的单，空的是网上预订
+  pay             TEXT    NOT NULL DEFAULT ''              -- 怎么付的：wechat / alipay / cash / other，空的没记
 );
 -- 核心约束：同一场展会里，待取件订单的取件码不重复；取件或取消后自动释放
 CREATE UNIQUE INDEX IF NOT EXISTS ux_orders_event_code ON orders(event_id, pickup_code) WHERE status = 'pending';

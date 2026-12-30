@@ -55,7 +55,7 @@ export function accountRoutes({ r, push, users, adm, limiter, mailer, settings, 
   });
 
   /* ---------- 我的账号 ---------- */
-  r.add('GET', '/api/admin/me', ({ req }) => ({ user: me(req.user), sessions: users.sessions(req.user), mail: mailer.ready() }), 'staff');
+  r.add('GET', '/api/admin/me', ({ req }) => ({ user: me(req.user), sessions: users.sessions(req.user), mail: mailer.ready(), askPay: settings.getRules().askPay }), 'staff');
   r.add('PUT', '/api/admin/me', async ({ req }) => { const b = await readJson(req); if (b.username !== undefined && b.username !== req.user.username) { users.setUsername(req.user.id, b.username); audit(req, '改登录名', String(b.username)); } users.setName(req.user.id, b.name); return { ok: true }; }, 'staff');
   r.add('POST', '/api/admin/me/nudged', ({ req }) => { users.nudged(req.user.id); return { ok: true }; }, 'staff');
   r.add('PUT', '/api/admin/me/password', async ({ req }) => { const b = await readJson(req); const out = await (b.code !== undefined ? users.changeByCode(req.user, b.code, b.password) : users.changePassword(req.user, b.old, b.password)); adm.prune(users.alive); audit(req, '改密码'); return out; }, 'staff');

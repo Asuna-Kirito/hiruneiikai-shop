@@ -9,6 +9,8 @@ const rand = (n) => Array.from(randomBytes(n), (b) => ALPHABET[b & 31]).join('')
 const pad4 = (n) => String(n).padStart(4, '0');
 const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai', year: '2-digit', month: '2-digit', day: '2-digit' });
 export const ORDER_NO = /^\d{6}-[2-9A-HJ-NP-Z]{6}$/;
+/** 收款方式。只是记账用，网站不碰钱 */
+export const PAY = { wechat: '微信', alipay: '支付宝', cash: '现金', other: '其他' };
 const MAX_PENDING = 8000; // 每场待取件上限：取件码一共一万个，留些余量
 
 export function createOrders(db, events, { pickCode = () => pad4(randomInt(10000)), rules = () => ({ expireHours: 168 }) } = {}) {
@@ -44,7 +46,7 @@ export function createOrders(db, events, { pickCode = () => pad4(randomInt(10000
       id: o.id, orderNo: o.order_no, pickupCode: o.pickup_code, watchKey: o.watch_key, customerLabel: o.customer_label, email: full ? o.email : maskEmail(o.email),
       event: e ? (({ id, name, city, place, booth, hours, startsOn, endsOn, days }) => ({ id, name, city, place, booth, hours, startsOn, endsOn, ...(days.length && { days }) }))(eventView(e)) : null, holdUntil: holdUntil(o, e),
       items: itemsOf(o.id).map(({ held, ...i }) => i), totalAmount: o.total_amount, status: o.status, version: o.version,
-      cancelBy: o.cancel_by, note: o.note, createdAt: o.created_at, updatedAt: o.updated_at, pickedUpAt: o.picked_up_at, cancelledAt: o.cancelled_at, archivedAt: o.archived_at,
+      cancelBy: o.cancel_by, note: o.note, createdAt: o.created_at, updatedAt: o.updated_at, pickedUpAt: o.picked_up_at, cancelledAt: o.cancelled_at, archivedAt: o.archived_at, ...(o.via && { via: o.via }), ...(o.pay && { pay: o.pay }),
     };
   };
   const byId = (id) => {
@@ -198,22 +200,58 @@ export function createOrders(db, events, { pickCode = () => pad4(randomInt(10000
     db.run('UPDATE orders SET total_amount=?, note=?, version=version+1, updated_at=? WHERE id=?', left.reduce((n, l) => n + l.price * l.qty, 0), [o.note, told].filter(Boolean).join('\n').slice(-600), Date.now(), o.id);
     return view(byId(o.id));
   });
+  const payOf = (v, must = false) => { if (v === undefined || v === '' ? must : !Object.hasOwn(PAY, v)) throw bad('选一下怎么收的款'); return v || ''; };
+  /** 断网时记下的时间：三天内的才认 */
+  const madeAt = (at, now, from = 0) => (Number.isInteger(at) && at >= from && at <= now && now - at < 3 * 864e5 ? at : now);
+  /** 现场开单：路人当场付钱拿走，下单和取货一步完成。和网上预订扣同一份库存。
+      late：断网时先记在店员设备上、现在补交的。东西和钱都已经交割了，所以一定要记下来：价格按当时看到的，库存不够就扣到 0，差的件数报出来 */
+  function sell(b, { scope = null, boss = false, who = '' } = {}) {
+    const items = parseItems(b.items), pay = payOf(b.pay, true), late = b.late === true; if (!isId(b.eventId)) throw bad('还没选展会');
+    return db.tx(() => {
+      const dup = replay(b); if (dup) return { ...dup, over: [] };
+      const e = events.get(b.eventId), over = [], notes = [], now = Date.now(), at = late ? madeAt(b.at, now) : now; if (scope && !scope.includes(e.id)) throw new HttpError(404, 'EVENT_NOT_FOUND', '展会不存在或已被删除');
+      if (!late && e.ended) throw new HttpError(409, 'EVENT_CLOSED', '这场已经结束，换一场');
+      let q;
+      if (!late) { q = price(db, { items, eventId: e.id, free: true }); assertOk(q); } else {
+        const lines = [], deltas = new Map();
+        for (const it of items) {
+          const k = db.get('SELECT s.id, s.product_id, s.spec_name, s.price, s.image, p.name, p.images, x.stock, x.event_id IS NOT NULL AS here FROM skus s JOIN products p ON p.id=s.product_id LEFT JOIN event_skus x ON x.sku_id=s.id AND x.event_id=? WHERE s.id=?', e.id, it.skuId);
+          if (!k) throw new HttpError(404, 'SKU_NOT_FOUND', '有商品规格已经不存在', { skuId: it.skuId });
+          const base = { skuId: k.id, productId: k.product_id, name: k.name, spec: k.spec_name, image: k.image || JSON.parse(k.images)[0] || '', price: it.price }, held = k.here && k.stock !== null ? Math.min(it.qty, k.stock) : 0, short = k.here && k.stock !== null ? it.qty - held : 0;
+          if (held) { lines.push({ ...base, qty: held, held: 1 }); deltas.set(k.id, held); } if (it.qty > held) lines.push({ ...base, qty: it.qty - held, held: 0 });
+          if (short) over.push({ name: k.name, spec: k.spec_name, qty: short }); if (it.price !== k.price) notes.push(`${k.name} ${k.spec_name} 按当时的价 ${yuan(it.price)}，现在是 ${yuan(k.price)}`);
+        }
+        q = { lines, deltas, total: lines.reduce((n, l) => n + l.price * l.qty, 0) };
+      }
+      const total = b.total ?? q.total; if (!Number.isSafeInteger(total) || total < 0 || total > q.total) throw bad('改后的总价要在 0 和原价之间');
+      if (total !== q.total) { if (!boss) throw bad('改价要场次负责人以上'); notes.unshift(`原价 ${yuan(q.total)}，改成 ${yuan(total)}`); }
+      if (over.length) notes.push('超卖 ' + over.map((x) => `${x.name} ${x.spec}×${x.qty}`).join('、')); if (at !== now) notes.push('断网时开的，后来补交');
+      const id = Number(db.run("INSERT INTO orders(order_no,event_id,pickup_code,watch_key,total_amount,status,idempotency_key,request_hash,created_at,updated_at,picked_up_at,via,pay) VALUES(?,?,'----',?,?,'picked_up',?,?,?,?,?,'booth',?)", newOrderNo(), e.id, rand(16), total, b.idempotencyKey, hashOf(b, items), at, now, at, pay).lastInsertRowid);
+      writeItems(id, e.id, q); log(id, who, '现场开单', [`${brief(id)}，${yuan(total)}，${PAY[pay]}`, ...notes].join('；'), at);
+      return { order: view(byId(id)), replayed: false, over };
+    });
+  }
   /** at：断网时先在店员设备上记下的取货时间，恢复后补交 */
-  const pickup = (id, version, scope = null, at = 0, who = '') => db.tx(() => {
+  const pickup = (id, version, scope = null, at = 0, who = '', pay = '') => db.tx(() => {
     const o = inScope(id, scope);
     mustPending(o);
     mustVersion(o, version); // 顾客刚改过单时，不让店员按旧内容核销
-    const now = Date.now(), when = Number.isInteger(at) && at >= o.created_at && at <= now && now - at < 3 * 864e5 ? at : now;
-    db.run("UPDATE orders SET status='picked_up', picked_up_at=?, updated_at=?, version=version+1 WHERE id=?", when, now, id);
-    log(id, who, '收款取货', yuan(o.total_amount) + (when === now ? '' : '，断网时记下，后来补交'), when);
+    const now = Date.now(), when = madeAt(at, now, o.created_at), how = payOf(pay);
+    db.run("UPDATE orders SET status='picked_up', picked_up_at=?, pay=?, updated_at=?, version=version+1 WHERE id=?", when, how, now, id);
+    log(id, who, '收款取货', yuan(o.total_amount) + (how && `，${PAY[how]}`) + (when === now ? '' : '，断网时记下，后来补交'), when);
     return view(byId(id));
   });
   /** 误点“已取件”时撤回；原码若已被新订单占用则换一个新码 */
   const undoPickup = (id, scope = null, who = '') => db.tx(() => {
     const o = inScope(id, scope);
     if (o.status !== 'picked_up') throw new HttpError(409, 'NOT_PICKED_UP', '只有已取件的订单可以撤回');
+    if (o.via === 'booth') { // 现场开的单没有“待取”这回事：撤回就是作废，库存退回
+      const back = new Map(), now = Date.now(); for (const l of itemsOf(o.id)) if (l.held) back.set(l.skuId, (back.get(l.skuId) || 0) - l.qty); moveStock(o.event_id, back);
+      db.run("UPDATE orders SET status='cancelled', picked_up_at=NULL, cancelled_at=?, cancel_by='admin', updated_at=?, version=version+1 WHERE id=?", now, now, id); log(id, who, '撤销开单', `${yuan(o.total_amount)}，库存已退回`);
+      return { order: view(byId(id)), codeChanged: false, voided: true };
+    }
     const taken = db.get("SELECT 1 FROM orders WHERE event_id=? AND pickup_code=? AND status='pending'", o.event_id, o.pickup_code);
-    db.run("UPDATE orders SET status='pending', picked_up_at=NULL, archived_at=0, pending_since=?, pickup_code=?, updated_at=?, version=version+1 WHERE id=?",
+    db.run("UPDATE orders SET status='pending', picked_up_at=NULL, pay='', archived_at=0, pending_since=?, pickup_code=?, updated_at=?, version=version+1 WHERE id=?",
       Date.now(), taken ? newPickupCode(o.event_id) : o.pickup_code, Date.now(), id);
     log(id, who, '撤回取货', taken ? '原取件码已被占用，换了新码' : '');
     return { order: view(byId(id)), codeChanged: !!taken };
@@ -284,5 +322,5 @@ export function createOrders(db, events, { pickCode = () => pad4(randomInt(10000
     return view(o);
   }
   const contactOf = (id) => { const o = byId(id); return { email: o.email, lang: o.lang }; };
-  return { recover, replay, quote, create, update, lookup, byEmail, hintsByEmail, byEmailAndCode, byBoth, contactOf, removeItem, cancelByCustomer, cancelByAdmin, pickup, undoPickup, bulkCancel, archive, archiveAll, autoArchive, remove, squeeze, expire, purge, forget, dropMail, view };
+  return { recover, replay, quote, create, update, lookup, byEmail, hintsByEmail, byEmailAndCode, byBoth, contactOf, removeItem, cancelByCustomer, cancelByAdmin, pickup, sell, undoPickup, bulkCancel, archive, archiveAll, autoArchive, remove, squeeze, expire, purge, forget, dropMail, view };
 }

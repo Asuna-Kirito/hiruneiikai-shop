@@ -1,9 +1,9 @@
 /* 订单查询、核销、统计、导出。取货员只能查和核销自己那几场，负责人还能处理缺货、取消、导出、看数据，同样只限自己那几场 */
-import { bad, readJson } from '../lib/http.js';
+import { bad, HttpError, readJson } from '../lib/http.js';
 import { sendJson } from '../lib/send.js';
 
 const SHOW = 10; // 操作记录、异常一次显示几条
-export function adminOrderRoutes({ r, orders, reader, live, settings, catalog, db, audit, limiter, faults }) {
+export function adminOrderRoutes({ r, orders, events, reader, live, settings, catalog, db, audit, limiter, faults }) {
   const filter = (req, query) => ({
     q: (query.get('q') || '').slice(0, 100), shelf: query.get('shelf') || '', status: query.get('status') || '', sort: query.get('sort') || 'new', event: Number(query.get('event')) || 0,
     from: Number(query.get('from')) || 0, to: Number(query.get('to')) || 0, product: Number(query.get('product')) || 0, page: Number(query.get('page')) || 1, scope: req.user.events,
@@ -18,8 +18,17 @@ export function adminOrderRoutes({ r, orders, reader, live, settings, catalog, d
   }, 'staff');
   r.add('GET', '/api/admin/orders/pending', async ({ req, res }) => sendJson(req, res, 200, { orders: await reader.call('pending', { scope: req.user.events }) }, { 'Cache-Control': 'no-cache' }), 'staff');
   r.add('POST', '/api/admin/orders/:id/pickup', async ({ req, params }) => {
-    const { version, at } = await readJson(req);
-    const order = orders.pickup(Number(params.id), version, req.user.events, at, whoIs(req.user)); live.orderChanged(order); return { order: trim(req.user, order) };
+    const { version, at, pay } = await readJson(req);
+    const order = orders.pickup(Number(params.id), version, req.user.events, at, whoIs(req.user), pay); live.orderChanged(order); return { order: trim(req.user, order) };
+  }, 'staff');
+  /** 现场开单。取货员只能给自己那几场开；改总价要负责人以上 */
+  r.add('GET', '/api/admin/booth/:event', ({ req, params }) => {
+    const id = Number(params.event), e = events.get(id); if (req.user.events && !req.user.events.includes(id)) throw new HttpError(404, 'EVENT_NOT_FOUND', '展会不存在或已被删除');
+    return { event: { id, name: e.name, ended: e.ended }, goods: catalog.list({ admin: true }).filter((p) => p.status === 'on').flatMap((p) => p.skus.filter((k) => p.at[id] && k.id in p.at[id]).map((k) => ({ skuId: k.id, name: p.name, spec: k.specName, category: p.category, price: k.price, image: k.image || p.images[0] || '', stock: p.at[id][k.id] }))) };
+  }, 'staff');
+  r.add('POST', '/api/admin/booth', async ({ req }) => {
+    const out = orders.sell(await readJson(req), { scope: req.user.events, boss: req.user.role !== 'staff', who: whoIs(req.user) });
+    if (!out.replayed) { live.orderChanged(out.order); if (out.over.length) audit(req, '现场超卖', out.over.map((x) => `${x.name} ${x.spec}×${x.qty}`).join('、')); } return { ...out, order: trim(req.user, out.order) };
   }, 'staff');
   r.add('POST', '/api/admin/orders/:id/undo-pickup', ({ req, params }) => {
     const out = orders.undoPickup(Number(params.id), req.user.events, whoIs(req.user)); live.orderChanged(out.order); return { ...out, order: trim(req.user, out.order) };

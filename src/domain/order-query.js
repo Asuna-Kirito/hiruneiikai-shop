@@ -1,5 +1,6 @@
 /* 后台的查询、统计、导出。条件都落在索引上，三年数据也只扫需要的部分；在报表线程里跑 */
 import { isId } from '../lib/validate.js';
+import { PAY } from './orders.js';
 import { xlsx } from '../lib/xlsx.js';
 
 const SORT = { new: 'o.id DESC', old: 'o.id ASC', high: 'o.total_amount DESC, o.id DESC', low: 'o.total_amount ASC, o.id DESC' };
@@ -49,14 +50,14 @@ export function createOrderQuery(db, view) {
     const time = (t) => (t ? new Date(t + 288e5).toISOString().slice(0, 19).replace('T', ' ') : '');
     // 以 = + - @ 开头的内容前面加 '，防止在 Excel 里被当成公式执行
     const line = (r) => r.map((v) => { v = String(v); if (/^[=+\-@\t\r]/.test(v)) v = "'" + v; return `"${v.replace(/"/g, '""')}"`; }).join(',') + '\r\n';
-    const head = last ? '' : '\ufeff' + line(['订单号', '取件码', '展会', '称呼', '邮箱', '状态', '商品明细', '总价(元)', '下单时间', '取件时间']);
+    const head = last ? '' : '\ufeff' + line(['订单号', '取件码', '展会', '称呼', '邮箱', '状态', '商品明细', '总价(元)', '下单时间', '取件时间', '来源', '收款方式']);
     const { sql, args } = where(f);
     const rows = db.all(`SELECT o.*, (SELECT name FROM events WHERE id=o.event_id) AS event FROM orders o ${sql ? sql + ' AND' : 'WHERE'} o.id<? ORDER BY o.id DESC LIMIT 1000`, ...args, last || Number.MAX_SAFE_INTEGER);
     const items = rows.length ? Map.groupBy(db.all('SELECT order_id, name, spec, price, qty FROM order_items WHERE order_id BETWEEN ? AND ? ORDER BY id', rows.at(-1).id, rows[0].id), (l) => l.order_id) : new Map(); // 一次取回这批的全部明细，不逐单查
     return {
       text: head + rows.map((o) => line([o.order_no, o.pickup_code, o.event || '', o.customer_label, o.email, NAMES[o.status],
         (items.get(o.id) || []).map((l) => `${l.name}/${l.spec}×${l.qty}@${(l.price / 100).toFixed(2)}`).join('；'),
-        (o.total_amount / 100).toFixed(2), time(o.created_at), time(o.picked_up_at)])).join(''),
+        (o.total_amount / 100).toFixed(2), time(o.created_at), time(o.picked_up_at), o.via === 'booth' ? '现场' : '网上', PAY[o.pay] || ''])).join(''),
       last: rows.length === 1000 ? rows.at(-1).id : 0,
     };
   }
@@ -95,12 +96,14 @@ export function createOrderQuery(db, view) {
     const places = db.all(`SELECT t.*, e.name FROM (SELECT event_id, COUNT(*) orders, SUM(total_amount) amount FROM orders INDEXED BY ix_orders_time
       WHERE created_at>=? AND created_at<? AND status<>'cancelled'${at} GROUP BY event_id) t LEFT JOIN events e ON e.id=t.event_id ORDER BY t.orders DESC LIMIT 20`, from, to);
     // 每一场：下单、已取、待取、已收、待收。提货率 = 已取 ÷（已取 + 待取）
-    const shows = db.all(`SELECT t.*, e.name, e.city, e.starts_on AS startsOn, e.ends_on AS endsOn FROM (SELECT event_id AS id, SUM(status<>'cancelled') orders, SUM(status='picked_up') picked, SUM(status='pending') pending, SUM(status='cancelled') cancelled,
+    const shows = db.all(`SELECT t.*, e.name, e.city, e.starts_on AS startsOn, e.ends_on AS endsOn FROM (SELECT event_id AS id, SUM(status<>'cancelled') orders, SUM(status='picked_up') picked, SUM(status='picked_up' AND via='booth') booth, SUM(status='pending') pending, SUM(status='cancelled') cancelled,
       SUM(CASE WHEN status='picked_up' THEN total_amount ELSE 0 END) got, SUM(CASE WHEN status='pending' THEN total_amount ELSE 0 END) due FROM orders INDEXED BY ix_orders_time WHERE created_at>=? AND created_at<?${at} GROUP BY event_id) t LEFT JOIN events e ON e.id=t.id ORDER BY t.pending>0 DESC, t.orders DESC LIMIT 50`, from, to);
-    const wait = db.get(`SELECT AVG(picked_up_at-created_at) n FROM orders INDEXED BY ix_orders_time WHERE created_at>=? AND created_at<? AND status='picked_up'${at}`, from, to).n;
+    const wait = db.get(`SELECT AVG(picked_up_at-created_at) n FROM orders INDEXED BY ix_orders_time WHERE created_at>=? AND created_at<? AND status='picked_up' AND picked_up_at>created_at${at}`, from, to).n; // 现场开的单当场就拿走，不算进等待
+    // 对账：按收钱那天算，不是下单那天
+    const till = db.all(`SELECT pay, via, COUNT(*) n, SUM(total_amount) amount FROM orders WHERE picked_up_at>=? AND picked_up_at<?${at} GROUP BY pay, via`, from, to);
     const orders = get('pending', 'n') + get('picked_up', 'n'), amount = get('pending', 'amount') + get('picked_up', 'amount');
     return {
-      hourly, step, series, top, places, shows, byDay: byDay(event, scope), orders, amount, picked: get('picked_up', 'n'), pickedAmount: get('picked_up', 'amount'), pending: get('pending', 'n'),
+      hourly, step, till, series, top, places, shows, byDay: byDay(event, scope), orders, amount, picked: get('picked_up', 'n'), pickedAmount: get('picked_up', 'amount'), pending: get('pending', 'n'),
       cancelled: get('cancelled', 'n'), average: orders ? Math.round(amount / orders) : 0, waitMs: Math.round(wait || 0),
     };
   }

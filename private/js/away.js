@@ -5,11 +5,11 @@ import { ask, toast } from '/js/lib/ui.js';
 import { api, ctx, rawApi } from '/admin/js/core.js';
 
 const KEY = 'away', FRESH = 2 * 60000;
-const blank = () => ({ me: null, site: {}, at: 0, orders: [], queue: [] });
-export const read = () => { const a = store.get(KEY); return a && Array.isArray(a.orders) && Array.isArray(a.queue) ? a : blank(); };
+const blank = () => ({ me: null, site: {}, at: 0, orders: [], queue: [], sales: [] });
+export const read = () => { const a = store.get(KEY); return a && Array.isArray(a.orders) && Array.isArray(a.queue) ? { ...a, sales: Array.isArray(a.sales) ? a.sales : [] } : blank(); };
 const write = (a) => store.set(KEY, a);
-export const forget = () => { store.del(KEY); navigator.serviceWorker?.controller?.postMessage({ clear: 'admin' }); };
-export const queued = () => read().queue.length;
+export const forget = () => { store.del(KEY); store.del('booth'); navigator.serviceWorker?.controller?.postMessage({ clear: 'admin' }); };
+export const queued = () => { const a = read(); return a.queue.length + a.sales.length; };
 /** 连不上服务器（没信号、服务器没应答），和“服务器说不行”是两回事 */
 export const lost = (e) => e?.code === 'NETWORK' || e?.status >= 502;
 
@@ -19,7 +19,8 @@ export function keepList(force = false) {
   const a = read(), mine = a.me?.id === ctx.me.id;
   if (!force && mine && Date.now() - a.at < FRESH) return Promise.resolve();
   return (taking ||= rawApi('GET', '/api/admin/orders/pending').then((r) => {
-    write({ me: ctx.me, site: { name: ctx.site.name, circleName: ctx.site.circleName }, at: Date.now(), orders: r.orders, queue: mine ? read().queue : [] });
+    const mine = read().me?.id === ctx.me.id; // 取名单的这一会儿里可能刚记过一笔
+    write({ me: ctx.me, site: { name: ctx.site.name, circleName: ctx.site.circleName }, at: Date.now(), orders: r.orders, queue: mine ? read().queue : [], sales: mine ? read().sales : [] });
   }).catch(() => {}).finally(() => { taking = null; }));
 }
 /** 在本机名单里查，规则和服务器一致：取件码、订单号、称呼 */
@@ -28,27 +29,41 @@ export function search({ q = '', event = '' }) {
   const left = a.orders.filter((o) => !done.has(o.id) && (!event || o.event.id === Number(event)));
   return { at: a.at, left: left.length, rows: left.filter((o) => !k || o.pickupCode === k || (!/^\d{4}$/.test(k) && (o.orderNo.includes(k) || o.customerLabel.toUpperCase().includes(k)))) };
 }
-export function note(o) { const a = read(); if (!a.queue.some((x) => x.id === o.id)) a.queue.push({ id: o.id, version: o.version, code: o.pickupCode, at: Date.now() }); write(a); }
+export function note(o, pay = '') { const a = read(); if (!a.queue.some((x) => x.id === o.id)) a.queue.push({ id: o.id, version: o.version, code: o.pickupCode, at: Date.now(), pay }); write(a); }
+/** 现场开的单。返回有没有真的存进这台设备 */
+export function sold(x) { const old = read(), a = old.me?.id === ctx.me.id ? old : { ...blank(), me: ctx.me }; if (!a.sales.some((y) => y.idempotencyKey === x.idempotencyKey)) a.sales.push(x); return write(a); }
+/** 还没补交的能撤；已经交上去的返回 false */
+export function unsold(key) { const a = read(), n = a.sales.length; a.sales = a.sales.filter((x) => x.idempotencyKey !== key); write(a); return a.sales.length < n; }
 export function unnote(id) { const a = read(); a.queue = a.queue.filter((x) => x.id !== id); write(a); }
 
 let sending = false;
 /** 补交。对不上的（顾客刚取消、改过单）集中列出来，不会悄悄丢掉 */
 export async function flush() {
-  const todo = read().queue;
-  if (sending || !todo.length || read().me?.id !== ctx.me?.id) return;
+  const todo = read().queue, sales = read().sales;
+  if (sending || !(todo.length + sales.length) || read().me?.id !== ctx.me?.id) return;
   sending = true;
-  const bad = []; let ok = 0;
+  const bad = [], over = []; let ok = 0, cut = false;
   try {
-    for (const x of todo) {
-      try { await api('POST', `/api/admin/orders/${x.id}/pickup`, { version: x.version, at: x.at }); ok++; } catch (e) {
-        if (lost(e) || e.status === 429) break; // 又断了，剩下的下次接着交
+    for (const x of sales) {
+      if (!read().sales.some((y) => y.idempotencyKey === x.idempotencyKey)) continue; // 刚被撤销的
+      try { const r = await api('POST', '/api/admin/booth', x); ok++; for (const o of r.over) over.push(`${when(x.at).slice(5)}　${o.name} ${o.spec} 多卖了 ${o.qty} 件`); } catch (e) {
+        if (lost(e) || e.status === 429 || e.status === 401) { cut = true; break; }
+        bad.push(`现场开单　${when(x.at).slice(5)}　${yuan(x.total ?? x.items.reduce((n, i) => n + i.price * i.qty, 0))}　${e.message}`);
+      }
+      unsold(x.idempotencyKey);
+    }
+    for (const x of cut ? [] : todo) {
+      try { await api('POST', `/api/admin/orders/${x.id}/pickup`, { version: x.version, at: x.at, ...(x.pay && { pay: x.pay }) }); ok++; } catch (e) {
+        if (lost(e) || e.status === 429 || e.status === 401) break; // 又断了，剩下的下次接着交
         if (e.now === 'picked_up') ok++; else bad.push(`${x.code}　${when(x.at).slice(5)}　${e.message}`); // 已经是取货状态：上次其实交成功了，只是没收到回应
       }
       unnote(x.id);
     }
   } finally { sending = false; }
+  dispatchEvent(new Event('flushed'));
   if (ok) toast(`断网时记下的 ${ok} 笔已同步`);
   if (bad.length) ask({ title: `有 ${bad.length} 笔对不上`, body: `断网时已经把东西给了顾客，但订单状态变了，请手动核对：\n\n${bad.join('\n')}`, ok: '知道了', cancel: '' });
+  if (over.length) ask({ title: '有商品卖超了', body: `断网时摊位和网上各卖各的，下面这些比库存多卖了。看看要不要给没取的顾客换货或退单：\n\n${over.join('\n')}`, ok: '知道了', cancel: '' });
   return ok + bad.length;
 }
 

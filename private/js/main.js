@@ -1,10 +1,12 @@
 /* 后台入口：菜单、路由、点击分发、实时推送 */
 import { $, $$, html, icon, put, raw, when } from '/js/lib/dom.js';
 import { ask, toast } from '/js/lib/ui.js';
+import { store } from '/js/lib/store.js';
 import { fonts, offline } from '/js/lib/load.js';
 import { api, can, ctx, fail, field, panel, rawApi, route, input } from '/admin/js/core.js';
-import { forget, lost, read } from '/admin/js/away.js';
+import { forget, lost, queued, read } from '/admin/js/away.js';
 import { audio } from '/admin/js/sound.js';
+import { boothActs, boothFresh } from '/admin/js/booth.js';
 import { alertActs, keepPush } from '/admin/js/push.js';
 import { fresh, liveOrders, loadOrders, orderActs, pageOrders } from '/admin/js/orders.js';
 import { pageStats, statActs } from '/admin/js/stats.js';
@@ -31,10 +33,10 @@ const PAGES = {
 /** 按用途分组：天天用的卖货在最上，其次是顾客看到的内容，最后是偶尔才动的管理 */
 const GROUPS = { 卖货: ['orders', 'products', 'events', 'stats'], 内容: ['posts', 'home', 'media', 'translate'], 管理: ['feedback', 'users', 'settings', 'backup', 'me'] };
 const acts = {
-  ...alertActs, ...diagActs, ...statActs, ...orderActs, ...productActs, ...eventActs, ...homeActs, ...postActs, maint, pause: () => pause(), 'pause-edit': () => pause(true), ...feedbackActs, ...userActs, ...meActs, ...trActs, ...backupActs, ...updateActs,
+  ...alertActs, ...boothActs, ...diagActs, ...statActs, ...orderActs, ...productActs, ...eventActs, ...homeActs, ...postActs, maint, pause: () => pause(), 'pause-edit': () => pause(true), ...feedbackActs, ...userActs, ...meActs, ...trActs, ...backupActs, ...updateActs,
   async logout() {
     if ((dirty() || writing() || trDirty()) && !(await ask({ title: '还有没保存的内容', body: '现在退出，这些修改只留在这台设备上。', ok: '仍然退出', danger: true }))) return;
-    if (read().queue.length && !(await ask({ title: `还有 ${read().queue.length} 笔取货没同步`, body: '现在退出会丢掉这些记录。等网络恢复、同步完再退。', ok: '仍然退出', danger: true }))) return; try { await api('POST', '/api/admin/logout', {}); } catch {} forget(); leaving = true; location.reload(); },
+    if (queued() && !(await ask({ title: `还有 ${queued()} 笔没同步`, body: '现在退出会丢掉这些记录。等网络恢复、同步完再退。', ok: '仍然退出', danger: true }))) return; try { await api('POST', '/api/admin/logout', {}); } catch {} forget(); leaving = true; location.reload(); },
   /** 维护中看看改得怎么样：这台设备半小时内能照常看网站 */
   peek() { document.cookie = 'peek=1; Path=/; Max-Age=1800; SameSite=Strict' + (location.protocol === 'https:' ? '; Secure' : ''); open('/', '_blank'); },
   more() { $('#menu').classList.toggle('open'); },
@@ -94,6 +96,7 @@ addEventListener('beforeunload', (e) => { if (!leaving && (uploading() || dirty(
 /** 商品、展会列表换成最新的 */
 let missed = false;
 function relist() { missed = false; const a = route().a; if (a === 'products') loadProducts().then(drawProducts).catch(() => {}); else if (a === 'events') pageEvents(); }
+addEventListener('till-closed', () => { if (missed) setTimeout(relist, 30); if (ctx.me) loadOrders(); });
 addEventListener('panel-closed', (e) => { if (missed || e.detail) setTimeout(relist, 30); }); // 编辑时别人改过的，关掉编辑框再补上
 let es, up = false, was = false, statTimer = 0;
 const refresh = () => { loadOrders(); if (route().a === 'stats') pageStats(true); if (route().a === 'products' && !route().b) loadProducts().then(drawProducts).catch(() => {}); };
@@ -110,7 +113,7 @@ function connect() {
     if (route().a === 'stats' && !statTimer) statTimer = setTimeout(() => { statTimer = 0; if (route().a === 'stats') pageStats(true); }, 1500);
   });
   es.addEventListener('people', people);
-  es.addEventListener('catalog', () => { if ($('dialog[open], [data-held]')) missed = true; else relist(); });
+  es.addEventListener('catalog', () => { boothFresh(); if ($('dialog[open], [data-held]')) missed = true; else relist(); });
   es.addEventListener('feedback', () => { if (can('admin')) refreshFeedback(); });
 }
 setInterval(() => { if (!document.hidden && !up) { loadOrders(); if (es?.readyState === 2) connect(); } }, 15000); // 长连接不通时改为轮询
@@ -119,8 +122,8 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && ct
 addEventListener('online', () => { if (ctx.me) loadOrders(); });
 addEventListener('offline', () => { if (ctx.me) loadOrders(); });
 fonts(); offline();
-const start = () => api('GET', '/api/admin/me').then(async ({ user }) => {
-  ctx.me = user;
+const start = () => api('GET', '/api/admin/me').then(async ({ user, askPay }) => {
+  ctx.me = user; ctx.askPay = askPay; store.set('askPay', askPay);
   if (user.mustChange) return forceChange(user);
   if (can('admin')) { const s = await api('GET', '/api/admin/settings'); ctx.site = s.site; ctx.feedback = s.feedback; ctx.mail = s.mail; ctx.maint = s.maint; ctx.img = s.img; ctx.pause = s.pause; } else ctx.site = (await rawApi('GET', '/api/site')).site;
   render(); connect(); keepPush();
@@ -129,7 +132,7 @@ const start = () => api('GET', '/api/admin/me').then(async ({ user }) => {
 }).catch((e) => {
   const a = read();
   if (!lost(e) || !a.me) return fail(e);
-  if (!ctx.me) { ctx.me = a.me; ctx.site = a.site; render(); } // 没网时刷新了页面：先用本机名单干活，连上再换回来
+  if (!ctx.me) { ctx.me = a.me; ctx.askPay = store.get('askPay', true); ctx.site = a.site; render(); } // 没网时刷新了页面：先用本机名单干活，连上再换回来
   setTimeout(() => (navigator.onLine ? start() : addEventListener('online', start, { once: true })), 5000);
 });
 start();

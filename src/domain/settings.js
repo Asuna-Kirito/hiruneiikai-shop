@@ -121,7 +121,7 @@ const BLOCKS = {
 };
 
 /** 下单规则。只有管理端能看到，不下发给访客 */
-export const DEFAULT_RULES = { boothOn: false, boothKey: '', expireHours: 168, maxPending: 5, maxPerIp: 500, maxQty: 20, keepDays: 1095, mailDays: 30, lowStock: 5, archiveDays: 7 };
+export const DEFAULT_RULES = { boothOn: false, boothKey: '', expireHours: 168, maxPending: 5, maxPerIp: 500, maxQty: 20, keepDays: 1095, mailDays: 30, lowStock: 5, archiveDays: 7, askPay: true };
 const DEFAULT_FOLLOW = { taobao: { url: '', qr: '' }, pdd: { url: '', qr: '' }, qq: { no: '', url: '', qr: '', kind: 'date', question: '星野的生日是几月几号？', answers: ['1-2'] } };
 const DEFAULT_MAINT = { on: false, text: '', since: 0 };
 export const DEFAULT_AUTO = { kind: '', url: '', model: '', key: '', auto: true };
@@ -219,6 +219,7 @@ export function createSettings(db, posts) {
       expireHours: int(b.expireHours, '保留小时数', 0, 8760), maxPending: int(b.maxPending, '每人待取上限', 1, 50), maxPerIp: int(b.maxPerIp, '同一网络待取上限', 10, 8000),
       maxQty: int(b.maxQty, '每种最多件数', 1, 99), keepDays: int(b.keepDays, '订单保存天数', 30, 3650), lowStock: int(b.lowStock, '低库存提醒', 0, 999), mailDays: int(b.mailDays ?? 30, '邮箱保留天数', 0, 3650), archiveDays: int(b.archiveDays ?? getRules().archiveDays, '自动归档天数', 0, 3650),
     };
+    r.askPay = (b.askPay ?? getRules().askPay) !== false;
     write('rules', r);
     return r;
   }
