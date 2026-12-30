@@ -20,16 +20,18 @@ warn() { printf '\033[1;33m[!]\033[0m %s\n' "$*"; }
 die()  { printf '\033[1;31m[x]\033[0m %s\n' "$*" >&2; exit 1; }
 main() {
   umask 022; export LC_ALL=C PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
-  local REPO="${SHOP_REPO:-Asuna-Kirito/hiruneiikai-shop}" BASE KIND="" AT="" CHECK=0 FORCE=0 FILE="" new="" x from W rc; local pass=()
+  local REPO="${SHOP_REPO:-Asuna-Kirito/hiruneiikai-shop}" BASE KIND="" AT="" CHECK=0 FORCE=0 FILE="" RESET=0 new="" x from W rc; local pass=()
   BASE="${SHOP_BASE:-https://github.com/$REPO/releases/latest/download}"
   while [ $# -gt 0 ]; do
     case "$1" in
       --check) CHECK=1 ;; --force) FORCE=1 ;; --file) FILE="${2:?--file 后面要写安装包的位置}"; shift ;;
-      -h|--help) echo "sudo shop-update [--check 只看有没有新版] [--force 重装] [--file shop.tar.gz 用本地的包]。日志在 $LOG"; exit 0 ;;
+      --reset-password) RESET=1 ;;
+      -h|--help) echo "sudo shop-update [--check 只看有没有新版] [--force 重装] [--file shop.tar.gz 用本地的包] [--reset-password 忘了后台密码，换一个新的]。日志在 $LOG"; exit 0 ;;
       *) pass+=("$1") ;; # 其余的原样交给 deploy.sh，例如 --cdn
     esac; shift
   done
   [ "$(id -u)" = 0 ] || die "要用 root 运行：sudo shop-update"
+  if [ "$RESET" = 1 ]; then reset_password; return; fi
   for x in curl tar sha256sum flock; do command -v "$x" >/dev/null 2>&1 || die "缺少 $x，先安装它"; done
   mkdir -p /run/lock; exec 9>/run/lock/shop-update.lock; flock -n 9 || die "已经有一个更新在进行，等它做完。看进度：sudo tail -f $LOG"
   [ -z "$FILE" ] || [ -f "$FILE" ] || die "找不到 $FILE"
@@ -58,6 +60,17 @@ main() {
   trap 'if ! kill -0 "$W" 2>/dev/null; then :; elif [ -e "$T/go" ]; then echo; warn "已经开始换了，会在后台做完。看进度：sudo tail -f $LOG"; else kill -TERM -- "-$W" 2>/dev/null || true; wait "$W" || true; echo; warn "已取消，没有动网站"; fi; exit 130' INT
   tail -c "+$((from + 1))" -s 0.3 -f --pid="$W" "$LOG" 9>&- || true
   rc=0; wait "$W" || rc=$?; exit "$rc"
+}
+# 忘了后台密码：换一个随机的，写进 .env 再重启，网站看到变了就给超级管理员换上。只适合用部署脚本装的
+reset_password() {
+  local d=/opt/shop pw port ok=0
+  [ -f "$d/.env" ] || die "没找到 $d/.env。自己用 docker compose 起的：改 ADMIN_PASSWORD 那个密码文件，再重新启动"
+  pw="$(head -c 24 /dev/urandom | base64 | tr -d '/+=' | cut -c1-18)"
+  sed -i -e '/^ADMIN_PASSWORD=/d' -e '$a\' "$d/.env"; printf 'ADMIN_PASSWORD=%s\n' "$pw" >> "$d/.env"
+  if [ "$(cat "$d/.mode" 2>/dev/null)" = docker ]; then (cd "$d" && docker compose up -d --no-build --force-recreate shop >/dev/null 2>&1) || die "重启失败"; else systemctl restart shop || die "重启失败"; fi
+  port="$(sed -n 's/^PORT=//p' "$d/.env" | tail -n 1)"; for _ in $(seq 30); do sleep 1; if curl -sS -m 5 "http://127.0.0.1:${port:-3000}/healthz" 2>/dev/null | grep -q '"ok":true'; then ok=1; break; fi; done
+  [ "$ok" = 1 ] || die "网站没起来，看 sudo journalctl -u shop -n 30"
+  say "新密码：$pw"; echo "登录名不变，原来的登录全部失效。用它登录后会要求换成自己的"
 }
 # 后台那份收尾：不管怎么结束，日志最后一行都说清楚结果
 finish() {
@@ -103,7 +116,7 @@ compose_update() {
   cd "$at"; port="$({ sed -n 's/^PORT=//p' .env 2>/dev/null || true; } | tail -n 1)"; port="${port:-3000}"
   up() { for _ in $(seq 60); do curl -sS -m 5 "http://127.0.0.1:$port/healthz" 2>/dev/null | grep -qE '"ok":true|"code":"(disk_low|db_corrupt)"' && return 0; sleep 2; done; return 1; }
   put() { for x in $code; do [ -e "$1/$x" ] || continue; rm -rf "${at:?}/$x"; cp -a "$1/$x" "$at/"; done; }
-  say "先备份数据"; docker compose exec -T shop node tools/backup.js >/dev/null 2>&1 || warn "备份没成功，继续更新"
+  say "先备份数据"; docker compose exec -T shop node tools/backup.js --before-update >/dev/null 2>&1 || warn "备份没成功，继续更新"
   rm -rf .old; mkdir .old; for x in $code; do if [ -e "$x" ]; then cp -a "$x" .old/; fi; done; if [ -f data/db.json ]; then cp -a data/db.json .old/db.json; fi
   docker tag hiruneiikai-shop hiruneiikai-shop:old 2>/dev/null || true
   put "$from"

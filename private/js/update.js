@@ -4,7 +4,7 @@ import { busy, toast } from '/js/lib/ui.js';
 import { api, fail, field, input, panel, rawApi, route } from '/admin/js/core.js';
 
 const here = () => route().a === 'settings' && route().b === 'update' && !!$('#upd'), rest = (ms) => new Promise((r) => setTimeout(r, ms));
-let d = null, watching = false;
+let d = null, watching = false, openLog = false;
 export async function pageUpdate(el) {
   put(el, html`<section class="box" id="upd"><p class="mute">正在看</p></section>`);
   try { d = await api('GET', '/api/admin/update'); } catch (e) { return fail(e); }
@@ -20,9 +20,10 @@ function draw() {
   put($('#upd'), html`<h2>更新网站</h2><ul class="kvs"><li><span>现在的版本</span><span>${d.version || '本地开发'}</span></li><li><span>最新的版本</span><span>${d.latest ? html`${d.latest.version}${!fresh() && '，已经是最新'}` : d.offline || '正在看'}</span></li></ul>
     ${d.able ? html`<div class="add"><button class="btn" data-act="up-go" ${on || !fresh() ? 'disabled' : ''}>${icon('up')}${on ? '正在更新' : fresh() ? `更新到 ${d.latest.version}` : '没有新版'}</button><button class="btn soft" data-act="up-check" ${on ? 'disabled' : ''}>重新看一下</button></div><p class="hint">更新前会自动备份，新版起不来会自动退回。中间网站有几秒打不开，挑人少的时候点。</p>`
     : html`<p class="warnbox">${d.docker ? '用 Docker 装的，这里不能直接更新。' : '这台服务器还没装上网页更新。'}在服务器上运行 <b class="sel">sudo shop-update</b>${!d.docker && '，更新一次以后这里就能用'}</p>`}
-    ${say && html`<p class="upd-say ${say[1]}" role="status">${on && html`<i class="spin" aria-hidden="true"></i>`}<b>${say[0]}</b>${d.state === 'ok' && d.from && html`<span>${d.from === d.to ? d.to : `${d.from} → ${d.to}`}</span>`}${!on && d.at > 0 && html`<small>${when(d.at).slice(5, 16)}</small>`}</p>`}
-    ${d.log && html`<pre class="upd-log" tabindex="0" aria-label="输出">${d.log}</pre>${!on && html`<button class="btn soft sm" data-act="up-copy">${icon('copy')}复制输出</button>`}`}
-    ${fresh() && !on && d.latest.notes && html`<h3>新版改了什么</h3>${notes(d.latest.notes)}`}`);
+    ${say && (on || d.state === 'silent' ? html`<p class="upd-say ${say[1]}" role="status">${on && html`<i class="spin" aria-hidden="true"></i>`}<b>${say[0]}</b></p>${d.log && html`<pre class="upd-log" tabindex="0" aria-label="输出">${d.log}</pre>`}`
+    : html`<details class="upd-last" ${d.state === 'fail' || openLog ? 'open' : ''}><summary class="upd-say ${say[1]}"><b>${say[0]}</b>${d.state === 'ok' && d.from && html`<span>${d.from === d.to ? d.to : `${d.from} → ${d.to}`}</span>`}<small>${d.at > 0 && when(d.at).slice(5, 16)}</small>${icon('down')}</summary>${d.log && html`<pre class="upd-log" tabindex="0" aria-label="输出">${d.log}</pre><button class="btn soft sm" data-act="up-copy">${icon('copy')}复制输出</button>`}</details>`)}
+    ${!on && d.latest?.notes && (fresh() ? html`<h3>新版改了什么</h3>${notes(d.latest.notes)}` : html`<details class="upd-now"><summary>这一版改了什么${icon('down')}</summary>${notes(d.latest.notes)}</details>`)}`);
+  $('#upd .upd-last')?.addEventListener('toggle', (e) => { openLog = e.target.open; const l = $('.upd-log', e.target); if (openLog && l) l.scrollTop = l.scrollHeight; });
   const now = $('#upd .upd-log'); if (now) now.scrollTop = end ? now.scrollHeight : top; // 自己往上翻着看的时候不抢
 }
 /** 每秒看一眼。网站重启时会断，接着等就行 */

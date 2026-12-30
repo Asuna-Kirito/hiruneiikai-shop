@@ -72,6 +72,8 @@ POST /api/orders        请求头 X-Visitor-Id：浏览器生成的随机 ID（�
 | GET | `/api/admin/feedback?done=1`，PATCH DELETE `/feedback/:id`，POST `/feedback/:id/reply` `{body, mail?, done?}` 发回信，对方没留邮箱时用 `mail` 指定。没开邮箱服务返回 `409 MAIL_OFF` | |
 | POST | `/api/admin/products/bulk` `{ids, do, …}` | 一次改一批，全成或全不成。`do` 是 `status` `category` `online` `limit` `join` `leave` `price` `delete` |
 | GET | `/api/admin/users/:id/devices`，POST `/users/:id/kick`，PATCH `/users/:id` `{disabled}` | 登录着的设备、让人下线、停用 |
+| POST | `/api/admin/users/bulk` `{ids, do, value}` | 一次改几个人。`do` 是 `team` `events` `expires` `disabled` `kick` |
+| POST | `/api/admin/me/password/code` | 忘了现在的密码：往自己绑定的邮箱发验证码，再用 `PUT /me/password` `{code, password}` 改。所有人都能用 |
 | GET POST | `/api/admin/users`，PUT DELETE `/users/:id`，POST `/users/:id/link` | 超级管理员 |
 | POST | `/api/admin/orders/archive` `{ids, on}` 或 `{all: true, event?}` | 场次负责人 |
 | POST | `/api/admin/orders/delete` `{ids}`，待取的返回 `409 STILL_PENDING` | |

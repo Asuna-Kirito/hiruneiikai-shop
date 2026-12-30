@@ -241,6 +241,8 @@ sudo bash deploy.sh backup     # 立刻备份
 sudo bash deploy.sh password   # 重置超级管理员密码
 ```
 
+服务器上没有 `deploy.sh` 的（用 `shop-update` 更新的都没有），忘了密码运行 `sudo shop-update --reset-password`。
+
 **数据库坏了**（网站起不来，日志里写着 malformed 或 not a database）：先抢救，能读的都捞出来，读不到的用最近的备份补。坏的那份会原样留着。
 
 ```bash

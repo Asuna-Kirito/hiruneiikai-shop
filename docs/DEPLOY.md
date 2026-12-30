@@ -322,7 +322,7 @@ sudo systemctl start shop
 | 502 | `sudo bash deploy.sh logs` |
 | 图片慢或不显示 | 运行上面的检查命令；CDN 的回源 Host 是不是 `img.a.com` |
 | 所有人都提示“太频繁” | 主域名套了 Cloudflare，但没运行 `deploy.sh --cdn` |
-| 忘了密码 | `sudo bash deploy.sh password`，登录后会要求再改一次 |
+| 忘了密码 | `sudo shop-update --reset-password`，登录后会要求再改一次。绑了邮箱的，登录页或「我的」里点忘记密码更方便 |
 | 要临时关站 | 后台菜单最下面「一键维护」 |
 | 开了维护，外面还看得到网站 | 前面的 CDN 存着旧页面，去 CDN 后台清一次缓存 |
 | 想知道出过什么错 | 后台「数据」最下面的「异常」 |

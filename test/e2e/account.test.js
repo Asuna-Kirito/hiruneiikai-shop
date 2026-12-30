@@ -1,0 +1,25 @@
+/* 账号分组、登录着忘了密码、更新完收起输出 */
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { boot, DESK, nap, PASS } from './helpers.js';
+
+test('账号分组：新建、拖进去、折叠、整组安排展会、去掉分组人还在', async (t) => {
+  const s = await boot(t, { context: DESK }), e2 = await s.event({ name: '广州场', city: '广州' }); for (const n of ['小甲', '小乙']) await s.admin('POST', '/users', { username: n === '小甲' ? 'jia' : 'yi', name: n, email: '', role: 'staff', events: [s.E] }); const p = await s.adminPage('#/users', DESK); await p.waitForSelector('.box:has-text("小乙")'); assert.equal(await p.locator('.pgrp').count(), 0, '没分组时和以前一样'); await nap(1800);
+  await p.click('[data-act=ug-new]'); await p.fill('dialog.panel [name=value]', '帮手'); await p.click('dialog.panel [data-k=save]'); await p.waitForSelector('.pgrp[data-g="帮手"]:has-text("空的")'); await p.waitForSelector('dialog.panel', { state: 'detached' });
+  for (const n of ['小甲', '小乙']) { const a = await p.locator(`.box:has-text("${n}") .grip`).boundingBox(), b = await p.locator('.pgrp[data-g="帮手"]').boundingBox(); await p.mouse.move(a.x + 12, a.y + 14); await p.mouse.down(); await p.mouse.move(a.x + 20, a.y + 4, { steps: 3 }); await p.mouse.move(b.x + 400, b.y + 25, { steps: 8 }); await p.mouse.up(); await p.waitForSelector(`.toast:has-text("${n} 放进「帮手」了")`); await nap(300); } if (process.env.SHOTS) await p.screenshot({ path: process.env.SHOTS + '/teams.png' });
+  const team = async () => (await s.admin('GET', '/users')).users.filter((u) => u.team === '帮手'); assert.equal((await team()).length, 2); await p.click('.pgrp[data-g="帮手"] [data-act=ug-all]'); await p.click('.pop [data-r=events]'); await p.click(`dialog.panel [data-e="${e2.id}"]`); await p.click('dialog.panel [data-k=save]'); await p.waitForSelector('.toast:has-text("2 人安排好了")'); assert.ok((await team()).every((u) => String(u.events) === String(e2.id)));
+  await p.click('.pgrp[data-g="帮手"] .fold'); assert.equal(await p.locator('.box:has-text("小甲")').count(), 0); await p.reload(); await p.waitForSelector('.pgrp'); assert.equal(await p.locator('.box:has-text("小甲")').count(), 0, '折叠记得住'); await p.click('.pgrp[data-g="帮手"] [data-act=ug-del]'); await p.click('.ask [value=ok]'); await p.waitForSelector('.box:has-text("小甲")'); assert.equal((await team()).length, 0);
+});
+test('登录着忘了密码：没邮箱说清楚找谁；有邮箱收验证码就能改；换邮箱要输密码', async (t) => {
+  const box = [], s = await boot(t, { context: DESK, app: { mailOptions: { send: async (c, m) => { box.push(m); } } } }), p = await s.adminPage('#/me', DESK); await p.waitForSelector('#pl'); await p.click('#pl'); await p.waitForSelector('.pop:has-text("还没绑邮箱"):has-text("--reset-password")'); await p.click('.pop-x'); assert.equal(await p.locator('#ep input').count(), 0);
+  await s.admin('PUT', '/me/email', { email: 'boss@example.com' }); await s.admin('PUT', '/mail', { on: true, host: 'h.example.com', port: 465, user: '', pass: '', from: 'n@example.com', siteUrl: 'https://x.example.com' }); await p.reload(); await p.waitForSelector('#pl'); await p.click('#pl'); await p.waitForSelector('#pf [name=code]'); for (let i = 0; i < 60 && !box.length; i++) await nap(50); if (process.env.SHOTS) await p.screenshot({ path: process.env.SHOTS + '/forgot.png' });
+  await p.fill('#pf [name=code]', /\d{6}/.exec(box[0].subject)[0]); await p.fill('#pf [name=password]', 'brand-new-7'); await p.click('#pf .btn'); await p.waitForSelector('.toast:has-text("密码已改")'); await p.waitForSelector('#pf [name=old]'); await p.fill('#mf [name=email]', 'other@example.com'); await p.waitForSelector('#ep [name=password]'); await p.fill('#ep [name=password]', PASS); await p.click('#mf .btn'); await p.waitForSelector('.toast:has-text("密码不对")'); await p.fill('#ep [name=password]', 'brand-new-7'); await p.click('#mf .btn'); await p.waitForSelector('#ec [name=code]');
+});
+test('更新完输出收成一行，点开才看；失败的直接摊开', async (t) => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'upd-')); t.after(() => rmSync(dir, { recursive: true, force: true })); const say = (state) => writeFileSync(path.join(dir, 'state'), JSON.stringify({ state, at: Date.now() - 60000, from: '2026.12.29-aaaaaaa', to: '2026.12.29-bbbbbbb' })); writeFileSync(path.join(dir, 'ready'), ''); writeFileSync(path.join(dir, 'log'), '一行输出\n'.repeat(80)); say('ok');
+  const s = await boot(t, { context: DESK, app: { updateDir: dir, fetcher: async () => ({ ok: true, json: async () => ({ tag_name: 'v2099.01.01-abc1234', body: '- **新的**：东西' }) }) } }), p = await s.adminPage('#/settings/update', DESK); await p.waitForSelector('.upd-last'); await nap(500); assert.equal(await p.isVisible('.upd-log'), false); assert.match(await p.textContent('.upd-last summary'), /更新成功.*aaaaaaa → .*bbbbbbb/); if (process.env.SHOTS) await p.screenshot({ path: process.env.SHOTS + '/upd.png' }); await p.click('.upd-last summary'); assert.ok(await p.isVisible('.upd-log'));
+  say('fail'); await p.reload(); await p.waitForSelector('.upd-last'); await nap(400); assert.ok(await p.isVisible('.upd-log'), '没成功的要一眼看到原因');
+});

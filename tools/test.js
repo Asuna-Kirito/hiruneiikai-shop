@@ -9,7 +9,7 @@ const changed = [...new Set([...git('diff', '--name-only', arg('--since') || 'HE
 const MAP = [
   [/js\/(layout|fmtbox|typed|snap|widgets)|lib\/(fmt|place|apart)|js\/home\/|home\.css|library\.css/, ['adapt', 'editor', 'v6', 'home', 'fit']], [/lib\/(motion|scene|site)|chrome\.css|base\.css/, ['home', 'fit', 'overlap', 'look']],
   [/posts|news|flash|article/, ['notice', 'new', 'desk', 'home']], [/js\/(products|sortable|upload|pics|library)|catalog|admin-goods/, ['goods', 'admin', 'new', 'v6']], [/js\/events|domain\/events/, ['goods', 'notice', 'admin']],
-  [/js\/shop\/|lib\/goods|shop\.css|cart\.css|ticket\.css|routes\/public|pricing/, ['shop', 'order', 'weak', 'goods']], [/js\/(orders|away|stats)|domain\/order|admin-orders/, ['order', 'desk', 'goods']], [/js\/(users|me|login|reset)|account|domain\/users/, ['admin', 'goods']],
+  [/js\/shop\/|lib\/goods|shop\.css|cart\.css|ticket\.css|routes\/public|pricing/, ['shop', 'order', 'weak', 'goods']], [/js\/(orders|away|stats)|domain\/order|admin-orders/, ['order', 'desk', 'goods']], [/js\/(users|me|login|reset)|account|domain\/users/, ['admin', 'account', 'goods']],
   [/poster|qr/, ['qr']], [/private\/js\/(core|main|settings|backup|update|home)|admin\.css|panel\.css|live|app\.js/, ['admin']], [/sw\.js|assets|pages\.js/, ['weak', 'home']],
 ];
 const want = process.argv.includes('--all') ? E2E : [...new Set([...changed.flatMap((f) => MAP.filter(([re]) => re.test(f)).flatMap((x) => x[1])), ...changed.map((f) => /^test\/e2e\/(\w+)\.test\.js$/.exec(f)?.[1])])].filter((x) => E2E.includes(x));

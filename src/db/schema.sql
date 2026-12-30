@@ -163,6 +163,7 @@ CREATE TABLE IF NOT EXISTS users (
   expires_at INTEGER NOT NULL DEFAULT 0,                   -- 临时账号到期时间，0 = 长期
   must_change INTEGER NOT NULL DEFAULT 0,                  -- 还在用装好时的初始密码：改掉之前什么都不能做
   nudge      INTEGER NOT NULL DEFAULT 0,                   -- 用的是别人给的随机密码：提醒一次改掉，可以不改
+  team       TEXT    NOT NULL DEFAULT '',                  -- 分在哪一组，只是方便管理，和权限无关
   created_at INTEGER NOT NULL,
   login_at   INTEGER NOT NULL DEFAULT 0
 );

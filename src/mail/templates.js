@@ -53,6 +53,7 @@ export function orderMail(o, who, changed = false, lang = 'zh-CN', tx = (s) => s
 }
 export const findMail = (code, who, lang) => { const t = of(lang); return { subject: head(who, `${t.verify} ${code}`, t), text: letter(who, [t.find + '\n' + code, t.ttl + '\n' + t.ignore, t.auto], t) }; };
 export const emailMail = (code, u, who) => ({ subject: head(who, `验证码 ${code}`), text: letter(who, [`您正在将本邮箱设为后台账号 ${u.username} 的找回邮箱，验证码为：\n${code}`, '验证码在 30 分钟内有效。绑定后，可用本邮箱登录后台、重设密码。', '如非您本人操作，请忽略本邮件，账号不会有任何变化。', L['zh-CN'].auto]) });
+export const passMail = (code, u, who) => ({ subject: head(who, `验证码 ${code}`), text: letter(who, [`您正在修改后台账号 ${u.username} 的登录密码，验证码为：\n${code}`, '验证码在 30 分钟内有效。修改后，其他设备上的登录将全部失效。', '如非您本人操作，说明有人正在使用您已登录的后台。请忽略本邮件，密码不会改变，并尽快在「我的」里退出其他设备。', L['zh-CN'].auto]) });
 export const resetMail = (u, link, who) => ({ subject: head(who, '重设后台密码'), text: letter(who, [`我们收到了重设后台账号 ${u.username} 密码的申请。请打开下方链接设置新密码：\n${link}`, '链接在 30 分钟内有效，且只能使用一次。重设后，该账号在其他设备上的登录将全部失效。', '如非您本人操作，请忽略本邮件，密码不会改变。', L['zh-CN'].auto]) });
 export const testMail = (who) => ({ subject: head(who, '邮件服务测试'), text: letter(who, ['本邮件用于确认网站的邮件服务已正确配置。收到本邮件即表示发信正常。', L['zh-CN'].auto]) });
 

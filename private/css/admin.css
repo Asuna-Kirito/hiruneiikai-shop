@@ -259,3 +259,7 @@ dd { margin: 0; } .f select { display: block; width: 100%; min-height: 46px; pad
 .byday-b h2 small { margin-left: 12px; font: 13px/1 sans-serif; color: var(--mute); }
 /* 账号：在不在线 */
 .lamp { flex: none; width: 11px; height: 11px; border-radius: 50%; background: #c3cbe2; } .lamp.on { background: #1f9d66; box-shadow: 0 0 0 4px rgb(31 157 102 / .18); } .lamp.no { background: #d6246e; } .st-u.on { color: #147a4d; font-weight: 700; } .st-u.no { color: var(--rose); font-weight: 600; } .lnk { margin-left: 12px; color: var(--rose); font-size: 14px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; } .people header b small { margin-left: 8px; padding: 1px 7px; background: #eef5ff; font: 12px/1.6 sans-serif; } #uf { align-items: center; }
+/* 更新页：跑完就收成一行 */
+#upd { max-width: 860px; } .upd-last > summary, .upd-now > summary { cursor: pointer; list-style: none; } .upd-last > summary .i, .upd-now > summary .i { width: 20px; transition: rotate .2s; } details[open] > summary > .i { rotate: 180deg; } .upd-now { margin-top: 14px; } .upd-now > summary { display: flex; align-items: center; gap: 8px; min-height: 44px; font-weight: 600; }
+/* 账号分组 */
+.people .pgrp { grid-column: 1 / -1; border: 2px solid var(--line); } .people .box { position: relative; } .people .grip { width: 28px; height: 34px; margin: -4px -4px -4px -10px; } .people .lift { z-index: 6; }

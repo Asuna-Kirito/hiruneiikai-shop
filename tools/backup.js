@@ -2,8 +2,9 @@
 // 图片用硬链接，不重复占空间。隔几天一次、留几份，在后台「备份」里设。
 //   node tools/backup.js          马上备份
 //   node tools/backup.js --auto   到日子了才备份（定时任务用）
+//   node tools/backup.js --before-update   更新前存的。只留最近两份，不占上面那些的份数，更新得勤也不会把老的挤掉
 import { DatabaseSync } from 'node:sqlite';
-import { copyFileSync, existsSync, linkSync, mkdirSync, readdirSync, renameSync, rmSync, statSync } from 'node:fs';
+import { copyFileSync, existsSync, linkSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { dbUrl } from '../src/db/url.js';
@@ -13,15 +14,17 @@ import { connect, dump, pointer } from '../src/db/transfer.js';
 const root = fileURLToPath(new URL('..', import.meta.url));
 if (existsSync(path.join(root, '.env'))) process.loadEnvFile(path.join(root, '.env'));
 const data = path.resolve(root, process.env.DATA_DIR || './data'), dir = path.resolve(root, process.env.BACKUP_DIR || './backups');
+const why = process.argv.includes('--before-update') ? 'update' : process.argv.includes('--auto') ? 'auto' : 'hand', UPDATES = 2;
 const tmp = path.join(dir, '.tmp-' + process.pid);
 try {
   mkdirSync(dir, { recursive: true });
   const all = () => readdirSync(dir).filter((d) => /^\d{4}-\d\d-\d\dT/.test(d)).sort();
+  const whyOf = (d) => { try { return readFileSync(path.join(dir, d, 'why'), 'utf8').trim(); } catch { return ''; } }, same = (d) => (whyOf(d) === 'update') === (why === 'update');
   for (const d of readdirSync(dir)) if (d.startsWith('.tmp') && Date.now() - statSync(path.join(dir, d)).mtimeMs > 36e5) rmSync(path.join(dir, d), { recursive: true, force: true }); // 上次断在半路的
   const url = dbUrl(), file = path.join(data, 'shop.db'), db = openReader(file, url);
   let set = {}; try { set = JSON.parse(db.get("SELECT data FROM config WHERE k='backup'")?.data || '{}'); } catch { /* 很老的库没有这张表 */ }
   db.close();
-  const { every = 7, keep = 2 } = set, last = all().at(-1), at = last ? Date.parse(last.replace(/T(\d\d)-(\d\d)-(\d\d)-(\d+)Z/, 'T$1:$2:$3.$4Z')) : 0;
+  const { every = 7, keep = 2 } = set, last = all().filter((d) => whyOf(d) !== 'update').at(-1), at = last ? Date.parse(last.replace(/T(\d\d)-(\d\d)-(\d\d)-(\d+)Z/, 'T$1:$2:$3.$4Z')) : 0;
   if (process.argv.includes('--auto') && (!every || Date.now() - at < every * 864e5 - 2 * 36e5)) { console.log('还没到时间'); process.exit(0); }
   mkdirSync(path.join(tmp, 'uploads'), { recursive: true });
   if (url) { const c = await connect(url, pointer(data)); try { await dump(c, path.join(tmp, 'shop.db')); } finally { await c.end(); } } // MariaDB 也存成 SQLite 文件：一份就是一个文件，哪种装法都能恢复
@@ -36,9 +39,10 @@ try {
       try { linkSync(from, to); } catch { try { copyFileSync(from, to); } catch (e) { if (e.code !== 'ENOENT') throw e; } } // 不同磁盘不能硬链接；刚好被删掉的图跳过
     }
   }
+  writeFileSync(path.join(tmp, 'why'), why);
   const out = path.join(dir, new Date().toISOString().replace(/[:.]/g, '-'));
   renameSync(tmp, out); // 全部成功才改成正式名字，中途失败不会留下假备份
-  for (const d of all().slice(0, -Math.max(1, keep))) rmSync(path.join(dir, d), { recursive: true, force: true }); // 新的存好了才删旧的
+  for (const d of all().filter(same).slice(0, -(why === 'update' ? UPDATES : Math.max(1, keep)))) rmSync(path.join(dir, d), { recursive: true, force: true }); // 新的存好了才删旧的
   console.log('已备份到', out);
 } catch (e) {
   rmSync(tmp, { recursive: true, force: true });

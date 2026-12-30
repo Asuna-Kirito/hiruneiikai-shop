@@ -1,7 +1,7 @@
 /* 备份、导出全部数据、导入全部数据。只有超级管理员能用 */
 import { execFile } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { appendFile, mkdir, readdir, rm, stat, statfs } from 'node:fs/promises';
+import { appendFile, mkdir, readdir, readFile, rm, stat, statfs } from 'node:fs/promises';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -25,10 +25,10 @@ export function adminBackupRoutes({ r, root, dataDir, backupDir, users, settings
 
   r.add('GET', '/api/admin/backup', async () => {
     const list = [];
-    for (const d of (await readdir(backupDir).catch(() => [])).filter((x) => NAME.test(x)).sort().reverse()) { if (!sizes.has(d)) sizes.set(d, await size(path.join(backupDir, d))); list.push({ name: d, at: when(d), size: sizes.get(d) }); }
+    for (const d of (await readdir(backupDir).catch(() => [])).filter((x) => NAME.test(x)).sort().reverse()) { if (!sizes.has(d)) sizes.set(d, await size(path.join(backupDir, d))); list.push({ name: d, at: when(d), size: sizes.get(d), why: await readFile(path.join(backupDir, d, 'why'), 'utf8').then((x) => (['update', 'auto', 'hand'].includes(x.trim()) ? x.trim() : ''), () => '') }); }
     for (const k of sizes.keys()) if (!list.some((x) => x.name === k)) sizes.delete(k);
     const disk = await statfs(dataDir).catch(() => null), { every, keep } = settings.getBackup(), before = olds(dataDir).at(-1);
-    return { list, every, keep, next: every && list[0] ? list[0].at + every * 864e5 : 0, running: !!running, data: await size(path.join(dataDir, 'uploads')) + (db.size ? db.size() : await stat(path.join(dataDir, 'shop.db')).then((x) => x.size, () => 0)), free: disk ? disk.bavail * disk.bsize : 0, restore: got, undo: before ? Number(before.slice(7)) : 0 };
+    return { list, every, keep, next: every ? (list.find((x) => x.why !== 'update')?.at ?? Date.now() - every * 864e5) + every * 864e5 : 0, running: !!running, data: await size(path.join(dataDir, 'uploads')) + (db.size ? db.size() : await stat(path.join(dataDir, 'shop.db')).then((x) => x.size, () => 0)), free: disk ? disk.bavail * disk.bsize : 0, restore: got, undo: before ? Number(before.slice(7)) : 0 };
   }, 'super');
   r.add('PUT', '/api/admin/backup', async ({ req }) => { const b = settings.saveBackup(await readJson(req)); audit(req, '修改自动备份', b.every ? `每 ${b.every} 天一次，留 ${b.keep} 份` : '关闭'); return b; }, 'super');
   r.add('POST', '/api/admin/backup', async ({ req }) => { try { await backup(false); } catch (e) { faults.add('备份失败', e.message); throw new HttpError(500, 'BACKUP_FAILED', '备份没成功：' + e.message); } audit(req, '立即备份'); return { ok: true }; }, 'super');

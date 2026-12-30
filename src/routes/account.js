@@ -3,7 +3,7 @@ import { PRI } from '../mail/mailer.js';
 import { bad, HttpError, readJson } from '../lib/http.js';
 import { sendJson } from '../lib/send.js';
 import { INVITE_TTL, RESET_TTL } from '../domain/users.js';
-import { emailMail, resetMail } from '../mail/templates.js';
+import { emailMail, passMail, resetMail } from '../mail/templates.js';
 import { email as checkEmail } from '../lib/validate.js';
 
 const MIN = 60000, HOUR = 60 * MIN;
@@ -55,13 +55,21 @@ export function accountRoutes({ r, users, adm, limiter, mailer, settings, secure
   });
 
   /* ---------- 我的账号 ---------- */
-  r.add('GET', '/api/admin/me', ({ req }) => ({ user: me(req.user), sessions: users.sessions(req.user) }), 'staff');
+  r.add('GET', '/api/admin/me', ({ req }) => ({ user: me(req.user), sessions: users.sessions(req.user), mail: mailer.ready() }), 'staff');
   r.add('PUT', '/api/admin/me', async ({ req }) => { const b = await readJson(req); if (b.username !== undefined && b.username !== req.user.username) { users.setUsername(req.user.id, b.username); audit(req, '改登录名', String(b.username)); } users.setName(req.user.id, b.name); return { ok: true }; }, 'staff');
   r.add('POST', '/api/admin/me/nudged', ({ req }) => { users.nudged(req.user.id); return { ok: true }; }, 'staff');
-  r.add('PUT', '/api/admin/me/password', async ({ req }) => { const b = await readJson(req); const out = await users.changePassword(req.user, b.old, b.password); adm.prune(users.alive); audit(req, '改密码'); return out; }, 'staff');
+  r.add('PUT', '/api/admin/me/password', async ({ req }) => { const b = await readJson(req); const out = await (b.code !== undefined ? users.changeByCode(req.user, b.code, b.password) : users.changePassword(req.user, b.old, b.password)); adm.prune(users.alive); audit(req, '改密码'); return out; }, 'staff');
+  /** 忘了现在的密码：往绑定的邮箱发验证码。发到哪由库里的邮箱定，不听请求里的 */
+  r.add('POST', '/api/admin/me/password/code', async ({ req }) => {
+    const u = req.user; if (!u.email || !mailer.ready()) throw new HttpError(409, 'NO_MAIL', '没有能收验证码的邮箱');
+    limiter.take('pwcode-1:' + u.id, 1, MIN, '刚发过，一分钟后再试'); limiter.take('pwcode:' + u.id, 5, HOUR);
+    mailer.queue(u.email, passMail(users.issueCode('pw', String(u.id), u.email), u, mailer.who()), { ttl: RESET_TTL, pri: PRI.code }); audit(req, '要改密码的验证码'); return { sent: true };
+  }, 'staff');
+  /** 已经绑了邮箱的，要换得先输现在的密码：不然谁碰到一台没锁屏的电脑，都能换成自己的邮箱再重设密码 */
   r.add('PUT', '/api/admin/me/email', async ({ req }) => {
-    const mail = checkEmail((await readJson(req)).email, { required: false });
+    const b = await readJson(req), mail = checkEmail(b.email, { required: false });
     if (mail === req.user.email) return { done: true };
+    if (req.user.email) await users.confirm(req.user, b.password);
     if (!mail || !mailer.ready()) { users.setEmail(req.user.id, mail); audit(req, '改邮箱'); return { done: true }; }
     sendCode(req.user, mail);
     return { done: false };
@@ -80,6 +88,10 @@ export function accountRoutes({ r, users, adm, limiter, mailer, settings, secure
   const prune = () => adm.prune(users.alive), one = (req, id) => { const u = users.list().find((x) => x.id === Number(id)); if (!u) throw new HttpError(404, 'USER_NOT_FOUND', '账号不存在'); guard(req, u.role); return u; };
   r.add('GET', '/api/admin/users/:id/devices', ({ req, params }) => ({ devices: users.sessions({ id: one(req, params.id).id }).map(({ agent, createdAt, seenAt }) => ({ agent, createdAt, seenAt })) }), 'admin');
   r.add('POST', '/api/admin/users/:id/kick', ({ req, params }) => { const u = one(req, params.id); if (u.id === req.user.id) throw bad('自己的在「我的」里退出'); const kicked = users.kick(u.id); prune(); audit(req, '让人下线', u.username); return { kicked }; }, 'admin');
+  r.add('POST', '/api/admin/users/bulk', async ({ req }) => {
+    const b = await readJson(req); if (!Array.isArray(b.ids) || !b.ids.length || b.ids.length > 200) throw bad('一次最多改 200 个'); const l = [...new Set(b.ids)].map((id) => one(req, id));
+    const count = users.bulk(l.map((u) => u.id), b, req.user.id); prune(); audit(req, '批量改账号', `${{ team: `分组改成「${b.value || '没分组'}」`, expires: b.value ? `用到 ${b.value}` : '改成长期', disabled: b.value ? '停用' : '启用', kick: '下线', events: '安排展会' }[b.do]}：${l.map((u) => u.username).join('、')}`); return { count };
+  }, 'admin');
   r.add('PATCH', '/api/admin/users/:id', async ({ req, params }) => { const u = one(req, params.id), { disabled } = await readJson(req); if (u.id === req.user.id) throw bad('不能停用自己'); const user = users.setDisabled(u.id, disabled); prune(); audit(req, disabled ? '停用账号' : '启用账号', u.username); return { user }; }, 'admin');
   r.add('POST', '/api/admin/users', async ({ req }) => { const b = await readJson(req); guard(req, b.role); const user = users.save(null, b); audit(req, '新建账号', user.username); const password = await users.givePassword(user.id); return { user, password, link: invite(user.id, INVITE_TTL) }; }, 'admin'); // 密码和链接二选一：用了一个，另一个作废
   r.add('POST', '/api/admin/users/:id/password', async ({ req, params }) => {

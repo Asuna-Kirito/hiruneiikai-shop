@@ -24,19 +24,26 @@ export async function pageMe() {
   try { r = await api('GET', '/api/admin/me'); } catch (e) { return fail(e); }
   if (route().a !== 'me') return;
   ctx.me = r.user;
-  put(view, html`<div class="head"><h1>我的账号</h1><button class="btn soft sm" data-act="logout">${icon('exit')}退出</button></div><div class="duo"><section><h2>资料</h2><form id="mf">${field('登录名', input('username', r.user.username, 'maxlength="30" autocomplete="username" autocapitalize="off" spellcheck="false" required'), '字母、数字，登录时用')}${field('名字', input('name', r.user.name, 'maxlength="20"'))}${field('邮箱', input('email', r.user.email, 'type="email" maxlength="100" autocomplete="email"'), r.user.email ? '用来登录、找回密码' : '还没填。用来登录、找回密码，忘了密码全靠它')}<div id="ec"></div><button class="btn">保存</button></form></section>
-    <section><h2>改密码</h2><form id="pf">${field('现在的密码', input('old', '', 'type="password" autocomplete="current-password" required'))}${field('新密码', input('password', '', 'type="password" autocomplete="new-password" minlength="8" required'), '至少 8 位。改完后其他设备会退出登录')}${!r.user.email && mailField()}<button class="btn">改密码</button></form></section>
+  put(view, html`<div class="head"><h1>我的账号</h1><button class="btn soft sm" data-act="logout">${icon('exit')}退出</button></div><div class="duo"><section><h2>资料</h2><form id="mf">${field('登录名', input('username', r.user.username, 'maxlength="30" autocomplete="username" autocapitalize="off" spellcheck="false" required'), '字母、数字，登录时用')}${field('名字', input('name', r.user.name, 'maxlength="20"'))}${field('邮箱', input('email', r.user.email, 'type="email" maxlength="100" autocomplete="email"'), r.user.email ? '用来登录、找回密码' : '还没填。用来登录、找回密码，忘了密码全靠它')}<div id="ep"></div><div id="ec"></div><button class="btn">保存</button></form></section>
+    <section><h2>改密码</h2><form id="pf"><div id="po">${field('现在的密码', input('old', '', 'type="password" autocomplete="current-password" required'))}<button type="button" class="lost" id="pl">忘了现在的密码</button></div>${field('新密码', input('password', '', 'type="password" autocomplete="new-password" minlength="8" required'), '至少 8 位。改完后其他设备会退出登录')}${!r.user.email && mailField()}<button class="btn">改密码</button></form></section>
     <section><h2>登录中的设备</h2><ul class="kvs">${r.sessions.map((s) => html`<li><span>${ua(s.agent)}</span><span>${s.current ? '这台' : when(s.seenAt).slice(5)}</span></li>`)}</ul>${r.sessions.length > 1 && html`<button class="btn soft sm" data-act="kick" style="margin-top:12px">退出其他设备</button>`}</section></div>`);
+  /* 换掉已经绑好的邮箱，要先输现在的密码 */
+  $('#mf [name=email]').oninput = (e) => { const need = !!r.user.email && e.target.value.trim().toLowerCase() !== r.user.email, on = !!$('#ep input'); if (need !== on) put($('#ep'), need && field('现在的密码', input('password', '', 'type="password" autocomplete="current-password" required'), '换邮箱要确认是你本人')); };
+  $('#pl').onclick = (e) => busy(e.currentTarget, async () => {
+    if (!r.user.email || !r.mail) return void popup('doc', html`<h2>忘了现在的密码</h2>${!r.user.email ? html`<p>你还没绑邮箱，收不了验证码。</p>` : html`<p>网站还没开通邮箱服务，发不了验证码。</p>`}<p class="mute">${r.user.role === 'super' ? '请另一位超级管理员在「账号」里给你重置。只有你一个的话，在服务器上运行 sudo shop-update --reset-password' : '请超级管理员在「账号」里给你重置密码。'}</p>`);
+    try { await api('POST', '/api/admin/me/password/code', {}); } catch (x) { return fail(x); }
+    put($('#po'), html`${field('验证码', input('code', '', 'inputmode="numeric" maxlength="6" autocomplete="one-time-code" required'), `已发到 ${r.user.email}，30 分钟内有效`)}<button type="button" class="lost" id="pb">想起来了，用现在的密码</button>`); $('#pf [name=code]').focus(); $('#pb').onclick = () => pageMe();
+  });
   $('#mf').onsubmit = (e) => { e.preventDefault(); const f = e.target; busy($('.btn', f), async () => {
     try {
       if (f.code) { await api('POST', '/api/admin/me/email/code', { code: f.code.value }); toast('邮箱已绑定'); return pageMe(); }
       await api('PUT', '/api/admin/me', { username: f.username.value.trim(), name: f.name.value });
-      const { done } = await api('PUT', '/api/admin/me/email', { email: f.email.value });
+      const { done } = await api('PUT', '/api/admin/me/email', { email: f.email.value, password: f.password?.value });
       if (done) { toast('已保存'); return pageMe(); }
       put($('#ec'), field('验证码', input('code', '', 'inputmode="numeric" maxlength="6" autocomplete="one-time-code" required'), `已发到 ${f.email.value}，30 分钟内有效`)); f.code.focus();
     } catch (x) { fail(x); }
   }); };
-  $('#pf').onsubmit = (e) => { e.preventDefault(); const f = e.target; busy($('.btn', f), async () => { try { if (!(await bindMail(f))) return; await api('PUT', '/api/admin/me/password', { old: f.old.value, password: f.password.value }); toast('密码已改'); await pageMe(); } catch (x) { fail(x); } }); };
+  $('#pf').onsubmit = (e) => { e.preventDefault(); const f = e.target; busy($('.btn', f), async () => { try { if (!(await bindMail(f))) return; await api('PUT', '/api/admin/me/password', { ...(f.code && !f.old ? { code: f.code.value } : { old: f.old.value }), password: f.password.value }); toast('密码已改，其他设备都退出了'); await pageMe(); } catch (x) { fail(x); } }); };
 }
 /** 初始密码：不改完什么都做不了，改完用新密码重新登录 */
 export function forceChange(user) {

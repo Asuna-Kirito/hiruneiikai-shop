@@ -34,7 +34,7 @@ export function createUsers(db, { envUser, envPassword, limiter, salt, forceChan
   const secret = (s) => createHmac('sha256', salt).update(s).digest('base64url');
   const row = (id) => isId(id) && db.get('SELECT * FROM users WHERE id=?', id);
   const eventsOf = (id) => db.all('SELECT event_id FROM user_events WHERE user_id=?', id).map((r) => r.event_id);
-  const view = (u) => ({ id: u.id, username: u.username, name: u.name, email: u.email, role: u.role === 'staff' && u.lead ? 'lead' : u.role, disabled: !!u.disabled, expiresOn: u.expires_at ? new Date(u.expires_at + 288e5 - 1).toISOString().slice(0, 10) : '', ready: !!u.password, mustChange: !!u.must_change, nudge: !!u.nudge, createdAt: u.created_at, loginAt: u.login_at, events: u.role === 'staff' ? eventsOf(u.id) : null });
+  const view = (u) => ({ id: u.id, username: u.username, name: u.name, email: u.email, role: u.role === 'staff' && u.lead ? 'lead' : u.role, disabled: !!u.disabled, expiresOn: u.expires_at ? new Date(u.expires_at + 288e5 - 1).toISOString().slice(0, 10) : '', ready: !!u.password, mustChange: !!u.must_change, nudge: !!u.nudge, createdAt: u.created_at, loginAt: u.login_at, team: u.team, events: u.role === 'staff' ? eventsOf(u.id) : null });
   const must = (id) => { const u = row(id); if (!u) throw new HttpError(404, 'USER_NOT_FOUND', '账号不存在'); return u; };
 
   /* .env 里的密码只用来建第一个超级管理员；之后改了它再重启，等于把超级管理员的密码重置成新的（忘记密码时的后路） */
@@ -168,26 +168,35 @@ export function createUsers(db, { envUser, envPassword, limiter, salt, forceChan
     const evs = local ? [...new Set(Array.isArray(b.events) ? b.events : [])] : [];
     if (!evs.every((e) => isId(e) && db.get("SELECT 1 FROM events WHERE id=? AND status<>'deleted'", e))) throw bad('展会不正确');
     if (local && !evs.length) throw bad('至少要选一场展会');
+    const team = b.team === undefined ? (id ? must(id).team : '') : text(b.team, '分组', 12);
     return db.tx(() => {
       if (db.get('SELECT 1 FROM users WHERE username=? AND id<>?', username, id || 0)) throw bad('这个登录名有人用了');
       if (mail && db.get('SELECT 1 FROM users WHERE email=? AND id<>?', mail, id || 0)) throw bad('这个邮箱有人用了');
       const disabled = b.disabled === true ? 1 : 0;
       if (id) {
         const u = must(id);
-        db.run('UPDATE users SET username=?, name=?, email=?, role=?, lead=?, expires_at=?, disabled=? WHERE id=?', username, name, mail, role, lead, until, disabled, id);
+        db.run('UPDATE users SET username=?, name=?, email=?, role=?, lead=?, expires_at=?, disabled=?, team=? WHERE id=?', username, name, mail, role, lead, until, disabled, team, id);
         if (u.role === 'super' && !u.disabled && u.password && !supers()) throw new HttpError(409, 'LAST_SUPER', '至少留一个能登录的超级管理员');
         if (disabled || u.role !== role || u.lead !== lead) db.run('DELETE FROM sessions WHERE user_id=?', id);
-      } else id = Number(db.run('INSERT INTO users(username,name,email,role,lead,expires_at,created_at) VALUES(?,?,?,?,?,?,?)', username, name, mail, role, lead, until, Date.now()).lastInsertRowid);
+      } else id = Number(db.run('INSERT INTO users(username,name,email,role,lead,expires_at,team,created_at) VALUES(?,?,?,?,?,?,?,?)', username, name, mail, role, lead, until, team, Date.now()).lastInsertRowid);
       db.run('DELETE FROM user_events WHERE user_id=?', id);
       for (const e of evs) db.run('INSERT INTO user_events(user_id,event_id) VALUES(?,?)', id, e);
       return view(row(id));
     });
   }
+  /** 一次改几个人：分组、负责的展会、到期日、停用、下线。me 是自己，停用和下线碰不到自己。返回真正改了几个 */
+  function bulk(ids, b, me) {
+    const team = b.do === 'team' ? text(b.value, '分组', 12) : '', until = b.do === 'expires' && b.value ? dayEnd(date(b.value, '到期日期')) : 0, evs = b.do === 'events' ? [...new Set(Array.isArray(b.value) ? b.value : [])] : [];
+    if (b.do === 'events' && (!evs.length || !evs.every((e) => isId(e) && db.get("SELECT 1 FROM events WHERE id=? AND status<>'deleted'", e)))) throw bad('至少要选一场展会');
+    const DO = { team: (u) => db.run('UPDATE users SET team=? WHERE id=?', team, u.id), expires: (u) => u.role !== 'super' && db.run('UPDATE users SET expires_at=? WHERE id=?', until, u.id), disabled: (u) => u.id !== me && setDisabled(u.id, b.value), kick: (u) => u.id !== me && kick(u.id) > 0,
+      events: (u) => { if (u.role !== 'staff') return false; db.run('DELETE FROM user_events WHERE user_id=?', u.id); for (const e of evs) db.run('INSERT INTO user_events(user_id,event_id) VALUES(?,?)', u.id, e); return true; } }[Object.hasOwn({ team: 1, expires: 1, disabled: 1, kick: 1, events: 1 }, b.do) ? b.do : '']; if (!DO) throw bad('不认识的操作');
+    return db.tx(() => ids.map(must).filter((u) => DO(u)).length);
+  }
   const remove = (id) => db.tx(() => {
     const u = must(id);
     db.run('DELETE FROM users WHERE id=?', id);
     if (u.role === 'super' && !supers()) throw new HttpError(409, 'LAST_SUPER', '至少留一个能登录的超级管理员');
-    db.run("DELETE FROM tokens WHERE kind IN ('password','email') AND subject=?", String(id));
+    db.run("DELETE FROM tokens WHERE kind IN ('password','email','pw') AND subject=?", String(id));
     return view(u);
   });
   async function changePassword(me, old, pw) {
@@ -196,6 +205,11 @@ export function createUsers(db, { envUser, envPassword, limiter, salt, forceChan
     if (!(await verify(String(old ?? '').slice(0, 200), u.password))) throw new HttpError(400, 'BAD_PASSWORD', '现在的密码不对');
     limiter.undo(key);
     if (old === pw) throw bad('新密码和现在的一样，换一个');
+    return putPassword(me, u, pw);
+  }
+  /** 忘了现在的密码：用发到绑定邮箱的验证码代替。先看新密码行不行，不白白用掉验证码 */
+  async function changeByCode(me, code, pw) { const u = must(me.id); checkPassword(pw, u); if (!u.email || useCode('pw', String(u.id), code) !== u.email) throw bad('邮箱改过了，重新获取验证码'); limiter.clear('pw:' + u.id); return putPassword(me, u, pw); }
+  async function putPassword(me, u, pw) {
     const next = await hash(checkPassword(pw, u));
     db.run('UPDATE users SET password=?, must_change=0, nudge=0 WHERE id=?', next, u.id);
     db.run("DELETE FROM tokens WHERE kind='password' AND subject=?", String(u.id));
@@ -235,5 +249,5 @@ export function createUsers(db, { envUser, envPassword, limiter, salt, forceChan
   }
   const byEmail = (e) => db.get("SELECT * FROM users WHERE email<>'' AND email=? AND disabled=0", e);
   const sweep = () => { const n = Date.now(); db.run('DELETE FROM sessions WHERE expires_at<?', n); db.run('DELETE FROM tokens WHERE expires_at<?', n); };
-  return { confirm, login, check, logout, cookie, deviceCookie, sessions, alive, kick, doings, setDisabled, kickOthers, passwordLink, readLink, useLink, issueCode, useCode, list, save, remove, changePassword, givePassword, nudged, setUsername, setName, setEmail, freeEmail, byEmail, sweep };
+  return { confirm, login, check, logout, cookie, deviceCookie, sessions, alive, kick, doings, setDisabled, kickOthers, passwordLink, readLink, useLink, issueCode, useCode, list, save, remove, bulk, changePassword, changeByCode, givePassword, nudged, setUsername, setName, setEmail, freeEmail, byEmail, sweep };
 }

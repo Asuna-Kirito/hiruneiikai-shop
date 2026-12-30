@@ -315,7 +315,7 @@ if have setfacl; then setfacl -b -k "$DIR" "$DIR/data" "$DIR/backups" 2>/dev/nul
 FIRST=0; [ -f "$DIR/server.js" ] || FIRST=1
 if [ "$FIRST" = 0 ]; then
   say "更新前先备份数据"
-  app_node tools/backup.js >/dev/null || warn "备份没成功，继续更新"
+  app_node tools/backup.js --before-update >/dev/null || warn "备份没成功，继续更新"
   if [ "$WAS" = docker ]; then docker tag hiruneiikai-shop hiruneiikai-shop:old 2>/dev/null || true; fi
   if [ "$WAS" != "$MODE" ]; then # 换一种装法：数据、密码、证书都接着用
     say "从${WAS/host/直接安装}换成${MODE/host/直接安装}"

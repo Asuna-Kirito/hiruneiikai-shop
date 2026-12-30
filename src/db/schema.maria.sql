@@ -39,7 +39,7 @@ CREATE TABLE posts (
 CREATE TABLE config (k VARCHAR(64) PRIMARY KEY, data LONGTEXT NOT NULL);
 CREATE TABLE meta (k VARCHAR(64) PRIMARY KEY, v TEXT NOT NULL);
 CREATE TABLE users (
-  id BIGINT AUTO_INCREMENT PRIMARY KEY, username VARCHAR(190) COLLATE utf8mb4_general_nopad_ci NOT NULL, name TEXT NOT NULL DEFAULT '', email VARCHAR(254) COLLATE utf8mb4_general_nopad_ci NOT NULL DEFAULT '', role VARCHAR(16) NOT NULL CHECK (role IN ('super','admin','staff')), password TEXT NOT NULL DEFAULT '', disabled BIGINT NOT NULL DEFAULT 0, `lead` BIGINT NOT NULL DEFAULT 0, expires_at BIGINT NOT NULL DEFAULT 0, must_change BIGINT NOT NULL DEFAULT 0, nudge BIGINT NOT NULL DEFAULT 0, created_at BIGINT NOT NULL, login_at BIGINT NOT NULL DEFAULT 0,
+  id BIGINT AUTO_INCREMENT PRIMARY KEY, username VARCHAR(190) COLLATE utf8mb4_general_nopad_ci NOT NULL, name TEXT NOT NULL DEFAULT '', email VARCHAR(254) COLLATE utf8mb4_general_nopad_ci NOT NULL DEFAULT '', role VARCHAR(16) NOT NULL CHECK (role IN ('super','admin','staff')), password TEXT NOT NULL DEFAULT '', disabled BIGINT NOT NULL DEFAULT 0, `lead` BIGINT NOT NULL DEFAULT 0, expires_at BIGINT NOT NULL DEFAULT 0, must_change BIGINT NOT NULL DEFAULT 0, nudge BIGINT NOT NULL DEFAULT 0, team VARCHAR(64) NOT NULL DEFAULT '', created_at BIGINT NOT NULL, login_at BIGINT NOT NULL DEFAULT 0,
   mail_key VARCHAR(254) COLLATE utf8mb4_general_nopad_ci AS (NULLIF(email, '')) PERSISTENT INVISIBLE, UNIQUE KEY ux_users_name (username), UNIQUE KEY ux_users_email (mail_key)
 );
 CREATE TABLE user_events (user_id BIGINT NOT NULL, event_id BIGINT NOT NULL, PRIMARY KEY (user_id, event_id), CONSTRAINT fk_ue_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE, CONSTRAINT fk_ue_event FOREIGN KEY (event_id) REFERENCES events(id));

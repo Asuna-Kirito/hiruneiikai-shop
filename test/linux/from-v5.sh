@@ -33,6 +33,9 @@ for MODE in host docker; do
   F=$(req POST /api/admin/folders '{"name":"夏日"}' | grep -o '"id":[0-9]*' | head -1 | cut -d: -f2); req POST /api/admin/media/move "{\"names\":[\"${IMG##*/}\"],\"folder\":$F}" | grep >/dev/null '"n":1'; req GET "/api/admin/media?folder=$F" | grep >/dev/null mine.png; req GET /api/admin/system | grep -o '"db":"[a-z]*"'
   PIDS="$(pgrep -f 'nginx: worker' | sort | tr '\n' ' ')"; [ -n "$PIDS" ]; sudo --preserve-env=SHOP_BASE shop-update --force >"$W/4.txt" 2>&1 || { tail -40 "$W/4.txt"; exit 1; }; up; grep 不用重载 "$W/4.txt"; [ "$PIDS" = "$(pgrep -f 'nginx: worker' | sort | tr '\n' ' ')" ]; echo "✓ Nginx 没被碰，用时$(sudo tail -1 $L | grep -o '用时.*秒')"; req GET /api/admin/folders | grep >/dev/null 夏日; echo "✓ $MODE 更新好了"
   if [ $MODE = host ]; then echo "--- 在后台点更新"; . test/linux/web.sh; web_update_test live-pass-77 "$(cat dist/github/VERSION)" "$SHOP_BASE"; else req GET /api/admin/update | grep >/dev/null '"able":false,"docker":true'; ! systemctl is-active shop-web-update.path >/dev/null 2>&1; fi
+  echo "--- 忘了密码；更新前的备份有标记"
+  sudo sh -c 'cat /opt/shop/backups/*/why' | grep -x update | head -1; [ "$(sudo sh -c 'cat /opt/shop/backups/*/why' | grep -cx update)" -le 2 ]
+  NEWP="$(sudo shop-update --reset-password | tee "$W/9.txt" | grep 新密码 | sed 's/.*新密码：//')"; [ ${#NEWP} -ge 12 ]; sudo stat -c '%a' /opt/shop/.env | grep -x 640; rm -f "$J"; login "$NEWP" | grep >/dev/null '"mustChange":true'; login live-pass-77 | grep >/dev/null BAD_LOGIN; echo "✓ $MODE 重置密码"
   printf 'yes\n' | sudo bash "$W/new/deploy.sh" uninstall >/dev/null 2>&1; sudo rm -rf /opt/shop
 done
 
