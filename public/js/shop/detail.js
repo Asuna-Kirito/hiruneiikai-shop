@@ -74,6 +74,11 @@ function spot() {
 }
 function goShot(i, smooth = true) { const s = $('.shots'); if (!s || i < 0) return; s.scrollTo({ left: i * s.clientWidth, behavior: smooth && Math.abs(i - shotAt()) < 3 ? 'smooth' : 'instant' }); }
 const big = (i, from) => { const p = product(Number(route().b)) || gone, l = p && gallery(p); if (p) lightbox(l.length ? l : ['/img/placeholder.svg'], i, { from: (n) => (from && n === i ? from : $$('.shots img')[n]), onSwitch: (n) => goShot(n, false) }); };
+/* 加哪个规格，上面的大图就跟着换成哪个的。只在大图看得见、这个规格有自己的图时换，不打断往下加的人 */
+$('#sbody').addEventListener('click', (e) => {
+  const li = route().a === 'p' && e.target.closest('.step button') && e.target.closest('li.has-pic'), own = li && $('span[data-act=sku]', li), s = own && $('.shots'); if (!s) return;
+  const i = Number(own.dataset.i), r = s.getBoundingClientRect(); if (i >= 0 && i !== shotAt() && r.bottom > $('#sbody').getBoundingClientRect().top + r.height * .45) goShot(i);
+});
 export const detailActs = {
   zoom: (b) => big(Number(b.dataset.i)),
   shot: (b) => goShot(Number(b.dataset.i)),

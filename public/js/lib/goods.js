@@ -67,8 +67,8 @@ export const dayLines = (e) => (daysLeft(e).length ? daysLeft(e) : eachDay(e)).m
 export const shortDate = (d) => (d ? d.replaceAll('-', '.') : '');
 /* ---------- 商品名和规格怎么一起写 ---------- */
 const bare = (s) => String(s || '').normalize('NFKC').toLowerCase().replace(/[\s·、，,.&＆+\-_/|()（）【】\[\]「」]/g, '');
-/** 只有一种的商品，规格名常常就是商品名抄一遍：重复的不再写。“A 款”这种短的照写，不然分不清是哪个 */
-export const specOf = (name, spec) => { const a = bare(name), b = bare(spec); return b && (a === b || (b.length >= 4 && b.length * 2 >= a.length && a.includes(b))) ? '' : spec || ''; };
+/** 只有一种的商品，规格名常常就是商品名抄一遍：重复的不再写。没填规格名的存的是“默认”，也不写。“A 款”这种短的照写，不然分不清是哪个 */
+export const specOf = (name, spec) => { const a = bare(name), b = bare(spec); return b && (b === '默认' || a === b || (b.length >= 4 && b.length * 2 >= a.length && a.includes(b))) ? '' : spec || ''; };
 /** 一单里同一个商品的几种规格归到一起，商品名只写一次。返回 [{ name, items: [{ …, say 要写的规格 }] }]，顺序照原来的 */
 export function byProduct(items) {
   const m = new Map(); for (const i of items) { const k = i.productId ? i.productId + i.name : i.name; if (!m.has(k)) m.set(k, { name: i.name, items: [] }); m.get(k).items.push(i); }

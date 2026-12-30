@@ -1,4 +1,5 @@
 /* 商品：列表、上下架、排序、编辑。编辑面板分三步：是什么 → 多少钱 → 在哪儿卖 */
+import { specOf } from '/js/lib/goods.js';
 import { $, cost, html, icon, patch, put, raw } from '/js/lib/dom.js';
 import { ask, busy, pic, toast } from '/js/lib/ui.js';
 import { api, cents, ctx, fail, field, input, loadEvents, none, opts, panel, popup, route, save as save409, stop, sw, view } from '/admin/js/core.js';
@@ -128,14 +129,15 @@ export async function editProduct(id) {
     body: (p) => html`${base && html`<p class="hint tipbox">照着「${base.name}」复制的，所有内容都带过来了。换图、改名字和价格，保存就多一个新商品，原来那个不受影响。</p>`}<section class="part"><h3>是什么</h3><div class="f">图片<div id="pi"></div><small>第一张当封面，按住可以拖动换顺序，点一下看大图。张数不限</small></div>
         <div class="two">${field('名称', input('name', p.name, 'maxlength="80"'))}${field('分类', input('category', p.category, 'maxlength="12" list="cats" placeholder="例如 纸制品"'))}</div><datalist id="cats">${[...new Set(goods.list.map((x) => x.category).filter(Boolean))].map((c) => html`<option value="${c}">`)}</datalist>
         ${field('介绍', html`<textarea name="description" maxlength="3000">${p.description}</textarea>`)}</section>
-      <section class="part"><h3>规格和价格</h3><p class="hint">左边的方框可以给规格配图，选填。直接从这个商品的图里挑，不用再传一次。</p><div id="skus"></div><button type="button" class="btn soft sm" data-k="add">${icon('plus')}加一个规格</button></section>
+      <section class="part"><h3>规格和价格</h3><p class="hint">只有一种的，填价格就行。有好几种的点「加一个规格」，左边的方框给每种配图：顾客点哪种，前面的大图就换成哪种。</p><div id="skus"></div><button type="button" class="btn soft sm" data-k="add">${icon('plus')}加一个规格</button></section>
       <section class="part"><h3>现场取货</h3><div id="where"></div>${field('每单限购', input('limit', p.limit, 'inputmode="numeric" maxlength="2" placeholder="不限"'))}</section>
       <section class="part"><h3>网购</h3>${sw('online', p.online, '网上也卖')}<p class="hint">打开就会出现在商店的「网购」里。链接可以晚点再补，没补之前显示“链接准备中”。</p><div id="web" ${raw(p.online ? '' : 'hidden')}><p class="hint">在 App 里点分享、复制链接，整段粘贴进来就行。没有的留空。</p>${Object.entries(NAMES).map(([k, n]) => field(n, input(k, p[k], 'inputmode="url" autocomplete="off"')))}${like?.links.other && html`<div class="two other">${field('其他，叫什么', input('otherName', p.otherName, 'maxlength="12" placeholder="例如 微店"'))}${field('链接', input('other', p.other, 'inputmode="url" autocomplete="off"'))}</div>`}</div></section>
       <button type="button" class="lost" data-k="tpl">${icon('copy')}把规格、价格、介绍存成模板</button>`,
     foot: html`${src && html`<button class="ico" data-k="del" aria-label="删除商品">${icon('trash')}</button>`}<div class="sched"></div><select name="when" aria-label="上架"></select>${!src && html`<button class="btn soft" data-k="again" title="保存后照着这个再开一个">保存并再加一个</button>`}`,
     setup(d, p, keep) {
-      const skus = () => put($('#skus', d), html`<div class="sku sku-h"><span></span><span>规格</span><span>价格（元，0 为无料）</span></div>${p.skus.map((s, i) => html`<div class="sku" data-i="${i}"><button type="button" class="sku-img ${s.image ? 'has' : ''}" data-k="img" aria-label="${s.specName || '这个规格'}的配图" title="${s.image ? '换图' : '配图（选填）'}">${s.image ? pic(s.image) : icon('image')}</button><input data-n="specName" maxlength="60" aria-label="规格名" value="${s.specName}"><input data-n="price" inputmode="decimal" aria-label="价格（元）" value="${s.price}"><button type="button" class="ico" data-k="rm" aria-label="删除规格">${icon('x')}</button></div>`)}`);
-      const where = () => put($('#where', d), evs.length ? html`<p class="hint">勾上在哪几场卖，再填带去的数量。数量留空就是不限。</p>${evs.map((e) => html`<div class="spot ${p.events.includes(e.id) ? 'on' : ''}"><label class="check"><input type="checkbox" data-e="${e.id}" ${raw(p.events.includes(e.id) ? 'checked' : '')}><b>${e.name}</b><span>${e.city}</span></label>${p.events.includes(e.id) && html`<div class="stocks">${p.skus.map((s, i) => html`<label>${s.specName || '未命名'}<input data-s="${i}" data-e2="${e.id}" inputmode="numeric" maxlength="6" placeholder="不限" value="${s.stock[e.id] ?? ''}"></label>`)}</div>`}</div>`)}` : html`<p class="hint">还没有展会。先去「展会」里建一场，或只填网购链接。</p>`);
+      const only = () => p.skus.length === 1, shownName = (s) => (only() && !specOf(p.name, s.specName) ? '' : s.specName); // 只有一种时，“默认”和抄了一遍商品名的都不摆出来；存着的不动
+      const skus = () => put($('#skus', d), html`<div class="sku sku-h ${only() ? 'one' : ''}"><span></span><span>${only() ? '规格名（只有一种就不用填）' : '规格'}</span><span>价格（元，0 为无料）</span></div>${p.skus.map((s, i) => html`<div class="sku ${only() ? 'one' : ''}" data-i="${i}"><button type="button" class="sku-img ${s.image ? 'has' : ''}" data-k="img" aria-label="${s.specName || '这个规格'}的配图" title="${s.image ? '换图' : '配图（选填）'}">${s.image ? pic(s.image) : icon('image')}</button><input data-n="specName" maxlength="60" aria-label="规格名" placeholder="${only() ? '不用填' : '例如 A 款'}" value="${shownName(s)}"><input data-n="price" inputmode="decimal" aria-label="价格（元）" value="${s.price}"><button type="button" class="ico" data-k="rm" aria-label="删除规格">${icon('x')}</button></div>`)}`);
+      const where = () => put($('#where', d), evs.length ? html`<p class="hint">勾上在哪几场卖，再填带去的数量。数量留空就是不限。</p>${evs.map((e) => html`<div class="spot ${p.events.includes(e.id) ? 'on' : ''}"><label class="check"><input type="checkbox" data-e="${e.id}" ${raw(p.events.includes(e.id) ? 'checked' : '')}><b>${e.name}</b><span>${e.city}</span></label>${p.events.includes(e.id) && html`<div class="stocks">${p.skus.map((s, i) => html`<label>${only() ? '数量' : s.specName || '未命名'}<input data-s="${i}" data-e2="${e.id}" inputmode="numeric" maxlength="6" placeholder="不限" value="${s.stock[e.id] ?? ''}"></label>`)}</div>`}</div>`)}` : html`<p class="hint">还没有展会。先去「展会」里建一场，或只填网购链接。</p>`);
       skus(); where(); pics($('#pi', d), p.images, Infinity, keep);
       // 什么时候上架
       const when = $('[name=when]', d), box = $('.sched', d);
@@ -165,17 +167,17 @@ export async function editProduct(id) {
     async save(p, d) {
       const more = again; again = false;
       if (!p.name.trim()) return stop(d, 'name', '还没填名称');
-      const skus = [];
+      const skus = [], only = p.skus.length === 1; // 只有一种的不逼人填规格名
       for (const [i, s] of p.skus.entries()) {
         const at = (n) => `#skus [data-i="${i}"] [data-n=${n}]`, c = cents(s.price), stock = {};
-        if (!s.specName.trim()) return stop(d, at('specName'), '还没填规格名');
+        if (!s.specName.trim() && !only) return stop(d, at('specName'), '还没填规格名');
         if (Number.isNaN(c)) return stop(d, at('price'), '价格填数字，最多两位小数');
         for (const e of p.events) {
           const v = String(s.stock[e] ?? '').trim();
           if (v && !/^\d{1,6}$/.test(v)) return stop(d, `[data-s="${i}"][data-e2="${e}"]`, '库存填整数，留空为不限');
           if (!s.id || !src.at[e] || v !== String(s.was?.[e] ?? '')) stock[e] = v === '' ? null : Number(v); // 没动过库存就不传，避免覆盖刚卖掉的数量
         }
-        skus.push({ ...(s.id ? { id: s.id } : {}), specName: s.specName, price: c, image: s.image || '', stock });
+        skus.push({ ...(s.id ? { id: s.id } : {}), specName: s.specName.trim() || '默认', price: c, image: s.image || '', stock });
       }
       if (!/^\d{0,2}$/.test(String(p.limit).trim())) return stop(d, 'limit', '限购填 1 到 99，留空为不限');
       const onAt = p.when === 'at' ? bjTime(p.at) : 0;
@@ -205,7 +207,7 @@ function skuImage(s, images) {
 /** 存成模板：不带图、不带链接，下次新增时一点就填好 */
 async function keepTpl(p) {
   const skus = p.skus.map((s) => ({ specName: s.specName.trim(), price: cents(s.price) }));
-  if (skus.some((s) => !s.specName || Number.isNaN(s.price))) return toast('先把规格和价格填好', true);
+  if (skus.length === 1 && !skus[0].specName) skus[0].specName = '默认'; if (skus.some((s) => !s.specName || Number.isNaN(s.price))) return toast('先把规格和价格填好', true);
   const title = [...(p.name.replace(/ 副本$/, '').trim() || p.category || '模板')].slice(0, 20).join('');
   try { await loadTpl(); tpl = (await api('PUT', '/api/admin/templates', { templates: [...tpl.filter((x) => x.title !== title), { title, category: p.category, description: p.description, limit: Number(p.limit) || 0, online: p.online, skus }] })).templates; toast(`已存成模板「${title}」`); } catch (e) { fail(e); }
 }

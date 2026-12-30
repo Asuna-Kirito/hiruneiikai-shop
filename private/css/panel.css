@@ -32,6 +32,7 @@
 .row.lift, .blk.lift { opacity: .96; }
 .alerts .pop-in > div { padding: 10px 0 14px; border-bottom: 1px solid #e8f1fb; } .alerts .pop-in > div p { margin: 0 0 0 56px; } .pop.alerts .sw input { width: 46px; min-height: 0; height: 26px; padding: 0; border: 0; background: #aab3d6; } .pop.alerts .sw input:checked { background: var(--rose); } .pop.alerts [data-try] { width: auto; margin: 10px 0 0 56px; } .alerts .pop-in > p { margin: 14px 0 0; } .alerts [hidden] { display: none; } .alerts input:disabled { opacity: .45; }
 .banconf .sw input { flex: none; width: 46px; min-width: 0; min-height: 0; height: 26px; padding: 0; border: 0; border-radius: 13px; background: #aab3d6; } .banconf .sw input:checked { background: var(--rose); } .banconf label:not(.sw) { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; white-space: nowrap; }
+.sku.one { grid-template-columns: 58px minmax(0, 1fr) minmax(0, 1fr); } .sku.one > [data-k=rm] { display: none; }
 /* 现场开单 */
 .till { width: 100vw; max-width: none; height: 100dvh; max-height: none; margin: 0; padding: 0; border: 0; background: #f4f9ff; color: var(--ink); overflow: hidden; }
 .till-box { display: flex; flex-direction: column; height: 100%; } .till-box > header { display: flex; align-items: center; gap: 12px; padding: 10px 16px; border-bottom: 2px solid var(--line); background: #fff; } .till-box > header h2 { margin: 0; font-size: 26px; } .till-box > header select { flex: 0 1 260px; min-width: 0; } .till-box > header .ico { margin-left: auto; }
@@ -45,4 +46,4 @@
 @media (max-width: 700px) { .tls { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; } .tl-add b { font-size: 13px; } .tl-add .num { font-size: 15px; } .till-in { padding: 10px; } }
 .it .sp { display: inline-block; max-width: 100%; } .card.pending .it { display: block; } .card.pending .it + .it::before { content: none; }
 @media (max-width: 700px) { #filters { flex-wrap: nowrap; } #filters select { flex: 1 1 0; width: auto; min-width: 0; text-overflow: ellipsis; } #filters:has(input) { flex-wrap: wrap; } }
- .it .sp + .sp { margin-left: 10px; } .more-o li.more > span:first-child { padding-left: 1.2em; }
+ .it .sp i { margin-left: 5px; } .it .sp + .sp { margin-left: 10px; } .more-o li.more > span:first-child { padding-left: 1.2em; }
