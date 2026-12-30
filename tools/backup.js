@@ -39,7 +39,7 @@ try {
       try { linkSync(from, to); } catch { try { copyFileSync(from, to); } catch (e) { if (e.code !== 'ENOENT') throw e; } } // 不同磁盘不能硬链接；刚好被删掉的图跳过
     }
   }
-  writeFileSync(path.join(tmp, 'why'), why);
+  writeFileSync(path.join(tmp, 'why'), why + '\n');
   const out = path.join(dir, new Date().toISOString().replace(/[:.]/g, '-'));
   renameSync(tmp, out); // 全部成功才改成正式名字，中途失败不会留下假备份
   for (const d of all().filter(same).slice(0, -(why === 'update' ? UPDATES : Math.max(1, keep)))) rmSync(path.join(dir, d), { recursive: true, force: true }); // 新的存好了才删旧的
