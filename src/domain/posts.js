@@ -23,16 +23,15 @@ export function createPosts(db) {
     const p = get(id); if (p.status !== 'on' || (p.event && p.event.status !== 'on')) throw gone();
     const { status, updatedAt, touched, bumped, eventId, event, flash, ...o } = p; return { ...o, title: o.title || event?.name || '' };
   }
-  /** 置顶 → 正在办和两周内要开的展会（近的在前）→ 其余新的在前。
-      随页面发的目录只按时间排：主页就放几条，旁边已经有「接下来的展会」，刚发的不能被挤掉；「全部公告」页自己把快开的提到前面。
-      普通公告按公告日期和最近更新里晚的那天排；结束了的展会不再因为更新过就往前跑。日期相同的，刚更新过的在前 */
+  /** 置顶的在最前，其余一律新的在前，主页、「全部公告」、后台都一样：刚发的不会被快开的展会压到下面。
+      按公告日期和最近更新里晚的那天排，日期写到以后的按今天算；结束了的展会不再因为更新过就往前跑。日期相同的，刚更新过的在前 */
   const near = (p, e) => !!e?.startsOn && !e.ended && e.startsOn <= today(Date.now() + SOON);
-  const newest = (l, at, front = true) => { const k = new Map(l.map((p) => { const e = at.get(p.event_id), bump = e?.ended ? 0 : p.bumped, b = bump ? today(bump) : ''; return [p, [b > p.date ? b : p.date, Math.max(bump, p.created_at), front && near(p, e) ? e.startsOn : '~']]; })); return l.sort((a, b) => b.pin - a.pin || (k.get(a)[2] < k.get(b)[2] ? -1 : k.get(a)[2] > k.get(b)[2] ? 1 : 0) || k.get(b)[0].localeCompare(k.get(a)[0]) || k.get(b)[1] - k.get(a)[1]); };
+  const newest = (l, at) => { const k = new Map(l.map((p) => { const e = at.get(p.event_id), bump = e?.ended ? 0 : p.bumped, b = bump ? today(bump) : '', d = p.date > today() ? today() : p.date; return [p, [b > d ? b : d, Math.max(bump, p.created_at)]]; })); return l.sort((a, b) => b.pin - a.pin || k.get(b)[0].localeCompare(k.get(a)[0]) || k.get(b)[1] - k.get(a)[1]); };
   const list = () => { const at = events(); return newest(db.all('SELECT * FROM posts'), at).map((p) => view(p, false, at.get(p.event_id) || null)); };
   /** 随页面一起发的目录：只有标题这些，正文点开再取 */
   function index() {
     const at = events();
-    return newest(db.all("SELECT id, title, tag, date, cover, url, pin, state, flash, event_id, bumped, created_at, body<>'' OR log<>'' AS more FROM posts WHERE status='on'"), at, false).filter((p) => !p.event_id || at.get(p.event_id)?.status === 'on').slice(0, 200).map((p) => {
+    return newest(db.all("SELECT id, title, tag, date, cover, url, pin, state, flash, event_id, bumped, created_at, body<>'' OR log<>'' AS more FROM posts WHERE status='on'"), at).filter((p) => !p.event_id || at.get(p.event_id)?.status === 'on').slice(0, 200).map((p) => {
       const e = at.get(p.event_id), { status, accepting, updatedAt, ended, ...ev } = e || {};
       return { id: p.id, date: p.date, tag: p.tag, text: p.title || e?.name || '', ...(p.cover && { image: p.cover }), ...(p.url && { url: p.url }), ...(p.pin && { pin: true }), ...(p.state && { state: p.state }), ...(p.bumped && { at: p.bumped }), ...(p.flash && { flash: p.flash }), ...(e && { event: { ...ev, ...(!accepting && { shut: true }) } }), ...(near(p, e) && !p.pin && { near: true }), ...(p.more && { more: true }) };
     });

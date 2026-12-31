@@ -10,8 +10,8 @@ const TONE = ['pink', 'blue', 'gold', 'violet'];
 export const tone = (x) => ({ 发售: 'pink', 展会: 'blue', 参展: 'blue', 更新: 'gold', 维护: 'violet' })[x] || TONE[[...x].reduce((n, c) => n + c.charCodeAt(0), 0) % 4];
 /** 目录由服务器排好：置顶的在最前，其余新的在前。每场展会都有自己的一条，时间地点跟着展会走 */
 export const collect = (block) => block?.items || [];
-/** 「全部公告」页：置顶后面先放正在办、两周内要开的展会，近的在前 */
-export const soonFirst = (l) => { const at = (n) => (n.pin ? '' : n.near ? n.event.startsOn : '~'); return l.map((n, i) => [n, i]).sort(([a, i], [b, j]) => (at(a) < at(b) ? -1 : at(a) > at(b) ? 1 : i - j)).map(([n]) => n); };
+/** 排在哪一年下面：和服务器排序用同一个日子，更新过的按更新那天，写到以后的按今天，结束了的展会不算更新 */
+export const yearOf = (n) => { const now = todayText(), d = n.date > now ? now : n.date || '', b = n.at && !(n.event?.endsOn && n.event.endsOn < now) ? new Date(n.at + 288e5).toISOString().slice(0, 10) : ''; return (b > d ? b : d).slice(0, 4); };
 /** 标题后面的进度标签：自己标的优先；展会没标就按日期算，结束了的不会还写着“进行中” */
 export function stateOf(n) {
   const e = n.event, d = todayText(), over = !!e?.endsOn && e.endsOn < d, s = n.state && !(over && ['soon', 'on', 'changed'].includes(n.state)) ? n.state : !e?.startsOn ? '' : over ? 'done' : d < e.startsOn ? 'soon' : 'on';
