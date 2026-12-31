@@ -1,3 +1,4 @@
+import { askBuild } from '/js/lib/api.js';
 import { t } from '/js/lib/i18n.js';
 
 /* ---------- 实时更新 ---------- */
@@ -9,7 +10,7 @@ import { t } from '/js/lib/i18n.js';
 export function live(handlers) {
   let es, first = true, hiddenAt = 0, up = false, nap = 0;
   const jitter = (fn) => fn && setTimeout(fn, Math.random() * 500); // 错开所有手机同时请求
-  const all = () => { handlers.catalog?.(); handlers.site?.(); handlers.resume?.(); };
+  const all = () => { handlers.catalog?.(); handlers.site?.(); handlers.resume?.(); setTimeout(askBuild, 1000 + Math.random() * 4000); };
   const open = () => {
     es?.close();
     es = new EventSource('/api/stream');

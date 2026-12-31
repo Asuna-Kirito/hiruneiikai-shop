@@ -14,7 +14,7 @@ export function newsPage(block, events) {
   if (!items.length && !next.length) return '';
   const tags = [...new Set(items.map((n) => n.tag).filter(Boolean))];
   if (tag && !tags.includes(tag)) tag = '';
-  return html`<section class="page news" id="news" data-bg="${block.bg}" data-bgx="${block.bgx}" data-name="${tx(block.title) || t('公告')}"><div class="page-in">
+  return html`<section class="page news" id="news" data-bg="${block.bg}" data-bgx="${block.bgx}" data-bgy="${block.bgy ?? 50}" data-bgz="${block.bgz ?? 100}" data-name="${tx(block.title) || t('公告')}"><div class="page-in">
     <div class="board up"><header><h2>${tx(block.title) || t('公告')}</h2>${tags.length > 1 && html`<div class="tags" role="group" aria-label="${t('分类')}">${['', ...tags].map((x) => html`<button data-tag="${x}" aria-pressed="${String(x === tag)}">${x ? tx(x) : t('全部')}</button>`)}</div>`}</header><ul data-scroll tabindex="-1">${list()}</ul>${items.length > 0 && html`<a class="more" href="/news">${t('全部公告')}<span class="num">${items.length}</span>${icon('right')}</a>`}</div>
     ${next.length > 0 && html`<div class="soon up"><h3>${t('接下来的展会')}</h3><ul>${next.map((e) => html`<li><a href="/shop?e=${e.id}#/"><span class="num">${eventDays(e) || t('待定')}</span><b>${tx(e.name)}${told(e)}</b><small>${[tx(e.city), atDay(e, 'place')].filter(Boolean).join(' ')}</small>${atDay(e, 'booth') && html`<em>${t('摊位')} <strong>${atDay(e, 'booth')}</strong></em>`}${icon('right')}</a></li>`)}</ul></div>`}</div></section>`;
 }

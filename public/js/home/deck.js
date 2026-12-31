@@ -10,7 +10,7 @@ import { cover } from '/js/home/hero.js';
 /** 这一页背景画的镜头停在哪 */
 const shotOf = (p) => ['hero', 'news', 'goods', 'follow'].find((c) => p.classList.contains(c)) || 'page';
 /** 后台给这一页配的图 */
-const bgOf = (p) => (p.dataset.bg ? { url: p.dataset.bg, x: (Number(p.dataset.bgx) || 0) / 100 } : null);
+const bgOf = (p) => (p.dataset.bg ? { url: p.dataset.bg, x: (Number(p.dataset.bgx) || 0) / 100, y: Number(p.dataset.bgy ?? 50) / 100, z: (Number(p.dataset.bgz) || 100) / 100 } : null);
 const NEED = 90; // 滚轮一格约 100：轻轻一滚就翻
 export function createDeck(root, dots, onChange = () => {}, plain = false) {
   let size = 0, want = -1, at = 0, pull = 0, lock = false, quiet = 0, last = 0, relax = 0;
@@ -91,7 +91,7 @@ export function createDeck(root, dots, onChange = () => {}, plain = false) {
       if (e.key === 'Home') go(0); else if (e.key === 'End') go(pages().length - 1); else if (dir) { e.preventDefault(); if (canScroll(p, dir)) scroller(p).scrollBy({ top: dir * scroller(p).clientHeight * .8, behavior: 'smooth' }); else go(at + dir); }
     });
   } else {
-    const io = new IntersectionObserver((l) => l.forEach((e) => { if (e.isIntersecting) { at = pages().indexOf(e.target); e.target.classList.add('in'); const u = e.target.dataset.bg; if (u && e.target.id !== 'hero') e.target.style.background = `linear-gradient(#1c245866, #1c245866), url("${far(mid(u))}") ${e.target.dataset.bgx || 50}% 50%/cover`; drawDots(); } }), { threshold: .5 });
+    const io = new IntersectionObserver((l) => l.forEach((e) => { if (e.isIntersecting) { at = pages().indexOf(e.target); e.target.classList.add('in'); const u = e.target.dataset.bg; if (u && e.target.id !== 'hero') e.target.style.background = `linear-gradient(#1c245866, #1c245866), url("${far(mid(u))}") ${e.target.dataset.bgx || 50}% ${e.target.dataset.bgy || 50}%/cover`; drawDots(); } }), { threshold: .5 });
     new MutationObserver(() => pages().forEach((p) => io.observe(p))).observe(root, { childList: true });
     pages().forEach((p) => io.observe(p));
   }

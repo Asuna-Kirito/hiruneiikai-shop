@@ -14,7 +14,7 @@ import { heroPage, startHero } from '/js/home/hero.js';
 import { newsPage } from '/js/home/news.js';
 
 export const data = { products: [], events: [], shelf: null };
-const page = (b, cls, body) => html`<section class="page ${cls}" id="${b.id}" data-bg="${b.bg}" data-bgx="${b.bgx}" data-name="${tx(b.title) || t('图片')}"><div class="page-in">${body}</div></section>`;
+const page = (b, cls, body) => html`<section class="page ${cls}" id="${b.id}" data-bg="${b.bg}" data-bgx="${b.bgx}" data-bgy="${b.bgy ?? 50}" data-bgz="${b.bgz ?? 100}" data-name="${tx(b.title) || t('图片')}"><div class="page-in">${body}</div></section>`;
 const wrap = (id, h) => (h ? h.replace(/<\/section>\s*$/, () => `${extras(conf.site, id, data)}</section>`) : h);
 
 const BLOCK = {

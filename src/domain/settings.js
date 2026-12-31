@@ -59,6 +59,8 @@ export function parsePlace(v, ids, extras = []) {
 }
 /** 站内的写 /shop 这样，别处的写完整网址 */
 const goTo = (v, label) => { const u = text(v, label, 600), url = /^\/(?!\/)[^\s"'<>\\]*$/.test(u) ? u : link(u, label); if (!url) throw bad(`${label}还没填`); return url; };
+/** 背景图上下看哪、放大多少：没调过的不存 */
+const aimed = (y, z, ky, kz) => ({ ...(Number.isInteger(y) && y >= 0 && y <= 100 && y !== 50 && { [ky]: y }), ...(Number.isInteger(z) && z > 100 && z <= 300 && { [kz]: z }) });
 /** 点了去哪，可以不填 */
 const may = (x) => (x.url ? { url: goTo(x.url, '点了去哪') } : {});
 const one = (v, l) => (l.includes(v) ? v : l[0]);
@@ -198,14 +200,14 @@ export function createSettings(db, posts) {
     const uniq = (id, label) => { if (typeof id !== 'string' || !/^[\w-]{1,40}$/.test(id) || ids.has(id)) throw bad(`${label} ID 不正确`); ids.add(id); return id; };
     const s = {
       name: text(b.name, '中文名', 16, { required: true }), circleName: text(b.circleName, '英文名', 24), watermark: b.watermark === true, tagline: text(b.tagline, '副标题', 40), intro: text(b.intro, '社团介绍', 300),
-      slides: list(b.slides ?? [], '设定图', 8).map((x) => ({ image: image(x.image, '首屏大图'), x: Number.isInteger(x.x) && x.x >= 0 && x.x <= 100 ? x.x : 55 })).filter((x) => x.image),
+      slides: list(b.slides ?? [], '设定图', 8).map((x) => ({ image: image(x.image, '首屏大图'), x: Number.isInteger(x.x) && x.x >= 0 && x.x <= 100 ? x.x : 55, ...aimed(x.y, x.z, 'y', 'z') })).filter((x) => x.image),
       notice: text(b.notice, '公告', 60), acceptingOrders, icp: text(b.icp, 'ICP 备案号', 50), police: text(b.police, '公安备案号', 50), copyright: text(b.copyright, '版权声明', 600),
       links: list(b.links ?? [], '友情链接', 12).map((x) => ({ name: text(x.name, '链接名称', 12, { required: true }), url: link(x.url, '链接') })).filter((x) => x.url),
       statusUrl: link(b.statusUrl, '运行状态页链接', '', true),
       pages: list(b.pages ?? [], '说明页', 12).map((x) => ({ id: uniq(x.id, '说明页'), title: text(x.title, '说明页标题', 20, { required: true }), body: text(x.body, '说明页内容', 12000) })),
       blocks: list(b.blocks, '板块', 30).map((x) => {
         if (!Object.hasOwn(BLOCKS, x.type)) throw bad('板块类型不正确');
-        return { id: uniq(x.id, '板块'), type: x.type, on: x.on === true, title: text(x.title, '板块标题', 30), bg: image(x.bg, '背景图'), bgx: Number.isInteger(x.bgx) && x.bgx >= 0 && x.bgx <= 100 ? x.bgx : 50, ...BLOCKS[x.type](x) };
+        return { id: uniq(x.id, '板块'), type: x.type, on: x.on === true, title: text(x.title, '板块标题', 30), bg: image(x.bg, '背景图'), bgx: Number.isInteger(x.bgx) && x.bgx >= 0 && x.bgx <= 100 ? x.bgx : 50, ...aimed(x.bgy, x.bgz, 'bgy', 'bgz'), ...BLOCKS[x.type](x) };
       }),
     };
     s.extras = parseExtras(b.extras ?? getSite().extras, ids); // 更新前就开着的旧页面不带这一项：留着原来的

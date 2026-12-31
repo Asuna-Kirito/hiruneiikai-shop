@@ -6,6 +6,7 @@
 import { lean } from '/js/lib/net.js';
 import { choose, held, tall } from '/js/lib/pic.js';
 import { far, near } from '/js/lib/far.js';
+import { camera as look, frameOf } from '/js/lib/aim.js';
 
 /* 着色器共用：屏幕上的一点 → 画里的颜色 */
 const ART = `uniform sampler2D A,D;uniform vec4 cam;uniform vec2 r,par,span;uniform float w;uniform vec3 tint,base;
@@ -41,18 +42,6 @@ void main(){float z=.35+q.z*q.z*1.3,y=fract(q.y-t*(.006+.012*q.w)*z);
   c=vec4(mix(mix(vec3(1.,.78,.42),vec3(1.,.90,.72),q.w),mix(vec3(1.,.55,.74),vec3(.45,.72,1.),step(.5,q.w)),w),a);}`;
 const GLOW = 'precision mediump float;varying vec4 c;void main(){float e=length(gl_PointCoord-.5)*2.,x=smoothstep(1.,0.,e);x=x*x*.75+smoothstep(.42,.3,e)*.6;gl_FragColor=vec4(c.rgb*x*c.a,x*c.a*.55);}';
 
-const NIGHT = [.13, .17, .36], PLUM = [.20, .08, .20], SKY = [.176, .235, .42];
-/* 每一页镜头停在哪：x y 是画面中心在画里的位置，z 放大几倍，w c 是蒙多少、什么颜色（内容多的页压暗一点，字才看得清）。
-   at 是把 x 那一点放在屏幕横向的什么位置（不写就在正中），窗口宽窄变了脸也不会被裁掉。
-   竖屏的 t b 是画占屏幕从上到下的哪一段，其余部分是 base 的颜色 */
-const WIDE = {
-  hero: { x: .553, y: .5, z: 1, w: 0, at: .64 }, news: { x: .17, y: .2, z: 1.75, w: .05 }, goods: { x: .92, y: .42, z: 1.7, w: .42, c: PLUM },
-  follow: { x: .30, y: .74, z: 1.7, w: .38 }, page: { x: .7, y: .6, z: 1.6, w: .55 },
-};
-const TALL = {
-  hero: { x: .535, y: 0, z: 1, w: 0, t: .24, b: 1, base: SKY }, news: { x: .27, y: .04, z: 1.12, w: 0, t: 0, b: .40, base: NIGHT }, goods: { x: .555, y: .36, z: 1.45, w: 0, t: 0, b: .42, base: PLUM },
-  follow: { x: .36, y: .7, z: 1.3, w: .42 }, page: { x: .6, y: .6, z: 1.6, w: .55 },
-};
 export { tall };
 
 export function scene(canvas) {
@@ -95,22 +84,14 @@ export function scene(canvas) {
   let raf = 0, last = 0, busy = 0, dpr = 1, half = 1, slow = 0, weak = false, dir = 1, start = -9e9, long = 1, prev = null, cur = null;
   const mouse = { x: -999, y: -999, tx: -999, ty: -999, f: 0, tf: 0, px: 0, py: 0 };
 
-  /** 某一页的一幕：用哪张图、镜头停在哪。后台给这页配了图就铺满显示，竖屏时按 bgx 决定看哪一段 */
+  /** 某一页的一幕：用哪张图、镜头停在哪。后台给这页配了图就铺满显示，看哪一块由后台定 */
   function aim(name, bg) {
-    const up = tall(), v = { t: 0, b: 1, base: NIGHT, c: NIGHT, name, bg, ...((up ? TALL : WIDE)[name] || (up ? TALL : WIDE).page) };
-    if (bg?.url) Object.assign(v, { x: bg.x, y: .5, z: 1, at: name === 'hero' && !up ? .6 : .5, w: Math.min(v.w, .4) }, name === 'hero' && { t: 0 });
+    const v = { name, bg, ...frameOf(name, bg, tall()) };
     // 这一页没单独配图：用首屏那张，换个位置取景；一张都没传，用现画的默认背景
     v.art = get(bg?.url || canvas.dataset.base || ''); v.own = !bg?.url;
     return v;
   }
-  /** 画比框宽时横向只看得到一段，x 决定看哪一段 */
-  function camera(c, more) {
-    const ratio = c.art.ratio, fr = innerWidth / (innerHeight * (c.b - c.t)), z = c.z * more;
-    let vw = fr / ratio, vh = 1; if (vw > 1) { vh = 1 / vw; vw = 1; }
-    vw /= z; vh /= z;
-    const cx = c.x - ((c.at ?? .5) - .5) * vw;
-    return [Math.max(vw / 2, Math.min(1 - vw / 2, cx)), Math.max(vh / 2, Math.min(1 - vh / 2, c.y)), vw, vh];
-  }
+  const bar = () => document.querySelector('.top')?.offsetHeight || 0, camera = (c, more) => look(c, c.art.ratio, innerWidth, innerHeight, bar(), more);
   function put(X, c, more) {
     const { u } = X;
     gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, flat); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, c.art.tex);

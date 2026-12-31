@@ -5,6 +5,7 @@ import { store, uid } from '/js/lib/store.js';
 import { ask, busy, toast } from '/js/lib/ui.js';
 import { api, save, ctx, fail, field, input, loadEvents, route, sw, view } from '/admin/js/core.js';
 import { pickImages, pics } from '/admin/js/pics.js';
+import { aimPic } from '/admin/js/aim.js';
 import { openLayout } from '/admin/js/layout.js';
 import { upgrade } from '/js/lib/place.js';
 import { sortable } from '/admin/js/sortable.js';
@@ -44,9 +45,9 @@ export async function pageHome(b) {
   if (saved && changed) toast('已恢复没发布的修改');
 }
 /** 会显示出来的每一页，第一个是首屏。get / set 是这一页的图 */
-const sheets = () => [{ id: '', name: '首屏', get: () => doc.slides[0]?.image || '', set(u) { if (u) doc.slides[0] = { image: u, x: 55 }; else doc.slides.shift(); } }, ...doc.blocks.map((b) => ({ id: b.id, name: b.title || TYPES[b.type], off: !b.on || (b.type === 'gallery' ? !b.images.length : b.type === 'text' ? !(b.body || b.image) : b.type === 'banner' ? !b.image : b.type === 'news' && !posts.length && !ctx.events.some((e) => (e.startsOn || e.place || e.booth) && !e.ended && e.status === 'on')), get: () => b.bg || '', set(u) { b.bg = u; b.bgx = 50; } }))];
+const sheets = () => [{ id: '', name: '首屏', get: () => doc.slides[0]?.image || '', set(u) { if (u) doc.slides[0] = { image: u, x: 55 }; else doc.slides.shift(); }, kind: 'hero', at: () => { const s = doc.slides[0]; return { x: s.x, y: s.y ?? 50, z: s.z ?? 100 }; }, aim(v) { Object.assign(doc.slides[0], v); } }, ...doc.blocks.map((b) => ({ id: b.id, name: b.title || TYPES[b.type], off: !b.on || (b.type === 'gallery' ? !b.images.length : b.type === 'text' ? !(b.body || b.image) : b.type === 'banner' ? !b.image : b.type === 'news' && !posts.length && !ctx.events.some((e) => (e.startsOn || e.place || e.booth) && !e.ended && e.status === 'on')), get: () => b.bg || '', set(u) { b.bg = u; b.bgx = 50; b.bgy = 50; b.bgz = 100; }, kind: ['news', 'goods', 'follow'].includes(b.type) ? b.type : 'page', at: () => ({ x: b.bgx ?? 50, y: b.bgy ?? 50, z: b.bgz ?? 100 }), aim(v) { b.bgx = v.x; b.bgy = v.y; b.bgz = v.z; } }))];
 function drawBgs() {
-  put($('#bgs'), sheets().map((s, i) => html`<figure class="${s.off ? 'off' : ''}"><button data-act="bg-one" data-i="${i}" aria-label="${s.name}：${s.get() ? '换一张' : '选图'}">${s.get() ? html`<img src="${s.get()}" alt="">` : html`<span>${icon('plus')}${i ? '跟着首屏' : '默认夜空'}</span>`}</button><figcaption><b class="num">${i + 1}</b>${s.name}${s.off && html`<small>没内容，不显示</small>`}${s.get() && html`<button class="ico" data-act="bg-del" data-i="${i}" aria-label="移除${s.name}的图">${icon('x')}</button>`}</figcaption></figure>`));
+  put($('#bgs'), sheets().map((s, i) => html`<figure class="${s.off ? 'off' : ''}"><button data-act="bg-one" data-i="${i}" aria-label="${s.name}：${s.get() ? '换一张' : '选图'}">${s.get() ? html`<img src="${s.get()}" alt="">` : html`<span>${icon('plus')}${i ? '跟着首屏' : '默认夜空'}</span>`}</button><figcaption><b class="num">${i + 1}</b>${s.name}${s.off && html`<small>没内容，不显示</small>`}${s.get() && html`<button class="ico" data-act="bg-del" data-i="${i}" aria-label="移除${s.name}的图">${icon('x')}</button>`}</figcaption>${s.get() && html`<button class="btn soft sm" data-act="bg-aim" data-i="${i}">${icon('move')}调位置</button>`}</figure>`));
 }
 /** 首屏轮流换的那几张 */
 function drawSlides() {
@@ -106,6 +107,7 @@ export const homeActs = {
     if (!n) return toast('首屏已经是推荐排版了'); touch(); preview('hero'); toast('换好了，六种屏幕都是。点「发布」生效', false, { label: '撤销', run() { doc.place = old; touch(); preview('hero'); } });
   },
   async 'bg-one'(b) { const i = Number(b.dataset.i), [u] = await pickImages(1, 'wide'); if (u) { sheets()[i].set(u); bgsDone(); preview(sheets()[i].id || 'hero'); } },
+  async 'bg-aim'(b) { const s = sheets()[Number(b.dataset.i)], v = await aimPic(s.get(), s.kind, s.name, s.at()); if (!v) return; s.aim(v); bgsDone(); preview(s.id || 'hero'); toast('调好了，点「发布」生效'); },
   'bg-del'(b) { const s = sheets()[Number(b.dataset.i)], old = s.get(); s.set(''); bgsDone(); toast('已移除', false, { label: '撤销', run() { s.set(old); bgsDone(); } }); },
   async 'bg-all'() { const on = sheets().filter((s) => !s.off), l = await pickImages(on.length, 'wide'); if (!l.length) return; l.forEach((u, k) => on[k].set(u)); bgsDone(); toast(`${l.length} 张已按顺序放好，点「发布」生效`); },
   'b-open'(b) { opened = opened === b.dataset.id ? '' : b.dataset.id; drawBlocks(); drawPages(); if (opened) preview(opened); },
