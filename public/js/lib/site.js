@@ -9,10 +9,10 @@ import { boot, lang, LANGS, setLang, setTable, t, tx } from '/js/lib/i18n.js';
 
 export const conf = boot.site ? boot : { site: { blocks: [], pages: [], links: [] }, rules: {}, follow: { taobao: {}, pdd: {}, qq: {} } };
 /** 收下新的站点内容和译文 */
-export const takeSite = (r) => { delete conf.pause; Object.assign(conf, r.site); setTable(r.tr); };
+export const takeSite = (r) => { delete conf.pause; delete conf.flash; Object.assign(conf, r.site); setTable(r.tr); };
 export async function refreshSite() {
   const [site, tr] = await Promise.all([api('GET', '/api/site'), lang === 'zh-CN' ? {} : api('GET', '/api/tr/' + lang)]);
-  delete conf.pause; Object.assign(conf, site); setTable(tr);
+  delete conf.pause; delete conf.flash; Object.assign(conf, site); setTable(tr);
 }
 
 /* ---------- 字标：中文在上、英文在下 ---------- */
@@ -30,6 +30,8 @@ export const mark = () => html`<span class="mark"><b>${tx(conf.site.name)}</b><s
 const rows = Math.max(10, Math.ceil(Math.max(screen.width, innerWidth) / 220)) + 2;
 export const hd = (title, en, extra = '', spot = '') => html`<div class="hd"><em aria-hidden="true"><span style="--n:${rows}">${(en + '\u00a0').repeat(rows)}</span></em><h2 ${spot}>${title}</h2>${extra}</div>`;
 
+/** 换了展会，要滚的通知可能不一样 */
+export const drawFlash = () => flash(conf.flash, calm || !fxOn());
 let here = '';
 export function chrome(cur = here) {
   here = cur;
@@ -40,7 +42,7 @@ export function chrome(cur = here) {
     ${!calm && html`<button class="fx-btn" data-fx aria-pressed="${String(fxOn())}" aria-label="${t('特效')}" title="${fxOn() ? t('关闭特效') : t('打开特效')}">${icon(fxOn() ? 'spark' : 'spark0')}</button>`}<span class="lang"><button aria-haspopup="true" aria-expanded="false" aria-label="${t('语言')}" data-lang-open>${icon('globe')}<span>${{ 'zh-CN': '简', 'zh-TW': '繁', en: 'EN', ja: '日' }[lang]}</span></button><span class="lang-menu" hidden>${Object.entries(LANGS).map(([k, n]) => html`<button data-lang="${k}" lang="${k}" ${raw(k === lang ? 'aria-current="true"' : '')}>${n}</button>`)}</span></span>`);
   const n = $('#notice'), text = [s.acceptingOrders ? '' : [t('暂停接单'), tx(conf.pause?.text), conf.pause?.until > Date.now() && t('{t} 恢复', { t: when(conf.pause.until).slice(5, 16) })].filter(Boolean).join('　'), tx(s.notice)].filter(Boolean).join('　');
   n.hidden = !text; n.textContent = text;
-  flash(s, calm || !fxOn());
+  drawFlash();
   footer();
 }
 /** 页脚：主页跟在最后一页里带字标，商店只有一行 */

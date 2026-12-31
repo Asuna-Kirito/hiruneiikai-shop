@@ -5,7 +5,7 @@ import { bad } from '../lib/http.js';
 import { int, isId, text } from '../lib/validate.js';
 
 const DAY = 864e5, cst = (t) => Math.floor((t + 288e5) / DAY); // 北京时间的第几天
-export const DEFAULT_SHELF = { newDays: 14, newFirst: true, hotOn: true, hotDays: 30, hotMin: 5, hotMax: 3, hotFirst: true, low: 10, lines: {}, marks: {}, since: {}, labels: [{ id: 'l-limit', text: '场贩限定', color: 'violet' }, { id: 'l-bonus', text: '特典', color: 'gold' }] };
+export const DEFAULT_SHELF = { newDays: 14, newFirst: true, hotOn: true, hotDays: 30, hotMin: 5, hotMax: 3, hotFirst: true, low: 10, lines: {}, stars: {}, marks: {}, since: {}, labels: [{ id: 'l-limit', text: '场贩限定', color: 'violet' }, { id: 'l-bonus', text: '特典', color: 'gold' }] };
 export const COLORS = ['pink', 'gold', 'blue', 'violet', 'ink'];
 const MARKS = ['new', 'hot', 'none'];
 const isPlace = (v) => v === 'web' || (/^\d{1,15}$/.test(v) && isId(Number(v)));
@@ -31,8 +31,9 @@ export function createShelf(db) {
     get: read, tags,
     /** 随商品一起发给顾客的：只有还开着的场次、还在卖的商品 */
     open(products, events) {
-      const { low, newFirst, hotFirst, lines } = read(), on = new Set(products.map((p) => p.id)), at = new Set(['web', ...events.map((e) => String(e.id))]);
-      return { low, newFirst, hotFirst, lines: Object.fromEntries(Object.entries(lines).filter(([k]) => at.has(k)).map(([k, l]) => [k, l.filter((id) => on.has(id))])) };
+      const { low, newFirst, hotFirst, lines, stars } = read(), on = new Set(products.map((p) => p.id)), at = new Set(['web', ...events.map((e) => String(e.id))]);
+      const here = (o) => Object.entries(o).filter(([k]) => at.has(k)).map(([k, l]) => [k, l.filter((id) => on.has(id))]), top = here(stars).filter(([, l]) => l.length);
+      return { low, newFirst, hotFirst, lines: Object.fromEntries(here(lines)), ...(top.length && { stars: Object.fromEntries(top) }) };
     },
     save(b) {
       const o = read(), flag = (k) => { const v = b[k] ?? o[k]; if (typeof v !== 'boolean') throw bad('开关不正确'); return v; };
@@ -47,6 +48,13 @@ export function createShelf(db) {
       else { if (!Array.isArray(ids) || ids.length > 5000 || !ids.every(isId)) throw bad('排序数据不正确'); s.lines[place] = [...new Set(ids)]; }
       write(s); return read();
     },
+    /** 主推：每一场最多三件，永远排最前 */
+    star(place, id, on) {
+      if (!isPlace(String(place)) || !isId(id) || typeof on !== 'boolean') throw bad('主推不正确'); const s = read(), l = (s.stars[place] || []).filter((x) => x !== id);
+      if (on) { if (l.length >= 3) throw bad('一场最多主推三件，先取消一件'); l.push(id); } if (l.length) s.stars[place] = l; else delete s.stars[place]; write(s); return read();
+    },
+    /** 这一场的主推，印在摊位海报上 */
+    starsOf: (place) => read().stars[place] || [],
     mark(id, m) { if (!isId(id)) throw bad('商品不正确'); const s = read(); if (m && !MARKS.includes(m) && !s.labels.some((l) => l.id === m)) throw bad('标签不正确'); if (m) s.marks[id] = m; else delete s.marks[id]; write(s); return read(); },
     /** 自己的标签：加一个、改一个；删掉的，用着它的商品回到自动 */
     label(b) {
@@ -58,7 +66,7 @@ export function createShelf(db) {
     strings: () => read().labels.map((l) => l.text),
     /** 第一次上架：NEW 从这时候算，不从建草稿那天算 */
     listed(id, now = Date.now()) { const s = read(); s.since = Object.fromEntries(Object.entries(s.since).filter(([, t]) => now - t < 100 * DAY)); s.since[id] = now; write(s); },
-    copy(from, to) { const s = read(); if (!s.lines[from]) return; s.lines[to] = s.lines[from]; write(s); },
-    forget(place) { const s = read(); if (!s.lines[place]) return; delete s.lines[place]; write(s); },
+    copy(from, to) { const s = read(); if (!s.lines[from] && !s.stars[from]) return; for (const k of ['lines', 'stars']) if (s[k][from]) s[k][to] = s[k][from]; write(s); },
+    forget(place) { const s = read(); if (!s.lines[place] && !s.stars[place]) return; delete s.lines[place]; delete s.stars[place]; write(s); },
   };
 }

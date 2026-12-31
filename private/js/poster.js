@@ -6,7 +6,7 @@ import { fail, sw } from '/admin/js/core.js';
 import { pickImages } from '/admin/js/pics.js';
 import { finish, grabAll, typed } from '/admin/js/typed.js';
 
-const NAMES = { qr: '二维码', name: '社名', tag: '展会和摊位号', bg: '背景' }, ZERO = { x: 0, y: 0, s: 100 };
+const NAMES = { qr: '二维码', name: '社名', tag: '展会和摊位号', more: '优惠和主推', bg: '背景' }, ZERO = { x: 0, y: 0, s: 100 };
 const PART = [['x', '左右', -100, 100], ['y', '上下', -100, 100], ['s', '大小', 40, 200]], BG = [['z', '放大', 100, 400], ['bx', '左右', 0, 100], ['by', '上下', 0, 100]];
 const round = (n) => Math.round(n * 10) / 10, clone = (x) => JSON.parse(JSON.stringify(x));
 
@@ -43,7 +43,7 @@ export function openPoster({ url, face, save }) {
   }
   function undo() { const s = back.pop(); if (!s) return; now = JSON.parse(s); $('[data-k=undo]', d).disabled = !back.length; form(); draw(); }
   function form() {
-    put($('.lay-list', d), Object.entries(NAMES).filter(([id]) => id === 'bg' || id !== 'tag' || face.event || face.booth || face.when).map(([id, n]) => html`<button data-pick="${id}" aria-pressed="${String(id === pick)}">${n}</button>`));
+    put($('.lay-list', d), Object.entries(NAMES).filter(([id]) => (id !== 'more' || face.deals?.length || face.stars?.length)).filter(([id]) => id === 'bg' || id !== 'tag' || face.event || face.booth || face.when).map(([id, n]) => html`<button data-pick="${id}" aria-pressed="${String(id === pick)}">${n}</button>`));
     const p = get(pick); put($('.lay-form', d), html`${fields().map(([n, t, lo, hi]) => html`<label class="lay-f"><span>${t}</span><input type="range" min="${lo}" max="${hi}" step=".5" data-n="${n}" value="${p[n]}" aria-label="${t}"><input inputmode="decimal" maxlength="6" data-n="${n}" value="${p[n]}" aria-label="${t}数值"><i>%</i></label>`)}${pick === 'bg' && html`<small>左右或上下挪不动，是图刚好铺满，放大一点就能挪</small>`}`);
     $('[name=veil]', d).checked = now.veil; $('[data-k=home]', d).hidden = !now.art;
   }
@@ -78,7 +78,7 @@ export function openPoster({ url, face, save }) {
     const b = e.target.closest('button'); if (!b) return; const t = b.dataset;
     if (t.pick) { pick = t.pick; form(); if (view) boxes(); over.focus({ preventScroll: true }); } else if (t.k === 'undo') undo(); else if (t.k === 'x') d.close();
     else if (t.k === 'art') { const [u] = await pickImages(1, true); if (!u || dead) return; remember(); now = { ...now, art: u, bx: 50, by: 50, z: 100, veil: false }; pick = 'bg'; form(); draw(); } // 专门做的背景整张露出来，不压深色；想压再打开
-    else if (t.k === 'home') { remember(); now = { ...now, ...BACK }; form(); draw(); } else if (t.k === 'all') { remember(); const { qr, name, tag, ...rest } = now; now = { ...rest, z: 100, bx: rest.art ? 50 : BACK.bx, by: rest.art ? 50 : BACK.by }; form(); draw(); }
+    else if (t.k === 'home') { remember(); now = { ...now, ...BACK }; form(); draw(); } else if (t.k === 'all') { remember(); const { qr, name, tag, more, ...rest } = now; now = { ...rest, z: 100, bx: rest.art ? 50 : BACK.bx, by: rest.art ? 50 : BACK.by }; form(); draw(); }
     else if (t.k === 'ok') { if (!changed()) return d.close(); await busy(b, async () => { try { await save(now); d.close(); toast('已保存'); } catch (x) { fail(x); } }); }
   });
   d.addEventListener('keydown', (e) => {

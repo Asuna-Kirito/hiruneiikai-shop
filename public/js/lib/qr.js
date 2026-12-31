@@ -47,15 +47,21 @@ async function photo(src) {
   if (shot[0] === src) return shot[1];
   const i = new Image(); i.src = src; const ok = await i.decode().then(() => true, () => false); if (ok) shot = [src, i]; return ok ? i : null;
 }
-/** 摊位海报。w h 是毫米，横的竖的都行，版面自己排；lay 是调过的背景和位置，见 settings.js 的 parsePoster。max 限制长边像素，调位置时用小的才跟得上手。
+const thumbs = new Map(); // 主推商品的小图，调位置时反复画，只读一次
+async function thumb(src) { if (!thumbs.has(src)) { const i = new Image(); i.src = src; thumbs.set(src, i.decode().then(() => i, () => null)); } return thumbs.get(src); }
+/** 摊位海报。deals 是这场的优惠（最多写两条），stars 是主推商品 [{ name, image }]（最多三张小图）；纸太小、会挤到二维码的，先不画小图，再不行优惠也不写。w h 是毫米，横的竖的都行，版面自己排；lay 是调过的背景和位置，见 settings.js 的 parsePoster。max 限制长边像素，调位置时用小的才跟得上手。
     画好的画布上带着 boxes（每一块在哪，按纸的比例）、slack（背景还能挪多少）、code（二维码多少毫米宽） */
-export async function poster(text, { name, sub, event, when, booth, tip = '扫码下单', note = '到摊位报四位取件码，付款取货', art, w = 148, h = 210, lay = {}, max = 0 }) {
+export async function poster(text, { name, sub, event, when, booth, tip = '扫码下单', note = '到摊位报四位取件码，付款取货', art, w = 148, h = 210, lay = {}, max = 0, deals = [], stars = [] }) {
   let [PW, PH] = pixels(w, h); if (max) { const f = Math.min(1, max / Math.max(PW, PH)); PW = Math.round(PW * f); PH = Math.round(PH * f); }
   const c = Object.assign(document.createElement('canvas'), { width: PW, height: PH }), g = c.getContext('2d'), F = (px) => `400 ${px}px Slant, SlantFull, 'PingFang SC', 'Microsoft YaHei', sans-serif`, N = (px) => `italic 700 ${px}px Chakra, Slant, SlantFull, sans-serif`;
-  await Promise.all(['400 60px Slant', '400 60px SlantFull', 'italic 700 60px Chakra'].map((f) => document.fonts.load(f, [name, sub, event, booth, when, tip, note, '摊位'].join('')).catch(() => {})));
+  await Promise.all(['400 60px Slant', '400 60px SlantFull', 'italic 700 60px Chakra'].map((f) => document.fonts.load(f, [name, sub, event, booth, when, tip, note, '摊位', '主推', ...deals].join('')).catch(() => {})));
   // 统一按一套单位排：竖版宽 1748，横版高 1240，最后整体缩放
   const flat = isWide(w, h), k = flat ? PH / 1240 : PW / 1748, W = PW / k, H = PH / k, B = { ...BACK, ...lay }; g.scale(k, k); g.lineJoin = 'round';
-  const S = flat ? Math.min(860, W * .5) : Math.max(480, Math.min(1300, H - 1050)), X = flat ? W - S - 90 : (W - S) / 2, Y = flat ? (1240 - S - 210) / 2 : H - 350 - S, room = flat ? X - 150 : W - 200; // room：左边文字能用多宽
+  const pics = w < 70 || h < 70 ? [] : (await Promise.all(stars.slice(0, 3).map((x) => x.image && thumb(x.image)))).filter(Boolean), said = deals.slice(0, 2);
+  // 竖版：优惠和主推放在二维码下面，占的高度从二维码里匀，匀完至少还有原来的八成大；横版左边本来就空着，不动二维码
+  const S0 = flat ? Math.min(860, W * .5) : Math.max(480, Math.min(1300, H - 1050)), left = (n) => Math.min(S0, H - 1050 - n), ok = (n) => left(n) >= S0 * .8, ONE = 150, ALL = 270;
+  const show = !pics.length && !said.length ? '' : flat ? (pics.length ? 'all' : 'one') : pics.length && ok(ALL) ? 'all' : said.length && ok(ONE) ? 'one' : '', E = flat || !show ? 0 : show === 'all' ? ALL : ONE;
+  const S = E ? left(E) : S0, X = flat ? W - S - 90 : (W - S) / 2, Y = flat ? (1240 - S - 210) / 2 : H - 350 - E - S, room = flat ? X - 150 : W - 200; // room：左边文字能用多宽
   g.fillStyle = '#26305f'; g.fillRect(0, 0, W, H);
   const i = await photo(B.art || art || own()) || await photo(own());
   if (i) {
@@ -83,6 +89,16 @@ export async function poster(text, { name, sub, event, when, booth, tip = '扫�
       g.textAlign = 'left'; g.textBaseline = 'middle';
       if (line) { tag(L, ly, lw, 124, '#fff'); g.font = F(lp); g.fillStyle = '#27336f'; g.fillText(line, L + 58, ly + 66); }
       if (booth) { tag(bx, by, bw, 134, '#ffcf5c'); g.fillStyle = '#27336f'; g.font = F(60); g.fillText('摊位', bx + 44, by + 70); g.font = N(bp); g.fillText(booth, bx + 64 + w4, by + 72); }
+    });
+  }
+  if (show) {
+    const T = show === 'all' ? pics : [], th = flat ? 170 : 220, gap = 22, tw = T.length ? T.length * (th + gap) - gap : 0, words = said.slice(0, flat ? 2 : T.length || said.length > 1 ? 2 : 1), most = flat ? room : W - 192 - (tw ? tw + 50 : 0);
+    const sizes = words.map((t) => fit(t, F, flat ? 62 : T.length ? 74 : 84, (T.length || flat ? most : (most - 40) / words.length) - 80)), ws = words.map((t, n) => long(t, F(sizes[n])) + 80), row = !T.length && !flat, lh = flat ? 92 : T.length ? 100 : 118, dw = row ? ws.reduce((a, x) => a + x + 30, -30) : Math.max(0, ...ws), dh = words.length ? (row ? lh : words.length * (lh + 14) - 14) : 0;
+    const bw = flat ? Math.max(dw, tw) + 16 : dw + (dw && tw ? 50 : 0) + tw + 16, bh = flat ? dh + (dh && tw ? 26 : 0) + (tw ? th : 0) : Math.max(dh, tw ? th : 0), bx = flat ? L : (W - bw) / 2, top = 80 + px * (sub ? 1.75 : 1.2), low = booth ? ly - 170 : ly, by = flat ? Math.max(top, Math.min(low - bh - 40, (top + low - bh) / 2)) : Y + S + 240 + (E - 30 - bh) / 2;
+    await part('more', [bx, by, bw, bh], () => {
+      g.textAlign = 'left'; g.textBaseline = 'middle'; let x = bx, y = flat ? by : by + (bh - dh) / 2;
+      words.forEach((t, n) => { tag(x, y, ws[n], lh, '#d81f3f'); g.font = F(sizes[n]); g.fillStyle = '#fff'; g.fillText(t, x + 46, y + lh * .54); if (row) x += ws[n] + 30; else y += lh + 14; });
+      T.forEach((im, n) => { const tx = (flat ? bx : bx + dw + (dw ? 50 : 0)) + n * (th + gap), ty = flat ? by + dh + (dh ? 26 : 0) : by + (bh - th) / 2, q = Math.min(im.naturalWidth, im.naturalHeight); g.fillStyle = '#fff'; g.fillRect(tx - 7, ty - 7, th + 14, th + 14); g.drawImage(im, (im.naturalWidth - q) / 2, (im.naturalHeight - q) / 2, q, q, tx, ty, th, th); if (!n) { g.font = F(40); const lw = long('主推', F(40)) + 34; g.fillStyle = '#ffcf5c'; g.fillRect(tx - 7, ty - 7, lw, 56); g.fillStyle = '#27336f'; g.fillText('主推', tx + 10, ty + 23); } });
     });
   }
   // 二维码最后画，别的字压不到它。白卡片，切角

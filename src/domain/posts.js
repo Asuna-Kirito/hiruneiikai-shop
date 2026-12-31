@@ -99,6 +99,16 @@ export function createPosts(db) {
       return get(id);
     });
   }
+  /* ---------- 活动通知：一句话的快讯，能只发给某一场。发给哪场记在 config 里，不加列 ---------- */
+  const aimed = () => { const r = db.get("SELECT data FROM config WHERE k='shout'"); return r ? JSON.parse(r.data) : {}; };
+  function shout(b) {
+    const said = text(b.text, '通知内容', 80, { required: true }), e = b.eventId ? eventOf(b.eventId) : null; if (b.eventId && (!isId(b.eventId) || !e)) throw bad('这场展会已经被删掉了'); if (e?.ended) throw bad('这场已经结束了');
+    return db.tx(() => { const p = save(null, { title: said, tag: '活动', date: today(), status: 'on', flash: true }), m = Object.fromEntries(Object.entries(aimed()).filter(([id]) => row(id))); if (e) m[p.id] = e.id; db.run('INSERT INTO config(k,data) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET data=excluded.data', 'shout', JSON.stringify(m)); return p; });
+  }
+  /** 正在顶上滚的，和主页开没开「公告」那一页无关。发给某一场的带上场次名、哪天结束 */
+  function flashing() {
+    const m = aimed(), at = events(); return index().filter((p) => p.flash > Date.now() - FLASH && p.state !== 'done').map((p) => { const e = at.get(m[p.id]); return { ...p, ...(e && { to: { id: e.id, name: e.name, endsOn: e.endsOn } }) }; }).filter((p) => !m[p.id] || (p.to && !at.get(m[p.id]).ended));
+  }
   function patch(id, b) {
     const p = get(id), status = b.status ?? p.status, pin = b.pin ?? p.pin;
     if (!['draft', 'on'].includes(status) || typeof pin !== 'boolean') throw bad('状态不正确');
@@ -120,5 +130,5 @@ export function createPosts(db) {
     return out;
   }
   const uses = (url) => !!db.get('SELECT 1 FROM posts WHERE cover=? OR instr(body, ?)', url, url);
-  return { get, open, list, index, save, patch, note, unnote, remove, strings, uses, ensure, follow, unfollow };
+  return { shout, flashing, get, open, list, index, save, patch, note, unnote, remove, strings, uses, ensure, follow, unfollow };
 }

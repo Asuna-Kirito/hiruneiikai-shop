@@ -12,7 +12,7 @@ const SIZE = 12, box = $('#news'), q = new URLSearchParams(location.search);
 let tag = q.get('tag') || '', page = Math.max(1, Number(q.get('p')) || 1), open = q.get('id') || '';
 const keep = () => { const u = new URL(location.href); for (const [k, v] of [['tag', tag], ['p', page > 1 ? page : ''], ['id', open]]) if (v) u.searchParams.set(k, v); else u.searchParams.delete(k); history.replaceState(null, '', u); };
 function draw(jump = false) {
-  const all = soonFirst(collect(conf.site.blocks.find((b) => b.type === 'news'))), tags = [...new Set(all.map((n) => n.tag).filter(Boolean))];
+  const own = collect(conf.site.blocks.find((b) => b.type === 'news')), all = soonFirst([...(conf.flash || []).filter((n) => !own.some((x) => x.id === n.id)), ...own]), tags = [...new Set(all.map((n) => n.tag).filter(Boolean))];
   if (tag && !tags.includes(tag)) tag = '';
   if (/^e\d+$/.test(open)) open = all.find((n) => 'e' + n.event?.id === open)?.id || ''; // 以前展会公告的网址
   const hit = all.filter((n) => !tag || n.tag === tag), pages = Math.max(1, Math.ceil(hit.length / SIZE));

@@ -20,11 +20,12 @@ export async function pageShelf(b) {
 function draw() {
   const mine = !!now.shelf.lines[place], l = arrange(here(), now.shelf, place), { hotFirst, newFirst, hotOn } = now.shelf, up = [hotOn && hotFirst && '热卖', newFirst && '新品'].filter(Boolean).join('、');
   patch($('#line'), html`<p class="hint shelf-say">${mine ? html`这里是你自己排的，不会自动变。新上架的会先放在最前面。<button class="btn soft sm" data-act="sh-auto">恢复自动</button>` : html`${up ? `自动：${up}在前，其余` : ''}按「商品」里的顺序。按住左边的点拖一下，这里就改成你自己排，别的场不受影响。`}</p>
-    ${l.length ? html`<div class="rows" id="shrows">${l.map((p) => html`<div class="row sh" data-id="${p.id}"><button class="grip" data-drag aria-label="拖动排序，也可用方向键">${icon('drag')}</button>${pic(p.images[0])}<div><h3>${p.name}</h3><p class="tags">${p.label ? html`<i class="t-new">${p.label.text}</i>` : ''}${p.hot && html`<i class="t-hot">HOT</i>`}${p.fresh && html`<i class="t-new">NEW</i>`}<span class="num">${cost(Math.min(...p.skus.map((s) => s.price)))}</span>${p.orders > 0 && html`<span>${p.orders} 单</span>`}</p></div><select data-mark="${p.id}" aria-label="${p.name} 标什么">${opts([['', '自动'], ['new', '标 NEW'], ['hot', '标 HOT'], ['none', '不标'], ...now.shelf.labels.map((l) => [l.id, '标 ' + l.text])], now.shelf.marks[p.id] || '')}</select></div>`)}</div>` : none('这里还没有在卖的商品', html`<a class="btn" href="#/${place === 'web' ? 'products' : 'events'}">去加</a>`)}`);
+    <p class="hint">点「主推」：排到最前，商品卡带流光特效，还会印在这场的摊位海报上。一场最多三件。</p>${l.length ? html`<div class="rows" id="shrows">${l.map((p) => html`<div class="row sh" data-id="${p.id}"><button class="grip" data-drag aria-label="拖动排序，也可用方向键">${icon('drag')}</button>${pic(p.images[0])}<div><h3>${p.name}</h3><p class="tags">${p.label ? html`<i class="t-new">${p.label.text}</i>` : ''}${p.hot && html`<i class="t-hot">HOT</i>`}${p.fresh && html`<i class="t-new">NEW</i>`}<span class="num">${cost(Math.min(...p.skus.map((s) => s.price)))}</span>${p.orders > 0 && html`<span>${p.orders} 单</span>`}</p></div><button class="btn sm ${star(p.id) ? 'gold' : 'soft'}" data-act="sh-star" data-id="${p.id}" aria-pressed="${String(star(p.id))}">${star(p.id) ? '主推中' : '主推'}</button><select data-mark="${p.id}" aria-label="${p.name} 标什么">${opts([['', '自动'], ['new', '标 NEW'], ['hot', '标 HOT'], ['none', '不标'], ...now.shelf.labels.map((l) => [l.id, '标 ' + l.text])], now.shelf.marks[p.id] || '')}</select></div>`)}</div>` : none('这里还没有在卖的商品', html`<a class="btn" href="#/${place === 'web' ? 'products' : 'events'}">去加</a>`)}`);
   const rows = $('#shrows'); if (!rows || rows.dataset.on) return; rows.dataset.on = '1';
   sortable(rows, (items) => put1('order', { place, ids: items.map((x) => Number(x.dataset.id)) }, now.shelf.lines[place] ? '' : '这里改成你自己排的了'));
   rows.addEventListener('change', (e) => { const id = Number(e.target.dataset.mark); if (id) put1('mark', { id, mark: e.target.value }); });
 }
+const star = (id) => !!now.shelf.stars?.[place]?.includes(id);
 async function put1(what, body, said = '') { try { now = await api('PUT', '/api/admin/shelf/' + what, body); if (said) toast(said); } catch (e) { fail(e); } if (route().a === 'shelf') draw(); }
 function form() {
   const s = now.shelf, n = (k, label, tip) => field(label, input(k, s[k], 'inputmode="numeric" maxlength="4"'), tip), all = Object.values(now.tags).filter((x) => x.fresh).length, on = goods.list.filter((p) => p.status === 'on').length;
@@ -44,5 +45,6 @@ function label(id) {
     async save(p, d) { if (!p.text.trim()) return stop(d, 'text', '写几个字'); now = await api('POST', '/api/admin/shelf/labels', { ...(l && { id: l.id }), text: p.text, color: p.color }); draw(); form(); toast('已保存'); } });
 }
 export const shelfActs = {
+  'sh-star': (b) => busy(b, () => put1('star', { place, id: Number(b.dataset.id), on: !star(Number(b.dataset.id)) }, star(Number(b.dataset.id)) ? '不主推了' : '主推了，顾客马上看到')),
   'sh-label': (b) => label(b.dataset.id),
   'sh-auto': (b) => busy(b, () => put1('order', { place, ids: null }, '恢复自动了')) };

@@ -8,7 +8,7 @@ import { pic, toast } from '/js/lib/ui.js';
 import { bump, calm, OUT } from '/js/lib/motion.js';
 import { conf } from '/js/lib/site.js';
 import { t, tx } from '/js/lib/i18n.js';
-import { active, changeCart, count, event, getEditing, onCart, product, S } from '/js/shop/state.js';
+import { active, changeCart, count, easy, event, getEditing, onCart, product, S } from '/js/shop/state.js';
 import { codeNow, coupon, heard, lack, visitor } from '/js/shop/coupon.js';
 import { go, lock, onRoute, pullDown, route } from '/js/shop/sheet.js';
 import { drawSteps, removeSku, step } from '/js/shop/steps.js';
@@ -74,7 +74,7 @@ export function drawCart() {
   });
   drawSteps(ul); const sv = saving(), no = !sv.coded && codeNow() && n > 0 ? lack(coupon(), nearText) : '', code = no && html`<p class="near">${t('优惠码')} ${codeNow()}　${no}</p>`, hint = sv.cut > 0 ? html`${code}${sv.auto > 0 && html`<p><span>${sv.deal ? dealText(sv.deal) : t('优惠')}</span><b class="num">−${yuan(sv.auto)}</b></p>`}${sv.coded > 0 && html`<p><span>${codeNow()}${sv.code && `　${dealText(sv.code)}`}</span><b class="num">−${yuan(sv.coded)}</b></p>`}` : code ? code : sv.near && n > 0 && nearText(sv.near) ? html`<p class="near">${nearText(sv.near)}</p>` : '';
   patch($('.cart-save', box), hint); $('.cart-save', box).hidden = !hint;
-  patch($('.cart-foot', box), html`<button class="bagbox" data-act="cart-toggle" aria-label="${t('购物车')} ${n}" aria-expanded="${String(up)}">${icon('bag')}<span class="dot">${n}</span></button><div class="sum"><small>${t('共 {n} 件', { n })}</small><b class="num">${yuan(total())}</b></div><button class="btn ${lock.busy ? 'busy' : ''}" data-act="checkout" ${raw(!n || blocked() || lock.busy ? 'disabled' : '')}>${paused() ? t('暂停接单') : e ? t('去保存') : t('去结算')}</button><a class="to-mine" href="#/orders" aria-label="${t('我的订单')}">${icon('slip')}<small>${t('订单')}</small></a>`);
+  patch($('.cart-foot', box), html`<button class="bagbox" data-act="cart-toggle" aria-label="${t('购物车')} ${n}" aria-expanded="${String(up)}">${icon('bag')}<span class="dot">${n}</span></button><div class="sum"><small>${t('共 {n} 件', { n })}</small><b class="num">${yuan(total())}</b></div><button class="btn ${lock.busy ? 'busy' : ''}" data-act="checkout" ${raw(!n || blocked() || lock.busy ? 'disabled' : '')}>${paused() ? t('暂停接单') : e ? t('去保存') : easy ? t('下单') : t('去结算')}</button><a class="to-mine" href="#/orders" aria-label="${t('我的订单')}">${icon('slip')}<small>${easy ? t('取货码') : t('订单')}</small></a>`); box.classList.toggle('bad', ls.some((l) => l.bad));
   if (had >= 0 && n !== had) bump($('.bagbox .dot', box));
   had = n;
 }

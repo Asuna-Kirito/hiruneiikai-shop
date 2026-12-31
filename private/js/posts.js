@@ -22,7 +22,7 @@ export async function pagePosts(b) {
   stopEditor();
   if (b === 'tpls') return pageTpls();
   if (b) return write(b);
-  put(view, html`<div class="head"><h1>公告</h1><a class="btn soft sm" href="#/posts/tpls">${icon('grid')}模板</a><a class="btn sm" href="#/posts/new">${icon('edit')}写公告</a></div><div class="filters" id="nf"></div><div id="nl"></div>`);
+  put(view, html`<div class="head"><h1>公告</h1><button class="btn soft sm" data-act="shout">${icon('bell')}活动通知</button><a class="btn soft sm" href="#/posts/tpls">${icon('grid')}模板</a><a class="btn sm" href="#/posts/new">${icon('edit')}写公告</a></div><div class="filters" id="nf"></div><div id="nl"></div>`);
   $('#nl').onchange = async (e) => {
     const p = list.find((x) => x.id === e.target.dataset.prog); if (!p) return;
     const v = e.target.value;

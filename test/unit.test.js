@@ -68,3 +68,8 @@ test('老数据库升级：订单、库存、主页、店铺二维码都还在�
   assert.equal(readdirSync(dir).filter((f) => f.endsWith('.bak')).length, 1);
   rmSync(dir, { recursive: true, force: true });
 });
+test('动画不重名：同一页会一起加载的样式里，后写的会悄悄盖掉先写的', async () => {
+  const { readdirSync, readFileSync } = await import('node:fs'); for (const [dir, sets] of [['public/css/', [['base', 'chrome', 'home'], ['base', 'chrome', 'shop', 'cart', 'ticket'], ['base', 'chrome', 'news']]], ['private/css/', [readdirSync(new URL('../private/css/', import.meta.url)).map((f) => f.replace('.css', ''))]]]) for (const set of sets) {
+    const names = set.flatMap((f) => [...readFileSync(new URL(`../${dir}${f}.css`, import.meta.url), 'utf8').matchAll(/@keyframes ([\w-]+)/g)].map((m) => m[1])).concat(set.includes('shop') ? [...readFileSync(new URL('../public/js/shop/star.js', import.meta.url), 'utf8').matchAll(/@keyframes ([\w-]+)/g)].map((m) => m[1]) : []); assert.deepEqual(names.filter((n, i) => names.indexOf(n) !== i), [], set.join('、'));
+  }
+});

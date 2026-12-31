@@ -12,6 +12,10 @@ import { tidyCode } from '/js/lib/deals.js';
    不能看 workerStart：Safari 有时不报，会把旧页当成新的，扫了新一场的摊位码却停在旧的那场 */
 export const S = { sure: !navigator.serviceWorker?.controller, products: null, events: [], failed: null, mode: 'pickup', event: 0, q: '', cat: '', sort: '', page: 1 };
 export const FAV = '♥';
+/** 简易版开着没有 */
+export const easy = store.get('easy', false) === true;
+document.documentElement.classList.toggle('easy', easy);
+if (easy) import('/js/shop/easy.js').catch(() => {}).finally(() => document.documentElement.classList.add('easy-in')); // 没下载到也照样能用，只是字没那么大
 /* 现场取货和网购各有自己的网址，可以直接分享 */
 export const PATHS = { pickup: '/shop', online: '/shop/online' };
 export const modeOf = (path = location.pathname) => (path.startsWith(PATHS.online) ? 'online' : 'pickup');
@@ -20,7 +24,7 @@ S.mode = modeOf();
 export const keepFilter = () => { try { sessionStorage.shop = JSON.stringify({ mode: S.mode, q: S.q, cat: S.cat, sort: S.sort, page: S.page }); } catch {} }; // 去主页再回来，筛选还在
 S.event = Number(store.get('event', 0)) || 0;
 
-/* 网址参数：?k= 摊位码，?e= 展会，?code= 优惠码。记下来后从网址里去掉 */
+/* 网址参数：?k= 摊位码，?e= 展会，?code= 优惠码，?s=1 简易版（在 lib/store.js 里认）。记下来后从网址里去掉 */
 const url = new URLSearchParams(location.search);
 if (typeof store.get('booth', '') !== 'string') store.del('booth'); // 后台的开单页有一版把商品存进了这里，会让下单一直失败：发现了就清掉
 if (url.get('k')) store.set('booth', url.get('k').slice(0, 40));

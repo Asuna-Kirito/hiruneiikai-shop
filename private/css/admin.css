@@ -275,3 +275,4 @@ dd { margin: 0; } .f select { display: block; width: 100%; min-height: 46px; pad
 #dl .sec { flex-wrap: wrap; } #dl .sec small { line-height: 1.4; }
 .deal-l .idle { opacity: .6; } #dl .old { margin-top: 24px; }
 .stand-l { display: grid; gap: 10px; margin-top: 14px; } .stand-l .btn { width: 100%; min-height: 52px; white-space: normal; }
+.row.sh { grid-template-columns: 34px 56px minmax(0, 1fr) auto auto; } @media (max-width: 560px) { .row.sh { grid-template-columns: 30px 48px minmax(0, 1fr) auto; } .row.sh > img { width: 48px; height: 48px; } .row.sh select { grid-column: 3 / -1; } }

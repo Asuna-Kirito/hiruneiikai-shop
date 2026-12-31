@@ -3,13 +3,13 @@ import { $, $$, html, icon, patch, patchSelf, put, raw } from '/js/lib/dom.js';
 import { store } from '/js/lib/store.js';
 import { swap } from '/js/lib/motion.js';
 import { alive } from '/js/lib/deals.js';
-import { conf, hd } from '/js/lib/site.js';
+import { conf, hd, drawFlash } from '/js/lib/site.js';
 import { far } from '/js/lib/far.js';
 import { pic, small } from '/js/lib/ui.js';
-import { arrange, atDay, dayName, dealText, fewLeft, dayTable, todayText, eventDays, eventPlace, linksOf, soldAt, soldOut, tile } from '/js/lib/goods.js';
+import { arrange, atDay, eventTag, offTag, dayName, dealText, fewLeft, dayTable, todayText, eventDays, eventPlace, linksOf, soldAt, soldOut, tile } from '/js/lib/goods.js';
 import { t, tx } from '/js/lib/i18n.js';
 import { coupon } from '/js/shop/coupon.js';
-import { changed, countOf, event, FAV, getEditing, getFav, inMode, keepFilter, modeOf, onCart, PATHS, product, S, setEvent } from '/js/shop/state.js';
+import { changed, countOf, easy, event, FAV, getEditing, getFav, inMode, keepFilter, modeOf, onCart, PATHS, product, S, setEvent } from '/js/shop/state.js';
 import { close, empty, fill, go, onPathLink, page, route, show, title } from '/js/shop/sheet.js';
 import { drawSteps, step } from '/js/shop/steps.js';
 
@@ -20,11 +20,11 @@ let city = '', shown = ''; // shown：上次画的是哪一批，变了才播动
 /* ---------- 头部：标题带放动画；工具条左边切换和分类，右边搜索、排序、我的订单 ---------- */
 export function drawHead() {
   const e = event(), edit = getEditing(), multi = S.events.length > 1 && !edit, choosing = S.mode === 'pickup' && S.products && !e; // 还没选展会时，分类和搜索没有意义
-  if (!$('.hd', $('#band'))) { put($('#band'), hd(t('商店'), 'SHOP')); const top = conf.site.slides?.[0]?.image; if (top) $('#band').style.setProperty('--band', `url("${far(small(top))}")`); $('.hd', $('#band')).classList.add('in'); }
-  document.title = tx(conf.site.name);
+  if (!$('.hd', $('#band'))) { put($('#band'), hd(t('商店'), 'SHOP', html`<button class="easy-b" data-act="easy">${easy ? t('普通版') : t('简易版')}</button>`)); const top = conf.site.slides?.[0]?.image; if (top) $('#band').style.setProperty('--band', `url("${far(small(top))}")`); $('.hd', $('#band')).classList.add('in'); }
+  document.title = tx(conf.site.name); drawFlash();
   // 场次条：只有一场、又没填时间地点时不显示，免得和左边的“现场取货”重复
   const day = e && dayName(e, todayText()), info = e ? [eventDays(e), day && `${t('今天')} ${day}`, eventPlace(e), atDay(e, 'hours')].filter(Boolean) : [];
-  put($('#place'), S.mode === 'pickup' && e && (multi || info.length) ? html`${icon('pin')}<b>${tx(e.name)}</b><span>${info.map((x) => html`<i>${x}</i> `)}</span>${multi && html`<button data-act="events">${t('换一场')}</button>`}` : ''); $('#place').hidden = !$('#place').innerHTML;
+  put($('#place'), S.mode === 'pickup' && e && (multi || info.length || eventTag(S.deals, e.id)) ? html`${icon('pin')}<b>${tx(e.name)}${eventTag(S.deals, e.id) && html` <i class="ev-off">${eventTag(S.deals, e.id)}</i>`}</b><span>${info.map((x) => html`<i>${x}</i> `)}</span>${multi && html`<button data-act="events">${t('换一场')}</button>`}` : ''); $('#place').hidden = !$('#place').innerHTML;
   if (document.activeElement?.id === 'q') return drawChips();
   put($('#tools'), html`<div class="seg" role="tablist" aria-label="${t('购买方式')}">${[['pickup', t('现场取货')], ['online', t('网购')]].map(([k, n]) => html`<a role="tab" href="${PATHS[k]}#/" aria-selected="${String(S.mode === k)}" class="${edit && k !== 'pickup' ? 'off' : ''}">${n}</a>`)}</div>
     ${choosing ? html`<i class="gap"></i>` : html`<div class="chips" id="chips"></div>
@@ -45,7 +45,7 @@ function pickEvent() {
   const cs = cities();
   if (city && !cs.includes(city)) city = '';
   return html`${cs.length > 1 && html`<div class="chips">${['', ...cs].map((c) => html`<button class="chip" data-act="city" data-c="${c}" aria-pressed="${String(c === city)}">${c ? tx(c) : t('全部城市')}</button>`)}</div>`}
-    <ul class="shows">${S.events.filter((e) => !city || e.city === city).map((e) => html`<li><button data-act="pick-event" data-id="${e.id}" class="${e.id === S.event ? 'on' : ''}"><span class="num">${eventDays(e) || t('待定')}</span><b>${tx(e.name)}</b>${e.days?.length ? html`<span>${tx(e.city)}</span>${dayTable(e)}` : html`<span>${eventPlace(e)}</span>${e.hours && html`<span>${tx(e.hours)}</span>`}`}${e.note && html`<small>${tx(e.note)}</small>`}${!e.accepting && html`<em>${t('暂停接单')}</em>`}</button></li>`)}</ul>`;
+    <ul class="shows">${S.events.filter((e) => !city || e.city === city).map((e) => html`<li><button data-act="pick-event" data-id="${e.id}" class="${e.id === S.event ? 'on' : ''}"><span class="num">${eventDays(e) || t('待定')}</span>${eventTag(S.deals, e.id) && html`<i class="ev-off">${eventTag(S.deals, e.id)}</i>`}<b>${tx(e.name)}</b>${e.days?.length ? html`<span>${tx(e.city)}</span>${dayTable(e)}` : html`<span>${eventPlace(e)}</span>${e.hours && html`<span>${tx(e.hours)}</span>`}`}${e.note && html`<small>${tx(e.note)}</small>`}${!e.accepting && html`<em>${t('暂停接单')}</em>`}</button></li>`)}</ul>`;
 }
 /* ---------- 选店 ---------- */
 /** 店铺按钮，详情页和选店窗口共用 */
@@ -71,7 +71,9 @@ function extra(p, fav) {
   if (p.skus.length === 1) return html`${like}<div class="quick">${step(p.skus[0].id, tx(p.name))}</div>`;
   return html`${like}<div class="quick"><button class="spec" data-act="spec" data-id="${p.id}" data-keep="${p.id}" aria-haspopup="dialog"></button></div>`;
 }
-const card = (p, fav = new Set(getFav()), i = 9) => tile(p, { first: i < 4, web: S.mode === 'online', out: S.mode === 'pickup' && soldOut(p, S.event), left: S.mode === 'pickup' ? fewLeft(p, S.event, S.shelf?.low) : 0, extra: extra(p, fav), href: '#/p/' + p.id });
+/** 这场（或网购）的主推 */
+export const isStar = (id) => !!S.shelf?.stars?.[S.mode === 'online' ? 'web' : S.event]?.includes(id);
+const card = (p, fav = new Set(getFav()), i = 9) => tile(p, { first: i < 4, star: isStar(p.id), tag: S.mode === 'pickup' ? offTag(p, S.deals, S.event) : null, web: S.mode === 'online', out: S.mode === 'pickup' && soldOut(p, S.event), left: S.mode === 'pickup' ? fewLeft(p, S.event, S.shelf?.low) : 0, extra: extra(p, fav), href: '#/p/' + p.id });
 function drawSpecs() { // 多规格的按钮上显示这件商品一共加了几件
   for (const b of $$('.spec', view)) { const n = countOf(Number(b.dataset.id)); if (b.dataset.n === String(n)) continue; b.dataset.n = n; put(b, html`${t('选规格')}${n > 0 && html`<span class="dot">${n}</span>`}`); }
 }
@@ -98,6 +100,7 @@ export const dealLine = (d) => html`${d.name && html`<b>${tx(d.name)}</b>`}<span
 const myCode = () => { const c = S.mode === 'pickup' && !getEditing() && coupon(); return c && c.deal && c.state !== 'bad' ? c : null; };
 const ghosts = () => html`<div class="grid" aria-busy="true">${Array(8).fill(html`<div class="ghost"></div>`)}</div>`;
 export function drawList(dir = 1) {
+  if (!easy && S.shelf?.stars) import('/js/shop/star.js').catch(() => {}); // 特效没下载到，商品照样在最前
   keepFilter(); drawHead();
   if (!S.products) return put(view, S.failed ? empty(S.failed, html`<button class="btn" data-act="reload">${t('重试')}</button>`) : ghosts());
   if (S.mode === 'pickup' && !event()) {
@@ -121,7 +124,7 @@ export function redraw(products) {
   for (const p of products) for (const t of $$(`#list .tile[data-pid="${p.id}"]`)) patchSelf(t, card(p));
   drawSteps(view); drawSpecs();
 }
-const toTop = () => { const y = view.getBoundingClientRect().top + scrollY - $('#shead').offsetHeight - 80; if (scrollY > y) scrollTo({ top: Math.max(0, y), behavior: 'instant' }); };
+const toTop = () => { const y = view.getBoundingClientRect().top + scrollY - $('#shead').offsetHeight - 80 - ($('#flash')?.offsetHeight || 0); if (scrollY > y) scrollTo({ top: Math.max(0, y), behavior: 'instant' }); };
 export const goPage = (n) => { const dir = n < S.page ? -1 : 1; S.page = n; drawList(dir); toTop(); };
 
 /** 换到现场取货或网购：网址跟着变，后退键能回来 */
@@ -137,6 +140,8 @@ addEventListener('popstate', () => { if (modeOf() !== S.mode) { setMode(modeOf()
 export const listActs = {
   events: () => go('#/events'),
   buy: (b) => go('#/buy/' + b.dataset.id),
+  /** 简易版：大图大字，只留选商品、下单、取货码。记在这台设备上；购物车、订单和普通版是同一份 */
+  easy() { store.set('easy', !easy); try { delete sessionStorage.shop; } catch {} history.replaceState(null, '', '/shop'); location.reload(); },
   city(b) { city = b.dataset.c; if ($('#sheet').open) fill(pickEvent()); else { shown = ''; drawList(); } },
   'pick-event'(b) { setEvent(Number(b.dataset.id)); S.cat = ''; if ($('#sheet').open) close(); drawList(); changed(); scrollTo({ top: 0, behavior: 'instant' }); },
   cat(b) { S.cat = b.dataset.c; S.page = 1; drawList(); toTop(); },

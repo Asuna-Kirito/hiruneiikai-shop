@@ -101,14 +101,14 @@ export function parseFmt(v, ids, extras = []) {
   return out;
 }
 /* 摊位海报。横版 wide、竖版 tall 分开存：art 背景图（空的用主页第一张），bx by 露出图的哪一块（%），z 放大到百分之几，veil 要不要压一层深色；
-   qr 二维码、name 社名、tag 展会和摊位号：x y 是挪了纸宽纸高的百分之几，s 是放大到百分之几。没调过的不存 */
+   qr 二维码、name 社名、tag 展会和摊位号、more 优惠和主推：x y 是挪了纸宽纸高的百分之几，s 是放大到百分之几。没调过的不存 */
 export function parsePoster(v) {
   const num = (x, lo, hi, d) => { if (x === undefined || x === null) return d; if (typeof x !== 'number' || !Number.isFinite(x) || x < lo || x > hi) throw bad('海报位置不正确'); return Math.round(x * 10) / 10; }, out = {};
   for (const k of ['wide', 'tall']) {
     const p = v?.[k]; if (!p || typeof p !== 'object') continue;
     const o = { art: image(p.art, '海报背景'), bx: num(p.bx, 0, 100, 58), by: num(p.by, 0, 100, 30), z: num(p.z, 100, 400, 100), veil: p.veil !== false };
-    for (const n of ['qr', 'name', 'tag']) { const q = p[n]; if (!q || typeof q !== 'object') continue; const r = { x: num(q.x, -100, 100, 0), y: num(q.y, -100, 100, 0), s: num(q.s, 40, 200, 100) }; if (r.x || r.y || r.s !== 100) o[n] = r; }
-    if (o.art || o.bx !== 58 || o.by !== 30 || o.z !== 100 || !o.veil || o.qr || o.name || o.tag) out[k] = o;
+    for (const n of ['qr', 'name', 'tag', 'more']) { const q = p[n]; if (!q || typeof q !== 'object') continue; const r = { x: num(q.x, -100, 100, 0), y: num(q.y, -100, 100, 0), s: num(q.s, 40, 200, 100) }; if (r.x || r.y || r.s !== 100) o[n] = r; }
+    if (o.art || o.bx !== 58 || o.by !== 30 || o.z !== 100 || !o.veil || o.qr || o.name || o.tag || o.more) out[k] = o;
   }
   return out;
 }
@@ -187,6 +187,7 @@ export function createSettings(db, posts) {
   function getPublic() {
     const site = getSite(), f = getFollow(), { boothOn, expireHours, maxPending, maxQty, mailDays, keepDays } = getRules();
     return {
+      ...(posts.flashing().length && { flash: posts.flashing() }),
       site: { ...site, pages: site.pages.map(({ id, title }) => ({ id, title })), blocks: site.blocks.filter((b) => b.on).map((b) => (b.type === 'news' ? { ...b, items: posts.index() } : b)) },
       rules: { booth: boothOn, expireHours, maxPending, maxQty, mailDays, keepDays },
       follow: { taobao: f.taobao, pdd: f.pdd, qq: { on: !!(f.qq.no || f.qq.url || f.qq.qr), question: f.qq.question, kind: f.qq.kind || '' } },

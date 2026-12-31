@@ -2,6 +2,7 @@
 import { cost, html, raw, yuan } from '/js/lib/dom.js';
 import { pic } from '/js/lib/ui.js';
 import { lang, t, tx } from '/js/lib/i18n.js';
+import { alive, bestDeal } from '/js/lib/deals.js';
 
 /** 在某一场的库存：undefined 不卖，null 不限，数字为剩余 */
 export const stockAt = (p, eventId, skuId) => p.at[eventId]?.[skuId];
@@ -11,7 +12,8 @@ export const soldOut = (p, eventId) => soldAt(p, eventId) && p.skus.every((s) =>
 export const fewLeft = (p, eventId, low = 10) => { if (!soldAt(p, eventId)) return 0; const l = p.skus.map((s) => stockAt(p, eventId, s.id)).filter((n) => n !== undefined), n = l.includes(null) ? 0 : l.reduce((a, b) => a + b, 0); return n <= low ? n : 0; };
 /** 推荐顺序。place 是展会编号或 web：后台给这里单独排过就照排的来（还没排进去的新商品放最前）；没排过的，热卖、新品往前，其余按后台「商品」里的顺序 */
 export function arrange(list, shelf, place) {
-  const line = shelf?.lines?.[place];
+  const line = shelf?.lines?.[place], stars = shelf?.stars?.[place];
+  if (stars?.length) { const { [place]: _, ...rest } = shelf.stars, top = stars.map((id) => list.find((p) => p.id === id)).filter(Boolean); return [...top, ...arrange(list.filter((p) => !top.includes(p)), { ...shelf, stars: rest }, place)]; } // 主推的永远在最前
   if (line) { const at = new Map(line.map((id, i) => [id, i])); return [...list].sort((a, b) => (at.get(a.id) ?? -1) - (at.get(b.id) ?? -1)); }
   const up = (p) => (p.hot && shelf?.hotFirst !== false ? 2 : 0) + (p.fresh && shelf?.newFirst !== false ? 1 : 0); return [...list].sort((a, b) => up(b) - up(a));
 }
@@ -23,8 +25,18 @@ export const linksOf = (p) => ['taobao', 'pdd', 'booth', 'amazon', 'other'].filt
 
 const flag = (p, out) => out ? html`<span class="flag off">${t('售罄')}</span>` : p.label ? html`<span class="flag own" data-c="${p.label.color}">${tx(p.label.text)}</span>` : p.hot ? html`<span class="flag hot">HOT</span>`
   : p.skus.every((s) => s.price === 0) ? html`<span class="flag free">${t('无料')}</span>` : p.fresh ? html`<span class="flag">NEW</span>` : '';
+/** 这件商品在这场贴什么折扣标：只看公开的、单买一件就能便宜的（指定商品、整单打折）。满减、凑单这些要凑的不贴，免得看错 */
+export function offTag(p, deals, event) {
+  if (p.sale) return null; const one = (deals || []).filter((d) => (d.kind === 'count' && d.need === 1) || (d.kind === 'all' && d.by === 'off')), d = bestDeal([{ productId: p.id, price: Math.min(...p.skus.map((s) => s.price)), qty: 1 }], one, event).deal;
+  return d && { text: d.name, off: d.by === 'off' ? `${d.value}% OFF` : `−${yuan(d.value)}` };
+}
+/** 展会名字旁边的折扣标：整单打几折直接写，别的写一句，没有返回空 */
+export function eventTag(deals, event) {
+  const l = (deals || []).filter((d) => (!d.event || d.event === event) && alive(d)), whole = l.filter((d) => d.kind === 'all' && d.by === 'off' && !d.pids.length).sort((a, b) => b.value - a.value)[0], plain = l.find((d) => ['all', 'amount'].includes(d.kind) && !d.pids.length);
+  return whole ? `${whole.value}% OFF` : plain ? dealText(plain) : l.length ? t('有优惠') : '';
+}
 /** 图角上的红斜条 */
-const ribbon = (p) => html`<span class="ribbon" aria-label="${p.sale.off}% OFF"><i>${p.sale.text ? tx(p.sale.text) : 'ON SALE'}</i><b>${p.sale.off}% OFF</b></span>`;
+const ribbon = (x) => html`<span class="ribbon" aria-label="${x.off}"><i>${x.text ? tx(x.text) : 'ON SALE'}</i><b>${x.off}</b></span>`;
 /** 现价，打折的后面跟着划掉的原价。web 是网购那边：店铺里卖多少网站管不了，只写原价 */
 export const priceTag = (s, web = false) => (web ? cost(s.was ?? s.price) : html`${cost(s.price)}${s.was && html`<s>${yuan(s.was)}</s>`}`);
 /** 一条优惠怎么说：满 3 件 9 折、每 3 件减 ¥5、满 ¥100 减 ¥10、一起买减 ¥5 */
@@ -34,10 +46,10 @@ export function dealText(d) {
   if (d.kind === 'all') return `${d.pids.length ? t('指定商品') : t('整单')} ${less}`;
   return `${d.kind === 'set' ? t('一起买') : d.kind === 'amount' ? t('满 {n}', { n: yuan(d.need) }) : d.by === 'off' ? t('满 {n} 件', { n: d.need }) : t('每 {n} 件', { n: d.need })} ${less}`;
 }
-export function tile(p, { out = false, left = 0, web = false, extra = '', first = false, href = '/shop#/p/' + p.id } = {}) {
-  const sale = p.sale && !web && !out, prices = p.skus.map((s) => (web ? s.was ?? s.price : s.price)), min = Math.min(...prices), was = sale && p.skus.find((s) => s.price === min)?.was, more = gallery(p).slice(1, 12);
-  return html`<div class="tile ${out ? 'out' : ''} ${sale ? 'sale' : ''}" data-pid="${p.id}"><a href="${href}" draggable="false"><span class="shot" ${more.length > 0 && raw(`data-more="${more.join(' ')}"`)}>${pic(p.images[0], tx(p.name), true, first)}${sale && ribbon(p)}${flag(p, out)}${left > 0 && !out && html`<span class="few">${t('只剩 {n} 件', { n: left })}</span>`}</span>
-    <h3>${tx(p.name)}</h3><span class="num">${cost(min)}${min !== Math.max(...prices) && html`<small>${t('起')}</small>`}${was && html`<s>${yuan(was)}</s>`}</span></a>${extra}</div>`;
+export function tile(p, { out = false, left = 0, web = false, extra = '', first = false, star = false, tag = null, href = '/shop#/p/' + p.id } = {}) {
+  const strip = !web && !out && (p.sale ? { text: p.sale.text, off: `${p.sale.off}% OFF` } : tag), sale = !!strip, prices = p.skus.map((s) => (web ? s.was ?? s.price : s.price)), min = Math.min(...prices), was = sale && p.sale && p.skus.find((s) => s.price === min)?.was, more = gallery(p).slice(1, 12);
+  return html`<div class="tile ${out ? 'out' : ''} ${sale ? 'sale' : ''} ${star && !out ? 'star' : ''}" data-pid="${p.id}">${star && !out && html`<i class="aura" aria-hidden="true"></i>`}<a href="${href}" draggable="false"><span class="shot" ${more.length > 0 && raw(`data-more="${more.join(' ')}"`)}>${pic(p.images[0], tx(p.name), true, first)}${sale && ribbon(strip)}${star && !out ? html`<span class="flag pick">${t('主推')}</span>` : flag(p, out)}${left > 0 && !out && html`<span class="few">${t('只剩 {n} 件', { n: left })}</span>`}</span>
+    <h3>${tx(p.name)}</h3><span class="num">${cost(min)}${min !== Math.max(...prices) && html`<small>${t('起')}</small>`}${was && html`<s>${yuan(was)}</s>`}</span></a>${extra}${star && !out && html`<i class="spark" aria-hidden="true"></i><i class="spark" aria-hidden="true"></i><i class="spark" aria-hidden="true"></i>`}</div>`;
 }
 /** 把推送来的库存写进内存里的商品。键是“展会:规格”，返回动到了哪些商品 */
 export function patchStock(products, diff) {

@@ -24,13 +24,13 @@ input::placeholder { color: #6c77a6; }
 .sort { flex: none; width: auto !important; font: 400 16px/1 var(--art) !important; }
 .mine-open { flex: none; display: flex; align-items: center; gap: 8px; min-height: 46px; padding: 0 20px; background: var(--gold); clip-path: var(--cut); font: 400 17px/1 var(--art); white-space: nowrap; } .mine-open .i { width: 20px; }
 .place { display: flex; align-items: center; gap: 6px 12px; min-height: 44px; padding: 4px var(--pad); background: #fff6fa; border-bottom: 2px solid var(--line); } .place .i { width: 21px; color: var(--rose); } .place span i { display: inline-block; margin-right: .8em; font-style: normal; } .place b { font: 400 18px/1.2 var(--art); } .place span { font-size: 14px; color: var(--mute); min-width: 0; } .place button { flex: none; min-height: 40px; padding: 0 14px; font: 400 15px/1 var(--art); text-decoration: underline; text-underline-offset: 4px; }
-@media (min-width: 1000px) and (min-height: 700px) { .shead { position: sticky; top: calc(66px + env(safe-area-inset-top)); } }
+@media (min-width: 1000px) and (min-height: 700px) { .shead { position: sticky; top: calc(66px + var(--fl, 0px) + env(safe-area-inset-top)); } }
 @media (max-width: 1180px) { .tools { flex-wrap: wrap; } .chips { order: 5; flex-basis: 100%; } .find { margin-left: auto; } }
-@media (max-width: 999px) { .shead { display: contents; } .tools { position: sticky; z-index: 12; top: calc(62px + env(safe-area-inset-top)); } }
+@media (max-width: 999px) { .shead { display: contents; } .tools { position: sticky; z-index: 12; top: calc(62px + var(--fl, 0px) + env(safe-area-inset-top)); } }
 @media (max-width: 640px) {
   .band .hd { min-height: 72px; padding-bottom: 12px; } .band .hd h2 { font-size: 38px; } .band .hd em, .band .hd em span { font-size: 80px; line-height: 72px; }
   /* 滚动时切换和搜索先滚走，只吸住分类 */
-  .tools { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px; top: calc(-46px + env(safe-area-inset-top)); padding-block: 8px 4px; } .seg { grid-column: 1 / -1; } .seg a { min-width: 0; min-height: 44px; }
+  .tools { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px; top: calc(-46px + var(--fl, 0px) + env(safe-area-inset-top)); padding-block: 8px 4px; } .seg { grid-column: 1 / -1; } .seg a { min-width: 0; min-height: 44px; }
   .chips { grid-column: 1 / -1; order: 9; margin-inline: calc(var(--pad) * -1); padding-inline: var(--pad); } .find { min-width: 0; } .find input, .sort { min-height: 44px; padding-right: 6px; } .find .i { top: 11px; } .gap { display: none; }
   .mine-open { min-height: 44px; padding: 0 16px; } .mine-open span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } .place { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 0 8px; } .place[hidden] { display: none; } .place span { grid-column: 2 / -1; grid-row: 2; font-size: 13px; }
 }
@@ -151,3 +151,7 @@ input::placeholder { color: #6c77a6; }
 .bill-box li.cut { grid-template-columns: 1fr auto; }
 /* 结算页：本场优惠 */
 .here { margin: 0 0 14px; padding: 12px 14px; background: #fff0f3; border-left: 5px solid #d81f3f; font: 15px/1.45 'PingFang SC', 'Microsoft YaHei', sans-serif; } .here h3 { margin: 0 0 4px; font: 600 14px/1.4 inherit; font-family: inherit; color: var(--mute); } .here ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; } .here li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; overflow-wrap: anywhere; } .here li > span { font-weight: 600; } .here .on > span, .here em { color: #c2183a; } .here em { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; font: 600 14px/1.4 inherit; font-family: inherit; } .here em .i { width: 16px; height: 16px; } .here small { color: var(--mute); font-size: 13px; }
+.place .ev-off { vertical-align: middle; margin-left: 4px; }
+/* ---------- 简易版：给不爱折腾的人。样式在 js/shop/easy.js，开着的时候才加载，不拖慢普通版 ---------- */
+.easy-b { position: absolute; z-index: 2; right: 0; bottom: 14px; min-height: 44px; padding: 0 18px; background: #fff; color: var(--ink); font: 700 16px/1 'PingFang SC', 'Microsoft YaHei', sans-serif; clip-path: polygon(9px 0, 100% 0, calc(100% - 9px) 100%, 0 100%); }
+html.easy:not(.easy-in) #shop { visibility: hidden; } /* 样式到之前先不露出来，免得闪一下 */

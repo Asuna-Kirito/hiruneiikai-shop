@@ -317,5 +317,12 @@
  "这个优惠码只能用在指定商品上": "This code only works on selected items",
  "本场优惠": "Offers at this event",
  "已减 {m}": "{m} off",
- "每件": "each"
+ "每件": "each",
+ "主推": "Pick",
+ "有优惠": "On offer",
+ "简易版": "Simple",
+ "普通版": "Standard",
+ "要买": "Add",
+ "取货码": "Pickup code",
+ "选好了": "Done"
 }

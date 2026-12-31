@@ -12,6 +12,9 @@ export function adminPostRoutes({ r, db, posts, settings, live, audit }) {
   r.add('PUT', '/api/admin/post-templates/:id', async ({ req, params }) => { const template = settings.savePostTpl(params.id, await readJson(req, BIG)); audit(req, '修改公告模板', template.name); return { template }; });
   r.add('DELETE', '/api/admin/post-templates/:id', ({ req, params }) => { audit(req, '删除公告模板', settings.dropPostTpl(params.id).name); return { ok: true }; });
   r.add('GET', '/api/admin/posts', () => ({ posts: posts.list(), index: posts.index() }));
+  /** 活动通知：写一句话，每一页顶上马上滚起来 */
+  r.add('POST', '/api/admin/shout', async ({ req }) => { const post = posts.shout(await readJson(req)); changed(post); audit(req, '发活动通知', post.title); return { post, live: posts.flashing() }; });
+  r.add('GET', '/api/admin/shout', () => ({ live: posts.flashing() }));
   r.add('GET', '/api/admin/posts/:id', ({ params }) => ({ post: posts.get(params.id) }));
   r.add('POST', '/api/admin/posts', async ({ req }) => { const post = posts.save(null, await readJson(req, BIG)); changed(post); audit(req, post.status === 'on' ? '发布公告' : '写草稿', name(post)); return { post }; });
   r.add('PUT', '/api/admin/posts/:id', async ({ req, params }) => {

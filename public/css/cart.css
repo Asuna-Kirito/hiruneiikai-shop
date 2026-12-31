@@ -16,7 +16,7 @@
 .cart-tab, .cart-grab, .to-mine { display: none; }
 @media (min-width: 1100px) {
   html.has-cart #shop { grid-template-columns: minmax(0, 1fr) 336px; }
-  .cart { position: sticky; top: calc(66px + var(--head, 160px) + 20px); max-height: calc(100vh - 66px - var(--head, 160px) - 40px); min-height: 0; box-shadow: 0 0 0 2.5px var(--ink); }
+  .cart { position: sticky; top: calc(66px + var(--fl, 0px) + var(--head, 160px) + 20px); max-height: calc(100vh - 66px - var(--fl, 0px) - var(--head, 160px) - 40px); min-height: 0; box-shadow: 0 0 0 2.5px var(--ink); }
   .cart-tab:not([hidden]) { position: fixed; z-index: 11; right: 0; top: 46%; display: grid; place-items: center; gap: 4px; width: 60px; min-height: 90px; background: var(--ink); color: #fff; clip-path: polygon(14px 0, 100% 0, 100% 100%, 0 calc(100% - 14px)); }
 }
 @media (min-width: 1100px) and (max-height: 699px) { .cart { top: 84px; max-height: calc(100vh - 100px); } }

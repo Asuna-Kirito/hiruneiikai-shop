@@ -3,12 +3,12 @@ import { $, $$, cost, html, icon, patch, raw } from '/js/lib/dom.js';
 import { api } from '/js/lib/api.js';
 import { pic, sharp } from '/js/lib/ui.js';
 import { lightbox } from '/js/lib/lightbox.js';
-import { arrange, eventDays, eventPlace, gallery, linksOf, priceTag, soldAt, soldOut, specOf, stockAt, tile } from '/js/lib/goods.js';
+import { arrange, eventDays, eventPlace, gallery, linksOf, priceTag, soldAt, soldOut, specOf, stockAt, tile, offTag } from '/js/lib/goods.js';
 import { t, tx } from '/js/lib/i18n.js';
-import { count, event, getEditing, inMode, onCart, product, S, setEvent } from '/js/shop/state.js';
+import { count, easy, event, getEditing, inMode, onCart, product, S, setEvent } from '/js/shop/state.js';
 import { empty, fill, isAt, page, route, show, title } from '/js/shop/sheet.js';
 import { drawSteps, step } from '/js/shop/steps.js';
-import { dealLine, dealsHere, drawList, setMode, shops } from '/js/shop/list.js';
+import { dealLine, dealsHere, isStar, drawList, setMode, shops } from '/js/shop/list.js';
 
 let gone = null; // 列表里没有的（已下架），单独取回来的那份
 export const forget = () => { gone = null; };
@@ -27,13 +27,13 @@ function pickup(p, off) {
 }
 function also(p) {
   const l = arrange(S.products || [], S.shelf, S.mode === 'online' ? 'web' : S.event).filter((x) => x.id !== p.id && inMode(x)).sort((a, b) => (b.category === p.category) - (a.category === p.category)).slice(0, 8);
-  return l.length > 0 && html`<section class="also"><h2>${t('再看看')}</h2><div>${l.map((x) => tile(x, { href: '#/p/' + x.id, web: S.mode === 'online' }))}</div></section>`;
+  return l.length > 0 && html`<section class="also"><h2>${t('再看看')}</h2><div>${l.map((x) => tile(x, { href: '#/p/' + x.id, web: S.mode === 'online', tag: S.mode === 'pickup' ? offTag(x, S.deals, S.event) : null }))}</div></section>`;
 }
 /** 现场和网购分开卖：在一边看的时候，另一边只留一行入口，点了换过去、还是这件商品 */
 const cross = (to, words) => html`<button class="cross" data-act="cross" data-to="${to}">${icon(to === 'online' ? 'bag' : 'pin')}<span>${words}</span>${icon('right')}</button>`;
 function footer() {
   const n = count();
-  patch($('#sfoot'), n ? html`<a class="btn wide" href="#/cart">${icon('bag')}${t('购物车')} <span class="dot">${n}</span></a>` : '');
+  patch($('#sfoot'), easy ? html`<button class="btn wide" data-act="close">${t('选好了')}</button>` : n ? html`<a class="btn wide" href="#/cart">${icon('bag')}${t('购物车')} <span class="dot">${n}</span></a>` : '');
 }
 onCart(() => { if (route().a === 'p') footer(); });
 
@@ -56,7 +56,7 @@ page('p', 'mid', async (idText) => {
   title('');
   fill(html`<div class="duo"><div><div class="shots" data-id="${id}">${imgs.map((s, i) => html`<button data-act="zoom" data-i="${i}" aria-label="${t('放大图片')}">${sharp(s, tx(p.name), i > 0)}</button>`)}</div>
       ${imgs.length > 1 && html`<div class="thumbs">${imgs.map((s, i) => html`<button data-act="shot" data-i="${i}" aria-label="${t('第 {n} 张图', { n: i + 1 })}">${pic(s, '')}</button>`)}</div>`}</div>
-    <div class="info"><h1>${tx(p.name)}</h1><span class="num">${cost(lo)}${hi > lo && ` – ${cost(hi)}`}${!web && p.sale && html`<s>${cost(Math.min(...olds))}${hi > lo && ` – ${cost(Math.max(...olds))}`}</s><em class="cut-t">${p.sale.off}% OFF</em>`}</span>${dealsHere(id).length > 0 && html`<ul class="deals in">${dealsHere(id).map((d) => html`<li>${dealLine(d)}</li>`)}</ul>`}${!listed && html`<section class="way"><h2>${icon('grid')}${t('规格')}</h2><ul class="rows">${p.skus.map((s) => specRow(p, s))}</ul></section>`}
+    <div class="info"><h1>${isStar(p.id) && html`<em class="pick-t">${t('主推')}</em>`}${tx(p.name)}</h1><span class="num">${cost(lo)}${hi > lo && ` – ${cost(hi)}`}${!web && p.sale && html`<s>${cost(Math.min(...olds))}${hi > lo && ` – ${cost(Math.max(...olds))}`}</s><em class="cut-t">${p.sale.off}% OFF</em>`}</span>${dealsHere(id).length > 0 && html`<ul class="deals in">${dealsHere(id).map((d) => html`<li>${dealLine(d)}</li>`)}</ul>`}${!listed && html`<section class="way"><h2>${icon('grid')}${t('规格')}</h2><ul class="rows">${p.skus.map((s) => specRow(p, s))}</ul></section>`}
       ${stand}${links.length > 0 && !p.off && !web && way && !getEditing() && cross('online', gone1 ? t('这场卖完了，去网购看看') : t('不去现场？网购也有'))}${links.length > 0 && !p.off && (web || !way) && html`<section class="way"><h2>${icon('bag')}${t('网购')}<small>${t('在店铺里付款发货')}</small></h2>${shops(p)}</section>`}${p.online && !links.length && !p.off && (web || !way) && html`<section class="way"><h2>${icon('bag')}${t('网购')}</h2><p class="mute">${t('链接准备中，过几天再来看')}</p></section>`}${web && !p.off && way && cross('pickup', t('也能现场取货'))}
       ${!way && !p.online && html`<p class="off-t">${t('还没开卖')}</p>`}${p.description && html`<p class="pre">${tx(p.description)}</p>`}</div></div>${also(p)}`);
   drawSteps($('#sbody')); footer();

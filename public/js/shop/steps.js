@@ -3,7 +3,7 @@ import { $, $$, html, icon, put } from '/js/lib/dom.js';
 import { bump, flyTo } from '/js/lib/motion.js';
 import { toast } from '/js/lib/ui.js';
 import { t, tx } from '/js/lib/i18n.js';
-import { active, changeCart, findSku, maxOf, onCart, qtyOf, setQty } from '/js/shop/state.js';
+import { active, changeCart, easy, findSku, maxOf, onCart, qtyOf, setQty } from '/js/shop/state.js';
 
 export const step = (skuId, name = '') => html`<div class="step" data-sku="${skuId}" data-keep="${skuId}" data-name="${name}" role="group" aria-label="${name} ${t('数量')}"></div>`;
 
@@ -22,7 +22,7 @@ export function drawSteps(root = document) {
     }
     const focus = el.contains(document.activeElement);
     put(el, n ? html`<button data-act="dec" aria-label="${t('减少')}">${icon('minus')}</button><input inputmode="numeric" maxlength="2" value="${n}" aria-label="${el.dataset.name} ${t('数量')}"><button data-act="inc" class="${n >= max ? 'max' : ''}" aria-label="${t('增加')}">${icon('plus')}</button>`
-      : max ? html`<button data-act="inc" class="add" aria-label="${t('加入购物车')} ${el.dataset.name}">${icon('plus')}</button>` : html`<span class="none">${t('售罄')}</span>`);
+      : max ? html`<button data-act="inc" class="add" aria-label="${t('加入购物车')} ${el.dataset.name}">${icon('plus')}${easy && html`<span>${t('要买')}</span>`}</button>` : html`<span class="none">${t('售罄')}</span>`);
     if (!first) el.classList.add('grow');
     if (focus) $(n ? '[data-act=inc]' : 'button', el)?.focus({ preventScroll: true });
   }

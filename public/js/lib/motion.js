@@ -7,8 +7,8 @@ import { boot, t } from '/js/lib/i18n.js';
 import { toast } from '/js/lib/ui.js';
 import { fonts, offline, script, settled, worth } from '/js/lib/load.js';
 
-/** 用户要求减弱动态 */
-export const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+/** 用户要求减弱动态，或者开着商店的简易版 */
+export const calm = matchMedia('(prefers-reduced-motion: reduce)').matches || store.get('easy', false) === true;
 /** 顶栏的特效开关：粒子、视差、点击、纸花。记在这台设备上 */
 let fx = store.get('fx', null) ?? !lean(); // 没自己选过，就看网络
 export const fxOn = () => fx;

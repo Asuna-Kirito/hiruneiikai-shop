@@ -16,3 +16,5 @@ export function visitorId() {
   if (!v) store.set('visitorId', (v = uid()));
   return v;
 }
+/* 扫简易版的摊位码（?s=1）进来的：要赶在别的脚本看“是不是简易版”之前记下 */
+if (location.pathname.startsWith('/shop') && new URLSearchParams(location.search).get('s') === '1') store.set('easy', true);
