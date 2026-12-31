@@ -37,11 +37,11 @@ test('现场那边只留一行去网购，点了还是这件；网购那边能�
     await s.admin('PUT', `/events/${s.E}/sold-out`, { skuId: a.skus[0].id, on: true }); await p.waitForSelector('#sheet .cross:has-text("卖完了")'); await s.shop('#/p/' + b.id); await p.waitForSelector('#sheet .link.taobao');
   }
 });
-test('主页场次卡：一场是一张；同一天几场一场一行，正在办的排最前写「今天」，点哪场去哪场；多于三场有「全部」；右边列过的不在公告里重复', async (t) => {
+test('主页场次卡：一场是一张；同一天几场一场一行，正在办的排最前写「今天」，点哪场去哪场；多于三场有「全部」；公告页还是左边公告栏、右边三场', async (t) => {
   const s = await boot(t, { context: DESK, noEvent: true }), p = s.page, a = await s.event({ name: '甲展', city: '广州', booth: 'T1', startsOn: day(5) }); await p.goto(s.base + '/'); await p.waitForSelector('a.soonest'); assert.match(await p.textContent('.soonest'), /下一场[\s\S]*甲展[\s\S]*还有 5 天/);
   const b = await s.event({ name: '乙展', city: '南宁', booth: 'D3', startsOn: day(-1), endsOn: day(1) }), c = await s.event({ name: '丙展', city: '上海', startsOn: day(1) }); await p.waitForSelector('.soonest.many li >> nth=2'); assert.deepEqual(await p.locator('.soonest li b').allTextContents(), ['乙展', '丙展', '甲展']); assert.match(await p.textContent('.soonest li'), /今天 DAY 2/); assert.match(await p.textContent('.soonest li:nth-child(2)'), /明天/);
   await s.event({ name: '丁展', startsOn: day(9) }); await p.waitForSelector('.soonest p a:has-text("全部 4 场")'); assert.equal(await p.locator('.soonest li').count(), 3); await p.click('.soonest li:nth-child(1) a'); await p.waitForURL(/\/shop/); assert.equal(await p.evaluate(() => JSON.parse(localStorage.event)), b.id);
-  await p.goto(s.base + '/#news'); await p.reload(); await p.waitForSelector('.news'); assert.equal(await p.locator('.board li button').count(), 1, '只剩右边放不下的那场'); await s.admin('DELETE', '/events/' + c.id); await p.waitForSelector('.news.only'); assert.equal(await p.locator('.board').count(), 0); assert.ok(await p.isVisible('.more-news')); await nap(900); await shot(p, 'news-only'); assert.ok(a.id);
+  await p.goto(s.base + '/#news'); await p.reload(); await p.waitForSelector('.board li button >> nth=3'); assert.equal(await p.locator('.soon li').count(), 3); assert.ok(a.id && c.id); await nap(900); await shot(p, 'news');
 });
 test('组件能加跳转：图、字选好去处就能点；没填的点不了；乱写的网址存不进去；首屏一键推荐排版', async (t) => {
   const s = await boot(t, { context: DESK }), { site, seen } = await s.admin('GET', '/settings'), P = { x: 0, y: 0, s: 100, r: 0, w: 0, d: 1, at: [50, 50, 1366, 768, 0, 0] }, X = (n, o) => ({ id: 'x-0000000' + n, at: 'hero', color: 'white', ...o }), put = (extras) => s.admin('PUT', '/site', { ...site, seen: undefined, extras, place: { v: 2, laptop: { 'hero.name': { ...P, d: 0, at: [80, 80, 1366, 768, 60, 0] }, 'hero.x-00000001': P, 'hero.x-00000002': { ...P, at: [50, 70, 1366, 768, 0, 0] } } } }); assert.ok(seen);

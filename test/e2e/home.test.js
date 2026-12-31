@@ -24,7 +24,7 @@ test('手机：手指滑够距离才翻，轻轻一碰会弹回', { skip: SAFARI
 test('公告：展会自动出现、带摊位号；按标签筛；点开看全文；置顶在最前', async (t) => {
   const s = await boot(t, { context: DESK }), p = s.page; await s.event({ name: '春季展', city: '成都', booth: 'B07', startsOn: day(9) });
   await s.post({ date: day(-1), tag: '更新', title: '普通一条' }); await s.post({ date: day(-30), tag: '发售', title: '新刊发售', body: '全彩 40 页', url: 'https://example.com/a', pin: true });
-  await p.goto(s.base + '/#news'); await until(p, 'news'); const l = () => p.locator('.board li button > span').allTextContents(); await p.waitForFunction(() => document.querySelectorAll('.board li').length === 2); assert.match((await l())[0], /新刊发售/); /* 展会在右边，左边不重复；按标签筛时照样找得到 */ assert.match(await p.textContent('.soon'), /春季展[\s\S]*B07/);
+  await p.goto(s.base + '/#news'); await until(p, 'news'); const l = () => p.locator('.board li button > span').allTextContents(); await p.waitForFunction(() => document.querySelectorAll('.board li').length === 3); assert.match((await l())[0], /新刊发售/); assert.match(await p.textContent('.soon'), /春季展[\s\S]*B07/);
   await p.click('[data-tag="参展"]'); assert.deepEqual(await l(), ['春季展未开始']); await p.click('[data-tag=""]'); await p.click('.board li button >> nth=0'); await p.waitForSelector('.notice-pop:has-text("全彩 40 页") a[href="https://example.com/a"]');
 });
 

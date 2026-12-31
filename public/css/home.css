@@ -67,7 +67,6 @@ html:has(#deck.flow), html:has(#deck.flow) body { height: auto; overflow: visibl
 
 /* ---------- 公告栏 ---------- */
 .news .page-in { display: grid; grid-template-columns: minmax(0, 1.75fr) minmax(280px, 1fr); align-items: center; gap: clamp(20px, 3vw, 48px); align-items: safe center; }
-.news.only .page-in { grid-template-columns: minmax(0, 1160px); justify-content: center; } .news.only .soon ul { grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); } .news.only .soon a { height: 100%; align-content: start; } .soon .more-news { display: inline-flex; align-items: center; gap: 6px; width: auto; height: auto; min-height: 44px; margin-top: 10px; padding: 0; background: none !important; box-shadow: none; color: #fff; font: 400 18px/1 var(--art); text-shadow: 0 1px 12px rgb(16 14 44 / .8); } .soon .more-news .i { position: static; }
 .news .page-in:not(:has(.soon)) { grid-template-columns: minmax(0, 1100px); justify-content: center; }
 .board { position: relative; display: flex; flex-direction: column; max-height: 100%; padding: 24px 30px 26px; color: #fff; background: rgb(28 36 88 / .86); clip-path: polygon(0 0, 100% 0, 100% calc(100% - 34px), calc(100% - 34px) 100%, 0 100%); }
 .board header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 26px; padding-bottom: 14px; border-bottom: 5px solid; border-image: repeating-linear-gradient(115deg, #ffffff60 0 5px, transparent 5px 10px) 5; } .board h2 { font: 400 clamp(30px, 3vw, 42px)/1.1 var(--art); }
