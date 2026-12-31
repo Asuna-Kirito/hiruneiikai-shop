@@ -10,7 +10,7 @@ const css = `
 .tile.star .shot::before, .tile.star .shot::after { content: ''; position: absolute; z-index: 1; pointer-events: none; }
 .tile.star .shot::before { inset: -35%; opacity: .3; background: radial-gradient(closest-side at 28% 30%, #ff7db8, transparent), radial-gradient(closest-side at 72% 26%, #ffd27a, transparent), radial-gradient(closest-side at 70% 72%, #63c6ff, transparent), radial-gradient(closest-side at 30% 74%, #a98bff, transparent); }
 .tile.star .shot::after { inset: -10% auto -10% 0; width: 70%; background: linear-gradient(90deg, transparent, rgb(255 170 214 / .2) 28%, rgb(255 255 255 / .5) 50%, rgb(150 210 255 / .22) 72%, transparent); transform: translateX(-160%) skewX(-18deg); }
-.foil .shot::before { animation: star-film 11s ease-in-out infinite alternate; } .foil .shot::after { animation: star-gleam 8s ease-in-out infinite; }
+.foil .star .shot::before { animation: star-film 11s ease-in-out infinite alternate; } .foil .star .shot::after { animation: star-gleam 8s ease-in-out infinite; }
 @keyframes star-film { from { transform: translate(-9%, -6%) rotate(-8deg); } to { transform: translate(9%, 6%) rotate(8deg); } } @keyframes star-gleam { 0%, 55% { transform: translateX(-160%) skewX(-18deg); } 100% { transform: translateX(260%) skewX(-18deg); } }
 `;
 document.head.append(Object.assign(document.createElement('style'), { textContent: css }));
