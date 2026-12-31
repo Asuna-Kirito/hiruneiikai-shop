@@ -5,7 +5,7 @@ import { small, toast } from '/js/lib/ui.js';
 import { api, can, cents, ctx, fail, input, loadEvents, opts, popup, stand } from '/admin/js/core.js';
 import { lost, queued, sold, unsold } from '/admin/js/away.js';
 import { bestDeal } from '/js/lib/deals.js';
-import { dealText, specOf, todayText } from '/js/lib/goods.js';
+import { arrange, dealText, specOf, todayText } from '/js/lib/goods.js';
 
 export const PAY = { wechat: '微信', alipay: '支付宝', cash: '现金', other: '其他' };
 const KEY = 'till', WAIT = 6000; // 和商店同一个浏览器共用存储：不能叫 booth，那是商店存摊位码钥匙的
@@ -32,27 +32,36 @@ const clear = () => { s.cart.clear(); s.total = null; s.code = null; s.key = uid
 
 async function load(quiet) {
   const id = s.event, my = (s.seq = (s.seq || 0) + 1);
-  try { const r = await api('GET', '/api/admin/booth/' + id); if (!d || my !== s.seq) return; s.goods = r.goods; s.deals = r.deals || []; s.off = false; store.set(KEY, { ...kept(), [id]: { at: Date.now(), goods: r.goods, deals: s.deals } }); } catch (e) {
+  try { const r = await api('GET', '/api/admin/booth/' + id); if (!d || my !== s.seq) return; s.goods = r.goods = inOrder(r, id); s.deals = r.deals || []; s.off = false; store.set(KEY, { ...kept(), [id]: { at: Date.now(), goods: r.goods, deals: s.deals } }); } catch (e) {
     if (!d || my !== s.seq) return; if (!lost(e)) return fail(e); s.off = true; if (!quiet || !s.goods.length) { s.goods = kept()[id]?.goods || []; s.deals = kept()[id]?.deals || []; }
   }
-  draw();
+  if (!quiet) s.gone = new Set(s.goods.filter((g) => g.stock === 0).map((g) => g.skuId)); draw();
 }
 /** 库存动了（网上有人下单、别的手机开了单）：开着的话跟着变 */
 export const boothFresh = () => { if (d) timer ||= setTimeout(() => { timer = 0; if (d && !s.busy) load(true); }, 400); };
 
 addEventListener('flushed', boothFresh);
 
-function tile(g) {
+/** 和顾客看到的商店一个顺序：主推在前，拖过的照拖的来 */
+function inOrder(r, id) { const ps = [...new Map(r.goods.map((g) => [g.productId, { id: g.productId, hot: g.hot, fresh: g.fresh }])).values()], at = new Map(arrange(ps, r.shelf, id).map((p, i) => [p.id, i])); return [...r.goods].sort((a, b) => at.get(a.productId) - at.get(b.productId)); }
+/** 一件商品一组，组里只写规格；挨着的几件单规格商品并成一排。打开时就没货的排到组尾，开单中途卖完的不挪，免得手底下的格子突然换了 */
+function groups(l) {
+  const by = new Map(), out = []; for (const g of l) by.set(g.productId, [...(by.get(g.productId) || []), g]);
+  for (const [id, x] of by) { if (s.goods.filter((g) => g.productId === id).length > 1) out.push([id, x[0].name, x.sort((a, b) => s.gone.has(a.skuId) - s.gone.has(b.skuId))]); else if (out.at(-1)?.[1] === '') out.at(-1)[2].push(...x); else out.push(['s' + id, '', [...x]]); }
+  return out;
+}
+function tile(g, inGroup) {
   const n = s.cart.get(g.skuId) || 0, out = g.stock === 0;
-  return html`<div data-sku="${g.skuId}" class="tl ${n ? 'on' : ''} ${out ? 'out' : ''}"><button type="button" class="tl-add" data-sku="${g.skuId}" data-add="${g.skuId}" ${raw(out ? 'disabled' : '')} aria-label="加一件 ${g.name} ${g.spec}">${g.image ? html`<img src="${small(g.image)}" alt="" loading="lazy" draggable="false">` : html`<i class="tl-no"></i>`}<b>${g.name}</b><small>${s.goods.filter((x) => x.name === g.name).length > 1 ? g.spec : specOf(g.name, g.spec)}</small><span class="num">${yuan(g.price)}<em>${out ? '没了' : g.stock === null ? '' : `剩 ${g.stock}`}</em></span></button>${n > 0 && html`<span class="tl-n num">${n}</span><button type="button" class="ico tl-less" data-less="${g.skuId}" aria-label="减一件 ${g.name} ${g.spec}">${icon('minus')}</button>`}</div>`;
+  return html`<div data-sku="${g.skuId}" data-p="${g.productId}" class="tl ${n ? 'on' : ''} ${out ? 'out' : ''}"><button type="button" class="tl-add" data-sku="${g.skuId}" data-add="${g.skuId}" ${raw(out ? 'disabled' : '')} aria-label="加一件 ${g.name} ${g.spec}">${g.image ? html`<img src="${small(g.image)}" alt="" loading="lazy" draggable="false">` : html`<i class="tl-no"></i>`}${inGroup ? html`<b>${g.spec}</b>` : html`<b>${g.name}</b><small>${specOf(g.name, g.spec)}</small>`}<span class="num">${yuan(g.price)}<em>${out ? '没了' : g.stock === null ? '' : `剩 ${g.stock}`}</em></span></button>${n > 0 && html`<span class="tl-n num">${n}</span><button type="button" class="ico tl-less" data-less="${g.skuId}" aria-label="减一件 ${g.name} ${g.spec}">${icon('minus')}</button>`}</div>`;
 }
 function draw() {
   if (!d) return;
-  const k = s.q.trim().toLowerCase(), cats = [...new Set(s.goods.map((g) => g.category).filter(Boolean))], l = s.goods.filter((g) => (!s.cat || g.category === s.cat) && (!k || `${g.name} ${g.spec}`.toLowerCase().includes(k))), n = lines().reduce((a, x) => a + x.qty, 0), sum = due(), off = best(), evs = s.events;
+  const k = s.q.trim().toLowerCase(), cats = [...new Set(s.goods.map((g) => g.category).filter(Boolean))], l = s.goods.filter((g) => (!s.cat || g.category === s.cat) && (!k || `${g.name} ${g.spec}`.toLowerCase().includes(k))), n = lines().reduce((a, x) => a + x.qty, 0), sum = due(), off = best(), evs = s.events, gs = groups(l), ps = [...l.reduce((m, g) => m.set(g.productId, [...(m.get(g.productId) || []), g]), new Map())];
   patch(d.firstElementChild, html`<header><h2>开单</h2>${evs.length > 1 ? html`<select data-ev aria-label="哪一场">${opts(evs.map((e) => [e.id, e.name]), s.event)}</select>` : html`<span class="mute">${evs[0]?.name}</span>`}<button type="button" class="ico" data-x aria-label="关闭">${icon('x')}</button></header>
     ${s.off || queued() > 0 ? html`<p class="away" role="status"><b>${s.off ? '没有网，先记在这台设备上' : '有记录在等着同步'}</b><span>${queued() ? `已记下 ${queued()} 笔，` : ''}有网自动补交</span></p>` : ''}
     ${s.goods.length > 9 ? html`<div class="till-f"><input type="search" data-q placeholder="找商品" aria-label="找商品" value="${s.q}">${cats.length > 1 ? html`<div class="chips">${['', ...cats].map((c) => html`<button type="button" data-cat="${c}" aria-pressed="${String(c === s.cat)}">${c || '全部'}</button>`)}</div>` : ''}</div>` : ''}
-    <div class="till-in">${s.loading ? html`<p class="mute">正在取商品</p>` : l.length ? html`<div class="tls">${l.map(tile)}</div>` : html`<p class="mute">${s.goods.length ? '没有找到' : s.off ? '这台设备还没存过这场的商品，连上网打开一次就有了' : can('lead') ? '这场还没有在卖的商品，去「展会」里选' : '这场还没有在卖的商品，找场次负责人'}</p>`}</div>
+    ${ps.length > 2 ? html`<nav class="till-j" aria-label="跳到哪件商品">${ps.map(([id, x]) => { const n = x.reduce((a, g) => a + (s.cart.get(g.skuId) || 0), 0); return html`<button type="button" data-jump="${id}">${x[0].name}${n ? html`<i>${n}</i>` : ''}</button>`; })}</nav>` : ''}
+    <div class="till-in">${s.loading ? html`<p class="mute">正在取商品</p>` : l.length ? gs.map(([id, name, x]) => html`<section class="tg ${name ? '' : 'solo'}" data-g="${id}">${name && html`<h3>${name}</h3>`}<div class="tls">${x.map((g) => tile(g, !!name))}</div></section>`) : html`<p class="mute">${s.goods.length ? '没有找到' : s.off ? '这台设备还没存过这场的商品，连上网打开一次就有了' : can('lead') ? '这场还没有在卖的商品，去「展会」里选' : '这场还没有在卖的商品，找场次负责人'}</p>`}</div>
     <footer>${s.code ? html`<p class="till-cp"><span>优惠码 <b>${s.code.code}</b>　${dealText(s.code.deal)}${coded() || !n ? '' : off.cut ? '，自动优惠更便宜，没用这个码' : '，还不够格'}${coded() ? html`　<b class="num">−${yuan(off.coded)}</b>` : ''}</span><button type="button" class="lnk" data-uncode>去掉</button></p>` : ''}${off.auto > 0 ? html`<p class="till-cut">${off.deal.name ? off.deal.name + '　' : ''}${dealText(off.deal)}<b class="num">−${yuan(off.auto)}</b></p>` : ''}<div class="till-sum"><span>${n} 件</span><b class="num">${yuan(sum)}</b>${sum !== full() ? html`<s class="num">${yuan(full())}</s>` : ''}${s.code ? '' : html`<button type="button" class="lnk" data-code>优惠码</button>`}${n > 0 ? html`${can('lead') ? html`<button type="button" class="lnk" data-cut>改总价</button>` : ''}<button type="button" class="lnk" data-clear>清空</button>` : ''}</div>${pays(!n || s.busy)}</footer>`);
 }
 async function pay(how) {
@@ -90,7 +99,7 @@ async function open() {
   const now = todayText(), all = ctx.events.length ? ctx.events.filter((e) => !e.ended && e.status !== 'off').map((e) => ({ id: e.id, name: e.name, startsOn: e.startsOn, endsOn: e.endsOn })) : (kept().events || []).filter((e) => !stand() || e.id === stand().event);
   if (!all.length) return toast(ctx.events.length ? can('admin') ? '没有正在办的展会，先去「展会」里建一场' : '现在没有分给你的展会，找管理员' : '连上网打开一次，之后没网也能开单', true); if (ctx.events.length && !stand()) store.set(KEY, { ...kept(), events: all });
   const on = all.find((e) => e.startsOn && e.startsOn <= now && (e.endsOn || e.startsOn) >= now) || all.find((e) => e.id === kept().last) || all[0];
-  s = { events: all, event: on.id, goods: [], deals: [], cart: new Map(), code: null, total: null, key: uid(), q: '', cat: '', busy: false, off: false, loading: true };
+  s = { events: all, event: on.id, goods: [], gone: new Set(), deals: [], cart: new Map(), code: null, total: null, key: uid(), q: '', cat: '', busy: false, off: false, loading: true };
   d = Object.assign(document.createElement('dialog'), { className: 'till' }); d.innerHTML = '<div class="till-box"></div>'; document.body.append(d);
   d.addEventListener('close', () => { d.remove(); d = s = null; spare = !!history.state?.till; dispatchEvent(new Event('till-closed')); });
   d.addEventListener('cancel', (e) => { if (s.cart.size && !s.sure) { e.preventDefault(); toast('还有没收款的商品，再按一次关掉', true); s.sure = true; } });
@@ -98,7 +107,7 @@ async function open() {
   d.addEventListener('change', (e) => { if (e.target.matches('[data-ev]')) { s.event = Number(e.target.value); store.set(KEY, { ...kept(), last: s.event }); clear(); s.goods = []; s.loading = true; draw(); load().finally(() => { if (s) { s.loading = false; draw(); } }); } });
   d.addEventListener('click', (e) => {
     const b = e.target.closest('button'); if (!b || b.disabled) return; const x = b.dataset;
-    if (x.add) add(Number(x.add)); else if (x.less) { const id = Number(x.less), n = s.cart.get(id) - 1; if (n > 0) s.cart.set(id, n); else s.cart.delete(id); s.total = null; draw(); } else if (x.pay) pay(x.pay); else if ('cat' in x) { s.cat = x.cat; draw(); } else if ('cut' in x) cut(); else if ('code' in x) code(); else if ('uncode' in x) { s.code = null; s.total = null; draw(); } else if ('clear' in x) { clear(); draw(); }
+    if (x.add) add(Number(x.add)); else if (x.less) { const id = Number(x.less), n = s.cart.get(id) - 1; if (n > 0) s.cart.set(id, n); else s.cart.delete(id); s.total = null; draw(); } else if (x.pay) pay(x.pay); else if ('jump' in x) { const box = $('.till-in', d), g = $(`.tg[data-g="${x.jump}"]`, box) || $(`.tl[data-p="${x.jump}"]`, box); if (g) box.scrollTop += g.getBoundingClientRect().top - box.getBoundingClientRect().top; } else if ('cat' in x) { s.cat = x.cat; draw(); } else if ('cut' in x) cut(); else if ('code' in x) code(); else if ('uncode' in x) { s.code = null; s.total = null; draw(); } else if ('clear' in x) { clear(); draw(); }
     else if ('x' in x) { if (s.cart.size && !s.sure) { s.sure = true; return toast('还有没收款的商品，再点一次关掉', true); } d.close(); }
   });
   draw(); d.showModal(); step(); await load(); if (s) { s.loading = false; draw(); }

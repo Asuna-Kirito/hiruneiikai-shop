@@ -3,7 +3,7 @@ import { bad, HttpError, readJson } from '../lib/http.js';
 import { sendJson } from '../lib/send.js';
 
 const SHOW = 10; // 操作记录、异常一次显示几条
-export function adminOrderRoutes({ r, orders, events, reader, live, settings, catalog, deals, db, audit, limiter, faults }) {
+export function adminOrderRoutes({ r, orders, events, reader, live, settings, catalog, shelf, deals, db, audit, limiter, faults }) {
   const filter = (req, query) => ({
     q: (query.get('q') || '').slice(0, 100), shelf: query.get('shelf') || '', status: query.get('status') || '', sort: query.get('sort') || 'new', event: Number(query.get('event')) || 0,
     from: Number(query.get('from')) || 0, to: Number(query.get('to')) || 0, product: Number(query.get('product')) || 0, page: Number(query.get('page')) || 1, scope: req.user.events,
@@ -24,7 +24,8 @@ export function adminOrderRoutes({ r, orders, events, reader, live, settings, ca
   /** 现场开单。取货员只能给自己那几场开；改总价要负责人以上 */
   r.add('GET', '/api/admin/booth/:event', ({ req, params }) => {
     const id = Number(params.event), e = events.get(id); if (req.user.events && !req.user.events.includes(id)) throw new HttpError(404, 'EVENT_NOT_FOUND', '展会不存在或已被删除');
-    return { event: { id, name: e.name, ended: e.ended }, deals: deals.till(id), goods: catalog.list({ admin: true }).filter((p) => p.status === 'on').flatMap((p) => p.skus.filter((k) => p.at[id] && k.id in p.at[id]).map((k) => ({ skuId: k.id, productId: p.id, name: p.name, spec: k.specName, category: p.category, price: deals.price(p.id, k.price), ...(deals.saleOf(p.id) && { sale: true }), image: k.image || p.images[0] || '', stock: p.at[id][k.id] }))) };
+    const all = catalog.list({ admin: true }).filter((p) => p.status === 'on'), tags = shelf.tags(all); // 排法和顾客看到的商店一样
+    return { event: { id, name: e.name, ended: e.ended }, shelf: shelf.open(all, [{ id }]), deals: deals.till(id), goods: all.flatMap((p) => p.skus.filter((k) => p.at[id] && k.id in p.at[id]).map((k) => ({ skuId: k.id, productId: p.id, ...(tags.get(p.id).hot && { hot: true }), ...(tags.get(p.id).fresh && { fresh: true }), name: p.name, spec: k.specName, category: p.category, price: deals.price(p.id, k.price), ...(deals.saleOf(p.id) && { sale: true }), image: k.image || p.images[0] || '', stock: p.at[id][k.id] }))) };
   }, 'staff');
   /** 开单时顾客报了优惠码：看能不能用 */
   r.add('POST', '/api/admin/booth/:event/code', async ({ req, params }) => {

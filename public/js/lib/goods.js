@@ -51,7 +51,7 @@ export function tile(p, { out = false, left = 0, web = false, extra = '', first 
   const strip = !web && !out && (p.sale ? { text: p.sale.text, off: `${p.sale.off}% OFF` } : tag), sale = !!strip, prices = p.skus.map((s) => (web ? s.was ?? s.price : s.price)), min = Math.min(...prices), was = sale && p.sale && p.skus.find((s) => s.price === min)?.was, more = gallery(p).slice(1, 12);
   const few = left > 0 && !out && html`<span class="few">${t('只剩 {n} 件', { n: left })}</span>`; // 主推能和限定、HOT、NEW 一起标；有红斜条时都挪到图下面排成一行
   return html`<div class="tile ${out ? 'out' : ''} ${sale ? 'sale' : ''} ${star && !out ? 'star' : ''}" data-pid="${p.id}">${star && !out && html`<i class="aura" aria-hidden="true"></i>`}<a href="${href}" draggable="false"><span class="shot" ${more.length > 0 && raw(`data-more="${more.join(' ')}"`)}>${pic(p.images[0], tx(p.name), true, first)}${sale && ribbon(strip)}${star && !out ? html`<span class="flags"><span class="flag pick">${t('主推')}</span>${flag(p, out)}${sale && few}</span>${!sale && few}` : html`${flag(p, out)}${few}`}</span>
-    <h3>${tx(p.name)}</h3><span class="num">${cost(min)}${min !== Math.max(...prices) && html`<small>${t('起')}</small>`}${was && html`<s>${yuan(was)}</s>`}</span></a>${extra}${star && !out && html`<i class="spark" data-keep="1" aria-hidden="true"></i>`}</div>`;
+    <h3>${tx(p.name)}</h3><span class="num">${cost(min)}${min !== Math.max(...prices) && html`<small>${t('起')}</small>`}${was && html`<s>${yuan(was)}</s>`}</span></a>${extra}</div>`;
 }
 /** 把推送来的库存写进内存里的商品。键是“展会:规格”，返回动到了哪些商品 */
 export function patchStock(products, diff) {
