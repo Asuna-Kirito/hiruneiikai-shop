@@ -1,5 +1,5 @@
 /* 购物车。电脑上是商品右边的一张卡片，和第一排商品对齐，可以收起；手机上是底部一条，点开往上展开。空的时候也在 */
-import { dealText, specOf } from '/js/lib/goods.js';
+import { dealText, soldAt, soldOut, specOf } from '/js/lib/goods.js';
 import { bestDeal } from '/js/lib/deals.js';
 import { $, html, icon, patch, put, raw, yuan } from '/js/lib/dom.js';
 import { store } from '/js/lib/store.js';
@@ -36,7 +36,7 @@ export function saving() {
   return bestDeal(lines().filter((l) => !l.bad).map((l) => ({ productId: l.productId, price: l.now, qty: l.qty })), S.deals, S.event);
 }
 /** 还差一点的提醒 */
-const nearText = (x) => { const d = dealText(x.deal), names = (x.ids || []).map((id) => product(id)?.name).filter(Boolean).map(tx).join('、'); return x.n ? t('再加 {n} 件，{d}', { n: x.n, d }) : x.money ? t('再买 {m}，{d}', { m: yuan(x.money), d }) : names ? t('加上{names}，{d}', { names, d }) : ''; };
+const nearText = (x) => { const d = dealText(x.deal), more = (x.ids || []).map(product), names = more.every((p) => p && soldAt(p, S.event) && !soldOut(p, S.event)) ? more.map((p) => tx(p.name)).join('、') : ''; /* 缺的那样这场没卖、卖完了，就不提 */ return x.n ? t('再加 {n} 件，{d}', { n: x.n, d }) : x.money ? t('再买 {m}，{d}', { m: yuan(x.money), d }) : names ? t('加上{names}，{d}', { names, d }) : ''; };
 export const total = () => sum() - Math.min(sum(), saving().cut);
 const paused = () => !getEditing() && (!conf.site.acceptingOrders || event()?.accepting === false);
 export const blocked = () => lines().some((l) => l.bad) || paused();

@@ -156,8 +156,8 @@ function assemble({ dataDir, adminUser = 'admin', adminPassword, trustProxy = fa
   /* ---------- 定时上架 ---------- */
   let dueTimer = null;
   function plan() {
-    clearTimeout(dueTimer);
-    let t = 0; try { t = catalog.nextDue(); ends = deals.nextEnd(); if (ends && (!t || ends < t)) t = ends; } catch { t = Date.now() + 30000; } // 数据库正好在重启：过会儿再看
+    clearTimeout(dueTimer); if (ends && ends <= Date.now()) late = true; // 刚到点、还没来得及通知顾客，别被这次重新计时盖过去
+    let t = 0; try { t = catalog.nextDue(); ends = deals.nextEnd(); if (ends && (!t || ends < t)) t = ends; if (late) t = Date.now(); } catch { t = Date.now() + 30000; } // 数据库正好在重启：过会儿再看
     if (t) { dueTimer = setTimeout(publish, Math.max(0, Math.min(t - Date.now(), 2 ** 31 - 1))); dueTimer.unref(); }
   }
   function publish() {
