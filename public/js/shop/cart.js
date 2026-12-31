@@ -1,5 +1,6 @@
 /* 购物车。电脑上是商品右边的一张卡片，和第一排商品对齐，可以收起；手机上是底部一条，点开往上展开。空的时候也在 */
-import { specOf } from '/js/lib/goods.js';
+import { dealText, specOf } from '/js/lib/goods.js';
+import { bestDeal } from '/js/lib/deals.js';
 import { $, html, icon, patch, put, raw, yuan } from '/js/lib/dom.js';
 import { store } from '/js/lib/store.js';
 import { api } from '/js/lib/api.js';
@@ -7,7 +8,7 @@ import { pic, toast } from '/js/lib/ui.js';
 import { bump, calm, OUT } from '/js/lib/motion.js';
 import { conf } from '/js/lib/site.js';
 import { t, tx } from '/js/lib/i18n.js';
-import { active, changeCart, count, event, getEditing, onCart, S } from '/js/shop/state.js';
+import { active, changeCart, count, event, getEditing, onCart, product, S } from '/js/shop/state.js';
 import { go, lock, onRoute, pullDown, route } from '/js/shop/sheet.js';
 import { drawSteps, removeSku, step } from '/js/shop/steps.js';
 
@@ -26,7 +27,17 @@ export function lines() {
     return { ...it, now: price, sub: s && s.qty === it.qty && !s.problem ? s.subtotal : price * it.qty, bad, max: s?.maxQty ?? 0, moved: !bad && s && it.price !== s.price && it.qty > s.lockedQty };
   });
 }
-export const total = () => lines().reduce((n, l) => n + (l.bad ? 0 : l.sub), 0);
+const sum = () => lines().reduce((n, l) => n + (l.bad ? 0 : l.sub), 0);
+/** 一起买的优惠：{ cut 减多少, deal 哪一条, near 差一点就够的 }。服务器刚算过、数量没变就用它的；刚改了数量先在本机算，规则是同一份 */
+export function saving() {
+  const it = active().items, same = quote && quote.cut !== undefined && quote.items.length === it.length && quote.items.every((q) => it.some((i) => i.skuId === q.skuId && i.qty === q.qty)), find = (id) => (S.deals || []).find((d) => d.id === id);
+  if (same) return { cut: quote.cut, deal: find(quote.deal), near: quote.near && find(quote.near.deal) && { ...quote.near, deal: find(quote.near.deal) } };
+  if (getEditing()) return { cut: 0 }; // 改单时可能还留着原来的优惠，等服务器算
+  return bestDeal(lines().filter((l) => !l.bad).map((l) => ({ productId: l.productId, price: l.now, qty: l.qty })), S.deals, S.event);
+}
+/** 还差一点的提醒 */
+const nearText = (x) => { const d = dealText(x.deal), names = (x.ids || []).map((id) => product(id)?.name).filter(Boolean).map(tx).join('、'); return x.n ? t('再加 {n} 件，{d}', { n: x.n, d }) : x.money ? t('再买 {m}，{d}', { m: yuan(x.money), d }) : names ? t('加上{names}，{d}', { names, d }) : ''; };
+export const total = () => sum() - Math.min(sum(), saving().cut);
 const paused = () => !getEditing() && (!conf.site.acceptingOrders || event()?.accepting === false);
 export const blocked = () => lines().some((l) => l.bad) || paused();
 
@@ -43,7 +54,7 @@ export function drawCart() {
   if (showing && !calm) box.animate([{ transform: 'translateX(60px)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 360, easing: OUT });
   if (!visible) { had = n; return; }
   patch(tab, html`${icon('bag')}<span class="dot">${n}</span>`); tab.setAttribute('aria-label', `${t('购物车')} ${n}`);
-  if (!$('.cart-lines', box)) { put(box, html`<div class="cart-grab"></div><div class="cart-top"></div><ul class="cart-lines"></ul><div class="cart-foot"></div>`); pullDown($('.cart-grab', box), box, () => { box.style.transform = ''; go('#/'); }); }
+  if (!$('.cart-lines', box)) { put(box, html`<div class="cart-grab"></div><div class="cart-top"></div><ul class="cart-lines"></ul><div class="cart-save" hidden></div><div class="cart-foot"></div>`); pullDown($('.cart-grab', box), box, () => { box.style.transform = ''; go('#/'); }); }
   patch($('.cart-top', box), html`<h2>${e ? t('修改订单') : t('购物车')}${e && html`<small>${e.pickupCode}</small>`}</h2>${e ? html`<button class="btn sm soft" data-act="edit-quit">${t('不改了')}</button>` : html`${n > 0 && html`<button class="ico" data-act="cart-clear" aria-label="${t('清空购物车')}">${icon('trash')}</button>`}<button class="ico" data-act="cart-close" aria-label="${t('收起购物车')}">${icon(wide.matches ? 'right' : 'down')}</button>`}`);
   // 行的增减才重排；数字由加减组件自己更新，正在输入的框不会被换掉
   const ul = $('.cart-lines', box), ids = ls.map((l) => l.skuId).join();
@@ -56,7 +67,8 @@ export function drawCart() {
     const li = ul.children[i], note = l.bad ? html`<p class="warn-t">${l.bad}<button data-act="fix" data-sku="${l.skuId}" data-n="${l.max}">${l.max ? t('改成 {n} 件', { n: l.max }) : t('移除')}</button></p>` : l.moved ? html`<p class="warn-t ok">${t('价格变了')} <s>${yuan(l.price)}</s> ${yuan(l.now)}</p>` : '';
     put($('[data-sub]', li), yuan(l.sub)); const el = $('[data-note]', li); if (el.dataset.s !== String(note)) { el.dataset.s = String(note); put(el, note); }
   });
-  drawSteps(ul);
+  drawSteps(ul); const sv = saving(), hint = sv.cut > 0 ? html`<p><span>${sv.deal ? dealText(sv.deal) : t('优惠')}</span><b class="num">−${yuan(sv.cut)}</b></p>` : sv.near && n > 0 && nearText(sv.near) ? html`<p class="near">${nearText(sv.near)}</p>` : '';
+  patch($('.cart-save', box), hint); $('.cart-save', box).hidden = !hint;
   patch($('.cart-foot', box), html`<button class="bagbox" data-act="cart-toggle" aria-label="${t('购物车')} ${n}" aria-expanded="${String(up)}">${icon('bag')}<span class="dot">${n}</span></button><div class="sum"><small>${t('共 {n} 件', { n })}</small><b class="num">${yuan(total())}</b></div><a class="to-mine" href="#/orders" aria-label="${t('我的订单')}">${icon('slip')}<small>${t('订单')}</small></a><button class="btn ${lock.busy ? 'busy' : ''}" data-act="checkout" ${raw(!n || blocked() || lock.busy ? 'disabled' : '')}>${paused() ? t('暂停接单') : e ? t('去保存') : t('去结算')}</button>`);
   if (had >= 0 && n !== had) bump($('.bagbox .dot', box));
   had = n;

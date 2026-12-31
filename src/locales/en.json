@@ -291,5 +291,16 @@
  "全部 {n} 场": "All {n}",
  "这场卖完了，去网购看看": "Sold out here. Try online",
  "不去现场？网购也有": "Not coming? Buy online",
- "也能现场取货": "Event pickup available"
+ "也能现场取货": "Event pickup available",
+ "{z} 折": "{z}",
+ "减 {m}": "{m} off",
+ "一起买": "Bundle",
+ "满 {n}": "Over {n}",
+ "满 {n} 件": "{n}+ items",
+ "每 {n} 件": "Every {n} items",
+ "指定商品": "Selected items",
+ "优惠": "Discount",
+ "再加 {n} 件，{d}": "Add {n} more: {d}",
+ "再买 {m}，{d}": "Spend {m} more: {d}",
+ "加上{names}，{d}": "Add {names}: {d}"
 }

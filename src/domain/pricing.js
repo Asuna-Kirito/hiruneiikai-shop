@@ -20,12 +20,13 @@ export function parseItems(items) {
  * free：摊位上现场开单，不受限购管。
  * old 为改单时的原明细：已有的件数沿用成交价，多出来的件数按现价，并检查这一场的库存与上架状态。
  */
-export function price(db, { items, eventId, old = [], maxQty = 99, free = false }) {
+export function price(db, { items, eventId, old = [], maxQty = 99, free = false, deals = null, oldCut = 0 }) {
   const lines = [], info = [], problems = [], changes = [];
   const skus = items.map((it) => {
     const sku = db.get(`SELECT s.id, s.product_id, s.spec_name, s.price, s.image, s.deleted, p.name, p.images, p.status, p.buy_limit, p.listed, x.stock, x.event_id IS NOT NULL AS here
       FROM skus s JOIN products p ON p.id=s.product_id LEFT JOIN event_skus x ON x.sku_id=s.id AND x.event_id=? WHERE s.id=?`, eventId, it.skuId);
     if (!sku || !sku.listed) throw new HttpError(404, 'SKU_NOT_FOUND', '有商品规格不存在，请移出购物车后重试', { skuId: it.skuId });
+    if (deals) sku.price = deals.price(sku.product_id, sku.price); // 正在打折的，按折后价
     return sku;
   });
   // 限购按商品合计，先算总数再逐行判断，换规格、换顺序都绕不过去
@@ -66,9 +67,15 @@ export function price(db, { items, eventId, old = [], maxQty = 99, free = false 
   const deltas = new Map();
   for (const l of lines) if (l.held) deltas.set(l.skuId, (deltas.get(l.skuId) || 0) + l.qty);
   for (const l of old) if (l.held) deltas.set(l.skuId, (deltas.get(l.skuId) || 0) - l.qty);
-  return { lines, info, problems, changes, deltas, total: lines.reduce((n, l) => n + l.price * l.qty, 0) };
+  // 一起买的优惠：从整单里减，不动每件的价。改单时原来那些都还在，就至少保住原来的优惠，活动过期了也不吃亏
+  const sum = lines.reduce((n, l) => n + l.price * l.qty, 0), best = deals ? deals.best(lines, eventId) : { cut: 0, deal: null, near: null }, want = new Map(items.map((it) => [it.skuId, it.qty])), had = new Map();
+  for (const l of old) had.set(l.skuId, (had.get(l.skuId) || 0) + l.qty);
+  const cut = Math.min(sum, old.length && [...had].every(([id, n]) => (want.get(id) || 0) >= n) ? Math.max(oldCut, best.cut) : best.cut);
+  return { lines, info, problems, changes, deltas, cut, deal: best.deal?.id || '', near: cut ? null : best.near && { ...best.near, deal: best.near.deal.id }, total: sum - cut };
 }
-export function assertOk(q) {
+/** seen 是顾客看到的合计：优惠刚好到期、总价变高了，要他再确认一次 */
+export function assertOk(q, seen) {
   if (q.problems.length) throw new HttpError(409, 'ITEM_UNAVAILABLE', '有商品下架、缺货或超出限购', { problems: q.problems });
   if (q.changes.length) throw new HttpError(409, 'PRICE_CHANGED', '价格有变动，请确认后再提交', { changes: q.changes, total: q.total });
+  if (Number.isSafeInteger(seen) && q.total > seen) throw new HttpError(409, 'PRICE_CHANGED', '价格有变动，请确认后再提交', { changes: [], total: q.total });
 }

@@ -3,28 +3,28 @@
 import { eachDay } from '../domain/events.js';
 const L = {
   'zh-CN': {
-    to: '至', hello: '您好：', order: '订单确认', changed: '订单已更新', cancelled: '订单已取消', code: '取件码', no: '订单编号', event: '取货展会', place: '取货地点', time: '取货时间', goods: '商品明细', total: '合计', note: '工作人员留言',
+    to: '至', hello: '您好：', order: '订单确认', changed: '订单已更新', cancelled: '订单已取消', code: '取件码', no: '订单编号', event: '取货展会', place: '取货地点', time: '取货时间', goods: '商品明细', off: '优惠', total: '合计', note: '工作人员留言',
     got: '您的订单已登记，取货信息如下。', edited: '您的订单内容已更新，请以本邮件为准。取货信息如下。', gone: '您的以下订单已取消，取件码同时失效。',
     how: '请在展会期间前往摊位，向工作人员出示取件码，核对商品后现场付款取货。\n取件码是取货凭证，请妥善保管，不要转发给他人。', view: '查看订单',
     verify: '验证码', find: '您正在通过邮箱查询在本站的订单，验证码为：', ttl: '验证码在 30 分钟内有效。', ignore: '如非您本人操作，请忽略本邮件。', auto: '本邮件由系统自动发送，请勿直接回复。',
     reply: '关于您所反馈问题的答复', thanks: '感谢您的反馈。现答复如下：', yours: '您于 {at} 提交的内容：', more: '如需补充，请直接回复本邮件。', sep: '：', q: ['【', '】'],
   },
   'zh-TW': {
-    to: '至', hello: '您好：', order: '訂單確認', changed: '訂單已更新', cancelled: '訂單已取消', code: '取件碼', no: '訂單編號', event: '取貨展會', place: '取貨地點', time: '取貨時間', goods: '商品明細', total: '合計', note: '工作人員留言',
+    to: '至', hello: '您好：', order: '訂單確認', changed: '訂單已更新', cancelled: '訂單已取消', code: '取件碼', no: '訂單編號', event: '取貨展會', place: '取貨地點', time: '取貨時間', goods: '商品明細', off: '優惠', total: '合計', note: '工作人員留言',
     got: '您的訂單已登記，取貨資訊如下。', edited: '您的訂單內容已更新，請以本郵件為準。取貨資訊如下。', gone: '您的以下訂單已取消，取件碼同時失效。',
     how: '請於展會期間前往攤位，向工作人員出示取件碼，核對商品後現場付款取貨。\n取件碼為取貨憑證，請妥善保管，不要轉寄給他人。', view: '查看訂單',
     verify: '驗證碼', find: '您正在透過電子郵件查詢在本站的訂單，驗證碼為：', ttl: '驗證碼於 30 分鐘內有效。', ignore: '如非您本人操作，請忽略本郵件。', auto: '本郵件由系統自動寄送，請勿直接回覆。',
     reply: '關於您所回報問題的答覆', thanks: '感謝您的回報。現答覆如下：', yours: '您於 {at} 提交的內容：', more: '如需補充，請直接回覆本郵件。', sep: '：', q: ['【', '】'],
   },
   en: {
-    to: 'to', hello: 'Hello,', order: 'Order confirmation', changed: 'Order updated', cancelled: 'Order cancelled', code: 'Pickup code', no: 'Order number', event: 'Event', place: 'Location', time: 'Pickup time', goods: 'Items', total: 'Total', note: 'Note from our staff',
+    to: 'to', hello: 'Hello,', order: 'Order confirmation', changed: 'Order updated', cancelled: 'Order cancelled', code: 'Pickup code', no: 'Order number', event: 'Event', place: 'Location', time: 'Pickup time', goods: 'Items', off: 'Discount', total: 'Total', note: 'Note from our staff',
     got: 'Your order has been registered. The pickup details are as follows.', edited: 'Your order has been updated. Please refer to the details in this email.', gone: 'The following order has been cancelled and its pickup code is no longer valid.',
     how: 'Please visit our booth during the event and show your pickup code to our staff. Payment is made on site when you collect your items.\nYour pickup code is proof of your order. Please keep it safe and do not share it.', view: 'View your order',
     verify: 'Verification code', find: 'You asked to look up your orders by email. Your verification code is:', ttl: 'This code is valid for 30 minutes.', ignore: 'If you did not request this, please ignore this email.', auto: 'This is an automated message. Please do not reply.',
     reply: 'Response to your feedback', thanks: 'Thank you for your feedback. Our response is as follows:', yours: 'Your message of {at}:', more: 'If you have anything to add, please reply to this email.', sep: ': ', q: ['[', '] '],
   },
   ja: {
-    to: '〜', hello: 'お客様', order: 'ご注文の確認', changed: 'ご注文内容の変更', cancelled: 'ご注文のキャンセル', code: '受取番号', no: '注文番号', event: '受取イベント', place: '受取場所', time: '受取日時', goods: 'ご注文内容', total: '合計', note: 'スタッフからの連絡',
+    to: '〜', hello: 'お客様', order: 'ご注文の確認', changed: 'ご注文内容の変更', cancelled: 'ご注文のキャンセル', code: '受取番号', no: '注文番号', event: '受取イベント', place: '受取場所', time: '受取日時', goods: 'ご注文内容', off: '割引', total: '合計', note: 'スタッフからの連絡',
     got: 'ご注文を承りました。お受け取りについては下記をご確認ください。', edited: 'ご注文内容が変更されました。本メールの内容をご確認ください。', gone: '下記のご注文はキャンセルされました。受取番号は無効となります。',
     how: 'イベント開催中に当サークルのスペースへお越しのうえ、スタッフに受取番号をご提示ください。商品をご確認後、その場でお支払いをお願いいたします。\n受取番号は商品の引換証です。大切に保管し、第三者に転送しないようお願いいたします。', view: 'ご注文の確認',
     verify: '認証コード', find: 'メールアドレスによるご注文の照会を受け付けました。認証コードは下記のとおりです。', ttl: '認証コードの有効期限は30分です。', ignore: 'お心当たりがない場合は、本メールを破棄してください。', auto: '本メールは送信専用です。ご返信いただいてもお答えできません。',
@@ -47,7 +47,7 @@ export function orderMail(o, who, changed = false, lang = 'zh-CN', tx = (s) => s
     subject: head(me, off ? t.cancelled + t.sep + o.orderNo : `${changed ? t.changed : t.order}${lang === 'en' ? ', ' : '，'}${t.code} ${o.pickupCode}`, t),
     text: letter(me, [off ? t.gone : changed ? t.edited : t.got, o.note && row(t.note, o.note),
       [!off && row(t.code, o.pickupCode), row(t.no, o.orderNo), e && row(t.event, tx(e.name)), e && row(t.place, (each.length ? [e.city] : [e.city, e.place, e.booth]).filter(Boolean).map(tx).join(' ')), e && row(t.time, [day, !each.length && e.hours && tx(e.hours)].filter(Boolean).join(' ')), ...each.map((x) => '  ' + [x.date, x.hours, x.place, x.booth].filter(Boolean).map(tx).join('  '))].filter(Boolean).join('\n'),
-      [t.goods, ...o.items.map((i, n) => `${n + 1}. ${tx(i.name)} ${tx(i.spec)} × ${i.qty}    ${yuan(i.price * i.qty, lang)}`), row(t.total, yuan(o.totalAmount, lang))].join('\n'),
+      [t.goods, ...o.items.map((i, n) => `${n + 1}. ${tx(i.name)} ${tx(i.spec)} × ${i.qty}    ${yuan(i.price * i.qty, lang)}`), ...(o.cut ? [row(t.off, '-' + yuan(o.cut, lang))] : []), row(t.total, yuan(o.totalAmount, lang))].join('\n'),
       !off && t.how, row(t.view, `${who.url}/shop#/find/${o.orderNo}`), t.auto], t),
   };
 }

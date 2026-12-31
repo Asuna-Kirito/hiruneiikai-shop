@@ -1,8 +1,8 @@
 /* 展示顺序：每一场和网购各排各的，看到的就是顾客看到的；NEW、HOT、只剩几件怎么标也在这里 */
 import { $, cost, html, icon, patch, put, raw } from '/js/lib/dom.js';
-import { busy, pic, toast } from '/js/lib/ui.js';
+import { ask, busy, pic, toast } from '/js/lib/ui.js';
 import { arrange } from '/js/lib/goods.js';
-import { api, ctx, fail, field, input, loadEvents, none, opts, route, sw, view } from '/admin/js/core.js';
+import { api, ctx, fail, field, input, loadEvents, none, opts, panel, route, stop, sw, view } from '/admin/js/core.js';
 import { goods, loadProducts } from '/admin/js/products.js';
 import { sortable } from '/admin/js/sortable.js';
 
@@ -20,7 +20,7 @@ export async function pageShelf(b) {
 function draw() {
   const mine = !!now.shelf.lines[place], l = arrange(here(), now.shelf, place), { hotFirst, newFirst, hotOn } = now.shelf, up = [hotOn && hotFirst && '热卖', newFirst && '新品'].filter(Boolean).join('、');
   patch($('#line'), html`<p class="hint shelf-say">${mine ? html`这里是你自己排的，不会自动变。新上架的会先放在最前面。<button class="btn soft sm" data-act="sh-auto">恢复自动</button>` : html`${up ? `自动：${up}在前，其余` : ''}按「商品」里的顺序。按住左边的点拖一下，这里就改成你自己排，别的场不受影响。`}</p>
-    ${l.length ? html`<div class="rows" id="shrows">${l.map((p) => html`<div class="row sh" data-id="${p.id}"><button class="grip" data-drag aria-label="拖动排序，也可用方向键">${icon('drag')}</button>${pic(p.images[0])}<div><h3>${p.name}</h3><p class="tags">${p.hot && html`<i class="t-hot">HOT</i>`}${p.fresh && html`<i class="t-new">NEW</i>`}<span class="num">${cost(Math.min(...p.skus.map((s) => s.price)))}</span>${p.orders > 0 && html`<span>${p.orders} 单</span>`}</p></div><select data-mark="${p.id}" aria-label="${p.name} 标什么">${opts([['', '自动'], ['new', '标 NEW'], ['hot', '标 HOT'], ['none', '不标']], now.shelf.marks[p.id] || '')}</select></div>`)}</div>` : none('这里还没有在卖的商品', html`<a class="btn" href="#/${place === 'web' ? 'products' : 'events'}">去加</a>`)}`);
+    ${l.length ? html`<div class="rows" id="shrows">${l.map((p) => html`<div class="row sh" data-id="${p.id}"><button class="grip" data-drag aria-label="拖动排序，也可用方向键">${icon('drag')}</button>${pic(p.images[0])}<div><h3>${p.name}</h3><p class="tags">${p.label ? html`<i class="t-new">${p.label.text}</i>` : ''}${p.hot && html`<i class="t-hot">HOT</i>`}${p.fresh && html`<i class="t-new">NEW</i>`}<span class="num">${cost(Math.min(...p.skus.map((s) => s.price)))}</span>${p.orders > 0 && html`<span>${p.orders} 单</span>`}</p></div><select data-mark="${p.id}" aria-label="${p.name} 标什么">${opts([['', '自动'], ['new', '标 NEW'], ['hot', '标 HOT'], ['none', '不标'], ...now.shelf.labels.map((l) => [l.id, '标 ' + l.text])], now.shelf.marks[p.id] || '')}</select></div>`)}</div>` : none('这里还没有在卖的商品', html`<a class="btn" href="#/${place === 'web' ? 'products' : 'events'}">去加</a>`)}`);
   const rows = $('#shrows'); if (!rows || rows.dataset.on) return; rows.dataset.on = '1';
   sortable(rows, (items) => put1('order', { place, ids: items.map((x) => Number(x.dataset.id)) }, now.shelf.lines[place] ? '' : '这里改成你自己排的了'));
   rows.addEventListener('change', (e) => { const id = Number(e.target.dataset.mark); if (id) put1('mark', { id, mark: e.target.value }); });
@@ -28,7 +28,7 @@ function draw() {
 async function put1(what, body, said = '') { try { now = await api('PUT', '/api/admin/shelf/' + what, body); if (said) toast(said); } catch (e) { fail(e); } if (route().a === 'shelf') draw(); }
 function form() {
   const s = now.shelf, n = (k, label, tip) => field(label, input(k, s[k], 'inputmode="numeric" maxlength="4"'), tip), all = Object.values(now.tags).filter((x) => x.fresh).length, on = goods.list.filter((p) => p.status === 'on').length;
-  put($('#tagset'), html`<form><section class="box"><h2>NEW</h2>${n('newDays', '上架几天内标 NEW', '从第一次上架那天算，0 为不标')}${sw('newFirst', s.newFirst, '新品自动排前面')}${on > 3 && all > on / 2 && html`<p class="hint">现在大半商品都是 NEW，等于没标。把天数改小，或在上面把老商品改成「不标」。</p>`}</section>
+  put($('#tagset'), html`<section class="box"><h2>自己的标签</h2><p class="hint">点一个能改字、换颜色。建好以后，在上面每件商品右边选它。</p><div class="labs">${s.labels.map((l) => html`<button data-act="sh-label" data-id="${l.id}" data-c="${l.color}">${l.text}</button>`)}</div><button class="btn soft sm" data-act="sh-label">${icon('plus')}新标签</button></section><form><section class="box"><h2>NEW</h2>${n('newDays', '上架几天内标 NEW', '从第一次上架那天算，0 为不标')}${sw('newFirst', s.newFirst, '新品自动排前面')}${on > 3 && all > on / 2 && html`<p class="hint">现在大半商品都是 NEW，等于没标。把天数改小，或在上面把老商品改成「不标」。</p>`}</section>
     <section class="box"><h2>HOT</h2>${sw('hotOn', s.hotOn, '卖得好的自动标 HOT')}<div class="two">${n('hotDays', '看最近几天的订单', '所有展会合起来算，取消的、无料的不算')}${n('hotMin', '至少几笔订单', '一个人一次买很多件，只算一笔')}</div><div class="two">${n('hotMax', '最多标几件', '标太多就不显眼了')}</div>${sw('hotFirst', s.hotFirst, '热卖自动排前面')}</section>
     <section class="box"><h2>只剩几件</h2>${n('low', '剩几件时告诉顾客', '显示真实库存。没填数量的（不限）不会显示，0 为不显示')}</section><button class="btn save">保存</button></form>`);
   const f = $('#tagset form'); f.onsubmit = (e) => { e.preventDefault(); busy($('.save', f), async () => {
@@ -37,4 +37,12 @@ function form() {
     try { now = await api('PUT', '/api/admin/shelf', body); toast('已保存'); draw(); form(); } catch (x) { fail(x); }
   }); };
 }
-export const shelfActs = { 'sh-auto': (b) => busy(b, () => put1('order', { place, ids: null }, '恢复自动了')) };
+function label(id) {
+  const l = now.shelf.labels.find((x) => x.id === id);
+  panel({ title: l ? '改标签' : '新标签', data: { text: l?.text || '', color: l?.color || 'pink' }, body: (p) => html`${field('标签上的字', input('text', p.text, 'maxlength="8" placeholder="例如 场贩限定"'))}<div class="why">${['场贩限定', '限定', '特典', '再版', '预售', 'LIMITED'].map((x) => html`<button type="button" class="btn soft sm" data-t="${x}">${x}</button>`)}</div>${field('颜色', html`<select name="color">${opts([['pink', '粉'], ['gold', '金'], ['blue', '蓝'], ['violet', '紫'], ['ink', '深蓝']], p.color)}</select>`)}`, foot: l && html`<button class="ico" data-k="del" aria-label="删除标签">${icon('trash')}</button>`,
+    setup(d, p) { d.addEventListener('click', async (e) => { const t = e.target.closest('[data-t]')?.dataset.t; if (t) { p.text = t; $('[name=text]', d).value = t; } if (e.target.closest('[data-k=del]') && await ask({ title: `删除「${l.text}」？`, body: '标着它的商品回到自动', ok: '删除', danger: true })) try { now = await api('DELETE', '/api/admin/shelf/labels/' + l.id); d.close(); draw(); form(); toast('已删除'); } catch (x) { fail(x); } }); },
+    async save(p, d) { if (!p.text.trim()) return stop(d, 'text', '写几个字'); now = await api('POST', '/api/admin/shelf/labels', { ...(l && { id: l.id }), text: p.text, color: p.color }); draw(); form(); toast('已保存'); } });
+}
+export const shelfActs = {
+  'sh-label': (b) => label(b.dataset.id),
+  'sh-auto': (b) => busy(b, () => put1('order', { place, ids: null }, '恢复自动了')) };

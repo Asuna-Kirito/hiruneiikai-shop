@@ -55,7 +55,7 @@ function glyphs(file) {
 test('繁体、日文艺术字体里，界面用到的字一个不缺', () => {
   for (const [l, f] of [['zh-TW', 'art-tw'], ['ja', 'art-ja']]) {
     const have = glyphs(`public/fonts/${f}.woff2`), d = JSON.parse(read(`src/locales/${l}.json`)); assert.ok(have.size > 300);
-    const plain = new Set(['运行状态', '邮箱，回复会发到这里', '没留邮箱，收不到我们的回复。不用回复就再点一次发送', '今天', '未开始', '有调整', '延期', '更新记录', '快讯', '欢迎来摊位玩。时间、地点、摊位号看上面。', '可以先在网站下单，到摊位报四位取件码，付款取货。']); // 只出现在页脚小字、标签、输入框里，那里用系统字体
+    const plain = new Set(['运行状态', '邮箱，回复会发到这里', '没留邮箱，收不到我们的回复。不用回复就再点一次发送', '今天', '未开始', '有调整', '{z} 折', '减 {m}', '一起买', '满 {n}', '满 {n} 件', '每 {n} 件', '指定商品', '优惠', '再加 {n} 件，{d}', '再买 {m}，{d}', '加上{names}，{d}', '延期', '更新记录', '快讯', '欢迎来摊位玩。时间、地点、摊位号看上面。', '可以先在网站下单，到摊位报四位取件码，付款取货。']); // 只出现在页脚小字、标签、输入框里，那里用系统字体
     const miss = new Set(); for (const [k, v] of Object.entries(d)) if (!k.startsWith('#') && !plain.has(k)) for (const c of v) if (/[\u3040-\u30ff\u4e00-\u9fff]/.test(c) && !have.has(c.codePointAt(0))) miss.add(c);
     assert.equal([...miss].join(''), '', l);
   }

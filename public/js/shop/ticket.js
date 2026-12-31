@@ -24,7 +24,7 @@ function slip(o) {
     <p class="state">${p ? t('到摊位报这个码取货') : o.status === 'picked_up' ? `${when(o.pickedUpAt).slice(5)} ${t('已取走，谢谢')}` : why(o)}</p>
     ${o.note && html`<p class="told"><b>${t('摊主留言')}</b>${o.note}</p>`}
     ${info.length > 0 && html`<dl class="where">${info.map(([k, v]) => html`<div><dt>${k}</dt><dd>${v}</dd></div>`)}</dl>`}
-    <hr><details class="bill" ${raw(o.items.length > FEW ? '' : 'open')}><summary>${t('共 {n} 件', { n })}<b class="num">${yuan(o.totalAmount)}</b>${icon('down')}</summary><ul>${billLines(o.items).map(line)}</ul></details>
+    <hr><details class="bill" ${raw(o.items.length > FEW ? '' : 'open')}><summary>${t('共 {n} 件', { n })}<b class="num">${yuan(o.totalAmount)}</b>${icon('down')}</summary><ul>${billLines(o.items).map(line)}${o.cut > 0 && html`<li class="cut"><span>${t('优惠')}</span><b class="num">−${yuan(o.cut)}</b></li>`}</ul></details>
     <div class="keep"><button data-act="copy-no" data-no="${o.orderNo}"><small>${t('订单号')}</small><b class="num">${o.orderNo}</b>${icon('copy')}</button><p>${o.email ? html`${t('换了手机，用订单号和邮箱找回')}<br>${o.email}` : t('没留邮箱。存图或记下订单号，换手机时靠它找回')}</p>${p && o.holdUntil > 0 && html`<p>${t('保留到')} ${when(o.holdUntil - 1).slice(5)}</p>`}<p>${o.customerLabel && html`${o.customerLabel}　`}${t('下单时间')} ${when(o.createdAt).slice(5)}</p></div></div>`;
 }
 page('order', 'slip', (no) => {
@@ -77,6 +77,7 @@ async function slipImage(o) {
   text(`${t('订单号')} ${o.orderNo}`, 450, y + 14, `500 34px Chakra,${cn}`, INK); y += 90;
   g.fillStyle = '#ff9cc3'; g.fillRect(90, y - 30, 720, 3); y += 24;
   for (const i of o.items) { text([tx(i.name), tx(specOf(i.name, i.spec)), '×' + i.qty].filter(Boolean).join(' '), 90, y, `30px ${cn}`, INK, 'left', 560); text(yuan(i.price * i.qty), 810, y, '700 32px Chakra', INK, 'right'); y += 56; }
+  if (o.cut > 0) { text(t('优惠'), 90, y, `30px ${cn}`, INK, 'left'); text('−' + yuan(o.cut), 810, y, '700 32px Chakra', INK, 'right'); y += 56; }
   text(yuan(o.totalAmount), 810, y + 40, '700 54px Chakra', INK, 'right');
   text(when(o.createdAt), 90, y + 36, '500 28px Chakra', MUTE, 'left');
   return new Promise((ok, no) => c.toBlob((b) => (b ? ok(b) : no(new Error('toBlob'))), 'image/png'));

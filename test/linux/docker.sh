@@ -9,7 +9,7 @@ docker() { sudo /usr/bin/docker "$@"; }
 for _ in $(seq 60); do curl -fsS $B/healthz >/dev/null 2>&1 && break; sleep 2; done; docker compose ps -a
 curl -fsS $B/healthz; echo
 curl -fsS $B/ | grep >/dev/null '午睡委员会'
-[ "$(curl -s $B/api/catalog)" = '{"events":[],"products":[],"shelf":{"low":10,"newFirst":true,"hotFirst":true,"lines":{}}}' ]                    # 正式环境从空的开始
+[ "$(curl -s $B/api/catalog)" = '{"events":[],"products":[],"shelf":{"low":10,"newFirst":true,"hotFirst":true,"lines":{}},"deals":[]}' ]                    # 正式环境从空的开始
 PW="$(sudo sed -n 's/^ADMIN_PASSWORD=//p' data/.env)"; [ -n "$PW" ]
 J=$(mktemp); post() { curl -sS -b "$J" -c "$J" -X "$1" -H 'Content-Type: application/json' -d "$3" "$B$2"; }
 post POST /api/admin/login "{\"user\":\"admin\",\"password\":\"$PW\"}" | grep >/dev/null '"mustChange":true'

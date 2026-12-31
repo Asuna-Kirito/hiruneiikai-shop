@@ -63,7 +63,7 @@ live({
   stock(d) {
     const hit = patchStock(S.products, d);
     if (!hit.length) return;
-    shown = JSON.stringify({ events: S.events, products: S.products, shelf: S.shelf });
+    shown = JSON.stringify({ events: S.events, products: S.products, shelf: S.shelf, deals: S.deals });
     if (S.mode === 'pickup' && event()) redraw(hit);
     if (hit.some((p) => isAt('p', String(p.id)))) show();
     if (!lock.busy && active().items.some((i) => hit.some((p) => p.id === i.productId))) loadQuote();

@@ -1,7 +1,7 @@
 import { bad, HttpError } from '../lib/http.js';
 import { image, isId, isImage, link, text, today } from '../lib/validate.js';
 
-export function createCatalog(db, events, shelf) {
+export function createCatalog(db, events, shelf, deals = null) {
   const skusOf = (pid) => db.all('SELECT id, spec_name AS specName, price, image FROM skus WHERE product_id=? AND deleted=0 ORDER BY position, id', pid);
   /** { 展会ID: { 规格ID: 库存 } }，库存 null 为不限 */
   function placesOf(rows) {
@@ -15,6 +15,8 @@ export function createCatalog(db, events, shelf) {
     status: p.status, sort: p.sort, limit: p.buy_limit, onAt: p.on_at, createdAt: p.created_at, updatedAt: p.updated_at, skus, at,
   });
 
+  /** 给顾客看的：正在打折、现场有卖的，价格换成折后的，原价放在 was；只在网店卖的不动 */
+  function onSale(p) { const x = deals?.saleOf(p.id); if (!x || !Object.keys(p.at).length) return p; for (const k of p.skus) { const now = deals.price(p.id, k.price); if (now < k.price) { k.was = k.price; k.price = now; } } if (p.skus.some((k) => k.was)) p.sale = { off: x.off, ...(x.text && { text: x.text }) }; return p; }
   /** 一次取回再在内存里归组，不逐个商品查 */
   function list({ admin = false } = {}) {
     const products = db.all(`SELECT * FROM products WHERE ${admin ? "status<>'deleted'" : "status='on'"} ORDER BY sort DESC, id DESC`);
@@ -23,7 +25,7 @@ export function createCatalog(db, events, shelf) {
     const out = products.map((p) => view(p, (skus.get(p.id) || []).map(({ product_id, image, ...s }) => (image || admin ? { ...s, image } : s)), placesOf(places.get(p.id) || [])));
     if (!admin) {
       const tags = shelf.tags(out);
-      for (const p of out) { const { hot, fresh } = tags.get(p.id); if (hot) p.hot = true; if (fresh) p.fresh = true; if (!p.online) p.links = {}; delete p.status; delete p.sort; delete p.updatedAt; delete p.onAt; }
+      for (const p of out) { const { hot, fresh } = tags.get(p.id); if (hot) p.hot = true; if (fresh) p.fresh = true; if (tags.get(p.id).label) p.label = tags.get(p.id).label; onSale(p); if (!p.online) p.links = {}; delete p.status; delete p.sort; delete p.updatedAt; delete p.onAt; }
     }
     return out;
   }
@@ -33,7 +35,7 @@ export function createCatalog(db, events, shelf) {
     const rows = db.all(`SELECT x.event_id, x.sku_id, x.stock FROM event_skus x JOIN skus s ON s.id=x.sku_id AND s.deleted=0 JOIN events e ON e.id=x.event_id WHERE s.product_id=? AND ${isPublic ? OPEN : "e.status<>'deleted' AND ?<>''"}`, id, today());
     const out = view(p, skusOf(id), placesOf(rows));
     if (isPublic && !out.online) out.links = {};
-    return out;
+    return isPublic ? onSale(out) : out;
   }
 
   function parse(b) {

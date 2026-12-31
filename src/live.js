@@ -4,7 +4,7 @@ import { HttpError } from './lib/http.js';
 import { createAuto, gaps } from './domain/autotr.js';
 import { collect, createTranslator, unique } from './domain/translate.js';
 
-export function createLive({ catalog, shelf, events, settings, posts, pub, adm, push, fetcher }) {
+export function createLive({ catalog, shelf, deals, events, settings, posts, pub, adm, push, fetcher }) {
   const tagOf = (s) => createHash('sha1').update(s).digest('base64url').slice(0, 12);
   let cache = null, cacheTag = '', last = '', site = null, known = catalog.stocks(), stockTimer = 0, keyTimer = 0;
   const keys = new Set();
@@ -22,7 +22,7 @@ export function createLive({ catalog, shelf, events, settings, posts, pub, adm, 
     }, 500);
   }
   /* 翻译：把站点、商品、展会里的文字收集起来，繁体自动转，英日用后台填的 */
-  const strings = () => collect(settings, catalog.list({ admin: true }), events.list(), posts.index());
+  const strings = () => collect(settings, catalog.list({ admin: true }), events.list(), posts.index()).concat([...shelf.strings(), ...deals.strings()].filter((s) => /\p{Script=Han}/u.test(s)));
   const tr = createTranslator(settings, strings);
   const pageText = () => settings.getSite().pages.map((p) => p.body);
   const all = () => unique([...strings(), ...pageText(), ...posts.strings()]);
@@ -32,7 +32,7 @@ export function createLive({ catalog, shelf, events, settings, posts, pub, adm, 
     mailOrder() {}, // 由访客接口那边装上真正的发信函数
     catalogJson() {
       if (cachedDay !== day()) { cache = null; cachedDay = day(); } // 过了零点，结束的展会要消失
-      if (!cache) try { const open = events.listPublic(), products = catalog.list(); cache = last = JSON.stringify({ events: open, products, shelf: shelf.open(products, open) }); cacheTag = tagOf(cache); } catch (e) { if (last) return last; throw e; } // 数据库正好在重启：先给上一份，页面照样打得开
+      if (!cache) try { const open = events.listPublic(), products = catalog.list(); cache = last = JSON.stringify({ events: open, products, shelf: shelf.open(products, open), deals: deals.open() }); cacheTag = tagOf(cache); } catch (e) { if (last) return last; throw e; } // 数据库正好在重启：先给上一份，页面照样打得开
       return cache;
     },
     /** 页面首屏要的全部数据，和它们各自的版本号 */

@@ -54,7 +54,7 @@ req POST /api/admin/backup '{}' | grep >/dev/null '"ok":true'; [ "$(sudo ls /opt
 say "清空：回到刚装好的样子，还能放回来"
 sudo bash /opt/shop/tools/clean.sh </dev/null && { echo "没确认也清了"; exit 1; } || true
 printf 'no\n' | sudo bash /opt/shop/tools/clean.sh; curl -fsS $B/api/catalog | grep >/dev/null 老商品
-printf 'CLEAR\n' | sudo bash /opt/shop/tools/clean.sh; [ "$(curl -fsS $B/api/catalog)" = '{"events":[],"products":[],"shelf":{"low":10,"newFirst":true,"hotFirst":true,"lines":{}}}' ]; login "$(envpw)" | grep >/dev/null '"mustChange":true'
+printf 'CLEAR\n' | sudo bash /opt/shop/tools/clean.sh; [ "$(curl -fsS $B/api/catalog)" = '{"events":[],"products":[],"shelf":{"low":10,"newFirst":true,"hotFirst":true,"lines":{}},"deals":[]}' ]; login "$(envpw)" | grep >/dev/null '"mustChange":true'
 C=$(sudo ls -d /opt/shop/cleared-*); sudo systemctl stop shop; sudo rm -rf /opt/shop/data; sudo mv "$C" /opt/shop/data; sudo systemctl start shop; sleep 3; curl -fsS $B/api/catalog | grep >/dev/null 老商品
 
 say "搬家：清空以后，从网页导入刚才的包"

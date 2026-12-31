@@ -11,7 +11,7 @@ export function sameVersion(db, seen, now, actions, about = '') {
   const who = last ? db.get('SELECT name FROM users WHERE username=?', last.who)?.name || last.who : '';
   throw new HttpError(409, 'EDIT_CONFLICT', `${who || '有人'}刚刚也改了这里`, { who, at: last?.at || 0 });
 }
-export function adminGoodsRoutes({ r, db, catalog, shelf, events, posts, settings, live, audit }) {
+export function adminGoodsRoutes({ r, db, catalog, shelf, deals, events, posts, settings, live, audit }) {
   r.add('GET', '/api/admin/products', ({ req }) => ({ products: catalog.list({ admin: true }).map((p) => (req.user.events ? { ...p, at: Object.fromEntries(Object.entries(p.at).filter(([e]) => req.user.events.includes(Number(e)))) } : p)) }), 'lead'); // 负责人看不到别场的库存
   r.add('GET', '/api/admin/templates', () => ({ templates: settings.getTpl() }));
   r.add('PUT', '/api/admin/templates', async ({ req }) => ({ templates: settings.saveTpl((await readJson(req, BIG)).templates) }));
@@ -23,7 +23,14 @@ export function adminGoodsRoutes({ r, db, catalog, shelf, events, posts, setting
   r.add('GET', '/api/admin/shelf', shelfView);
   r.add('PUT', '/api/admin/shelf', async ({ req }) => { shelf.save(await readJson(req)); live.catalogChanged(); audit(req, '修改展示设置'); return shelfView(); });
   r.add('PUT', '/api/admin/shelf/order', async ({ req }) => { const b = await readJson(req, BIG), web = b.place === 'web', name = web ? '网购' : events.get(Number(b.place)).name; shelf.line(web ? 'web' : String(Number(b.place)), b.ids); live.catalogChanged(); audit(req, '改展示顺序', name + (b.ids === null ? '，回到自动' : '')); return shelfView(); });
-  r.add('PUT', '/api/admin/shelf/mark', async ({ req }) => { const b = await readJson(req), p = catalog.get(Number(b.id)); shelf.mark(p.id, b.mark); live.catalogChanged(); audit(req, '改商品标签', `${p.name} ${{ new: 'NEW', hot: 'HOT', none: '不标' }[b.mark] || '自动'}`); return shelfView(); });
+  r.add('PUT', '/api/admin/shelf/mark', async ({ req }) => { const b = await readJson(req), p = catalog.get(Number(b.id)); shelf.mark(p.id, b.mark); live.catalogChanged(); audit(req, '改商品标签', `${p.name} ${{ new: 'NEW', hot: 'HOT', none: '不标' }[b.mark] || shelf.get().labels.find((l) => l.id === b.mark)?.text || '自动'}`); return shelfView(); });
+  r.add('POST', '/api/admin/shelf/labels', async ({ req }) => { const l = shelf.label(await readJson(req)); live.catalogChanged(); audit(req, '改标签库', l.text); return shelfView(); });
+  r.add('DELETE', '/api/admin/shelf/labels/:id', ({ req, params }) => { const l = shelf.dropLabel(params.id); live.catalogChanged(); audit(req, '删标签', l.text); return shelfView(); });
+  /** 打折、一起买优惠 */
+  r.add('GET', '/api/admin/deals', () => ({ deals: deals.get() }));
+  r.add('PUT', '/api/admin/deals/sale', async ({ req }) => { const b = await readJson(req, BIG), out = deals.setSale(b); live.catalogChanged(); audit(req, b.off ? '打折' : '取消打折', `${b.ids.length} 件${b.off ? `，便宜 ${b.off}%` : ''}`); return { deals: out }; });
+  r.add('POST', '/api/admin/deals', async ({ req }) => { const b = await readJson(req, BIG), out = deals.save(b); live.catalogChanged(); audit(req, b.id ? '改优惠' : '新增优惠', String(b.name || '').slice(0, 20)); return { deals: out }; });
+  r.add('DELETE', '/api/admin/deals/:id', ({ req, params }) => { const d = deals.drop(params.id); live.catalogChanged(); audit(req, '删除优惠', d.name); return { deals: deals.get() }; });
   const DID = { status: (b) => (b.value === 'on' ? '上架' : '下架'), delete: () => '删除', category: (b) => `分类改成「${b.value || '未分类'}」`, online: (b) => (b.value ? '打开网购' : '关掉网购'), limit: (b) => `每单限购 ${b.value || '不限'}`, join: (b) => `加到「${events.get(b.event).name}」`, leave: (b) => `从「${events.get(b.event).name}」拿掉`, price: (b) => `改价 ${b.mode === 'rate' ? b.value + '%' : (b.mode === 'add' && b.value > 0 ? '+' : '') + b.value / 100}` };
   r.add('POST', '/api/admin/products/bulk', async ({ req }) => { const b = await readJson(req, BIG), count = catalog.bulk(b); live.catalogChanged(); audit(req, '批量改商品', `${count} 件，${DID[b.do](b)}`); return { count }; });
   r.add('PUT', '/api/admin/products/:id', async ({ req, params }) => {

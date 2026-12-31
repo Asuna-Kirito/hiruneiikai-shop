@@ -44,6 +44,6 @@ say "真的来刷：自动封、防火墙丢掉、别人不受影响"
 
 say "日常命令、清空、卸载"
 sudo bash "$W/a/deploy.sh" status; sudo bash "$W/a/deploy.sh" restart; sudo bash "$W/a/deploy.sh" backup; P2=$(sudo bash "$W/a/deploy.sh" password | sed -n 's/.*新密码：\([A-Za-z0-9]*\).*/\1/p'); login "$P2" | grep >/dev/null mustChange
-printf 'CLEAR\n' | sudo bash /opt/shop/tools/clean.sh; [ "$(curl -fsS $B/api/catalog)" = '{"events":[],"products":[],"shelf":{"low":10,"newFirst":true,"hotFirst":true,"lines":{}}}' ]; C=$(sudo ls -d /opt/shop/cleared-*); cd /opt/shop; sudo docker compose stop shop; sudo rm -rf data; sudo mv "$C" data; sudo docker compose start shop; cd - >/dev/null; have_data   # 清空了还能放回来
+printf 'CLEAR\n' | sudo bash /opt/shop/tools/clean.sh; [ "$(curl -fsS $B/api/catalog)" = '{"events":[],"products":[],"shelf":{"low":10,"newFirst":true,"hotFirst":true,"lines":{}},"deals":[]}' ]; C=$(sudo ls -d /opt/shop/cleared-*); cd /opt/shop; sudo docker compose stop shop; sudo rm -rf data; sudo mv "$C" data; sudo docker compose start shop; cd - >/dev/null; have_data   # 清空了还能放回来
 printf 'yes\n' | sudo bash "$W/a/deploy.sh" uninstall; [ -z "$(sudo docker ps -q)" ]
 echo; echo "✓ Docker 部署全部通过"

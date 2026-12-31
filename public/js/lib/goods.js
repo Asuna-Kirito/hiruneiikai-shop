@@ -1,5 +1,5 @@
 /* 商品卡、库存、标记 */
-import { cost, html, raw } from '/js/lib/dom.js';
+import { cost, html, raw, yuan } from '/js/lib/dom.js';
 import { pic } from '/js/lib/ui.js';
 import { lang, t, tx } from '/js/lib/i18n.js';
 
@@ -21,12 +21,21 @@ export const online = (p) => !!p.online;
 export const PLATFORMS = { taobao: ['淘宝', '淘'], pdd: ['拼多多', '拼'], booth: ['BOOTH', 'B'], amazon: ['亚马逊', 'A'], other: ['其他', '↗'] };
 export const linksOf = (p) => ['taobao', 'pdd', 'booth', 'amazon', 'other'].filter((k) => p.links[k]).map((k) => ({ kind: k, url: p.links[k], name: k === 'other' ? tx(p.links.otherName) : t(PLATFORMS[k][0]), mark: PLATFORMS[k][1] }));
 
-const flag = (p, out) => out ? html`<span class="flag off">${t('售罄')}</span>` : p.hot ? html`<span class="flag hot">HOT</span>`
+const flag = (p, out) => out ? html`<span class="flag off">${t('售罄')}</span>` : p.label ? html`<span class="flag own" data-c="${p.label.color}">${tx(p.label.text)}</span>` : p.hot ? html`<span class="flag hot">HOT</span>`
   : p.skus.every((s) => s.price === 0) ? html`<span class="flag free">${t('无料')}</span>` : p.fresh ? html`<span class="flag">NEW</span>` : '';
-export function tile(p, { out = false, left = 0, extra = '', first = false, href = '/shop#/p/' + p.id } = {}) {
-  const prices = p.skus.map((s) => s.price), min = Math.min(...prices), more = gallery(p).slice(1, 12);
-  return html`<div class="tile ${out ? 'out' : ''}" data-pid="${p.id}"><a href="${href}" draggable="false"><span class="shot" ${more.length > 0 && raw(`data-more="${more.join(' ')}"`)}>${pic(p.images[0], tx(p.name), true, first)}${flag(p, out)}${left > 0 && !out && html`<span class="few">${t('只剩 {n} 件', { n: left })}</span>`}</span>
-    <h3>${tx(p.name)}</h3><span class="num">${cost(min)}${min !== Math.max(...prices) && html`<small>${t('起')}</small>`}</span></a>${extra}</div>`;
+/** 图角上的红斜条 */
+const ribbon = (p) => html`<span class="ribbon" aria-label="${p.sale.off}% OFF"><i>${p.sale.text ? tx(p.sale.text) : 'ON SALE'}</i><b>${p.sale.off}% OFF</b></span>`;
+/** 现价，打折的后面跟着划掉的原价。web 是网购那边：店铺里卖多少网站管不了，只写原价 */
+export const priceTag = (s, web = false) => (web ? cost(s.was ?? s.price) : html`${cost(s.price)}${s.was && html`<s>${yuan(s.was)}</s>`}`);
+/** 一条优惠怎么说：满 3 件 9 折、每 3 件减 ¥5、满 ¥100 减 ¥10、一起买减 ¥5 */
+export function dealText(d) {
+  const zh = lang.startsWith('zh'), less = d.by === 'off' ? (zh ? t('{z} 折', { z: (100 - d.value) / 10 }) : `${d.value}% OFF`) : t('减 {m}', { m: yuan(d.value) });
+  return `${d.kind === 'set' ? t('一起买') : d.kind === 'amount' ? t('满 {n}', { n: yuan(d.need) }) : d.by === 'off' ? t('满 {n} 件', { n: d.need }) : t('每 {n} 件', { n: d.need })} ${less}`;
+}
+export function tile(p, { out = false, left = 0, web = false, extra = '', first = false, href = '/shop#/p/' + p.id } = {}) {
+  const sale = p.sale && !web && !out, prices = p.skus.map((s) => (web ? s.was ?? s.price : s.price)), min = Math.min(...prices), was = sale && p.skus.find((s) => s.price === min)?.was, more = gallery(p).slice(1, 12);
+  return html`<div class="tile ${out ? 'out' : ''} ${sale ? 'sale' : ''}" data-pid="${p.id}"><a href="${href}" draggable="false"><span class="shot" ${more.length > 0 && raw(`data-more="${more.join(' ')}"`)}>${pic(p.images[0], tx(p.name), true, first)}${sale && ribbon(p)}${flag(p, out)}${left > 0 && !out && html`<span class="few">${t('只剩 {n} 件', { n: left })}</span>`}</span>
+    <h3>${tx(p.name)}</h3><span class="num">${cost(min)}${min !== Math.max(...prices) && html`<small>${t('起')}</small>`}${was && html`<s>${yuan(was)}</s>`}</span></a>${extra}</div>`;
 }
 /** 把推送来的库存写进内存里的商品。键是“展会:规格”，返回动到了哪些商品 */
 export function patchStock(products, diff) {

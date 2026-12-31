@@ -2,10 +2,11 @@
 import { $, $$, html, icon, patch, patchSelf, put, raw } from '/js/lib/dom.js';
 import { store } from '/js/lib/store.js';
 import { swap } from '/js/lib/motion.js';
+import { alive } from '/js/lib/deals.js';
 import { conf, hd } from '/js/lib/site.js';
 import { far } from '/js/lib/far.js';
 import { pic, small } from '/js/lib/ui.js';
-import { arrange, atDay, dayName, fewLeft, dayTable, todayText, eventDays, eventPlace, linksOf, soldOut, tile } from '/js/lib/goods.js';
+import { arrange, atDay, dayName, dealText, fewLeft, dayTable, todayText, eventDays, eventPlace, linksOf, soldAt, soldOut, tile } from '/js/lib/goods.js';
 import { t, tx } from '/js/lib/i18n.js';
 import { changed, countOf, event, FAV, getEditing, getFav, inMode, keepFilter, modeOf, onCart, PATHS, product, S, setEvent } from '/js/shop/state.js';
 import { close, empty, fill, go, onPathLink, page, route, show, title } from '/js/shop/sheet.js';
@@ -69,7 +70,7 @@ function extra(p, fav) {
   if (p.skus.length === 1) return html`${like}<div class="quick">${step(p.skus[0].id, tx(p.name))}</div>`;
   return html`${like}<div class="quick"><button class="spec" data-act="spec" data-id="${p.id}" data-keep="${p.id}" aria-haspopup="dialog"></button></div>`;
 }
-const card = (p, fav = new Set(getFav()), i = 9) => tile(p, { first: i < 4, out: S.mode === 'pickup' && soldOut(p, S.event), left: S.mode === 'pickup' ? fewLeft(p, S.event, S.shelf?.low) : 0, extra: extra(p, fav), href: '#/p/' + p.id });
+const card = (p, fav = new Set(getFav()), i = 9) => tile(p, { first: i < 4, web: S.mode === 'online', out: S.mode === 'pickup' && soldOut(p, S.event), left: S.mode === 'pickup' ? fewLeft(p, S.event, S.shelf?.low) : 0, extra: extra(p, fav), href: '#/p/' + p.id });
 function drawSpecs() { // 多规格的按钮上显示这件商品一共加了几件
   for (const b of $$('.spec', view)) { const n = countOf(Number(b.dataset.id)); if (b.dataset.n === String(n)) continue; b.dataset.n = n; put(b, html`${t('选规格')}${n > 0 && html`<span class="dot">${n}</span>`}`); }
 }
@@ -89,6 +90,9 @@ function pager(n) {
   l.forEach((x, i) => { if (i && x - l[i - 1] === 2) out.push(x - 1); else if (i && x - l[i - 1] > 2) out.push(0); out.push(x); });
   return html`<nav class="pager" aria-label="${t('页码')}"><button class="ico" data-act="page" data-p="${S.page - 1}" aria-label="${t('上一页')}" ${raw(S.page <= 1 ? 'disabled' : '')}>${icon('left')}</button>${out.map((x) => (x ? html`<button class="num" data-act="page" data-p="${x}" ${raw(x === S.page ? 'aria-current="page"' : '')}>${x}</button>` : html`<i>…</i>`))}<button class="ico" data-act="page" data-p="${S.page + 1}" aria-label="${t('下一页')}" ${raw(S.page >= n ? 'disabled' : '')}>${icon('right')}</button>${n > 5 && html`<form id="jump"><input inputmode="numeric" maxlength="3" aria-label="${t('跳到第几页')}" placeholder="${S.page}"><button class="btn sm soft">${t('跳转')}</button></form>`}</nav>`;
 }
+/** 这一场正在做的优惠，一条一个；指定了几样的写上名字 */
+export const dealsHere = (pid = 0) => (S.mode === 'online' ? [] : (S.deals || []).filter((d) => (!d.event || d.event === S.event) && alive(d) && (!pid || !d.pids.length || d.pids.includes(pid)) && (!d.pids.length || d.pids.some((id) => product(id) && soldAt(product(id), S.event)))));
+export const dealLine = (d) => html`${d.name && html`<b>${tx(d.name)}</b>`}<span>${dealText(d)}</span>${d.pids.length > 0 && html`<small>${d.pids.length > 6 ? t('指定商品') : d.pids.map((id) => product(id)?.name).filter(Boolean).map(tx).join(d.kind === 'set' ? ' + ' : '、')}</small>`}`;
 const ghosts = () => html`<div class="grid" aria-busy="true">${Array(8).fill(html`<div class="ghost"></div>`)}</div>`;
 export function drawList(dir = 1) {
   keepFilter(); drawHead();
@@ -104,7 +108,7 @@ export function drawList(dir = 1) {
   S.page = Math.min(Math.max(1, S.page), pages);
   const now = hit.slice((S.page - 1) * SIZE, S.page * SIZE), key = [S.mode, S.event, S.cat, S.sort, S.page].join();
   const some = S.products.some(inMode);
-  (shown === key ? patch : put)(view, now.length ? html`<div class="grid" id="list">${now.map((p, i) => card(p, fav, i))}</div>${pager(pages)}`
+  (shown === key ? patch : put)(view, now.length ? html`${dealsHere().length > 0 && html`<ul class="deals">${dealsHere().map((d) => html`<li>${dealLine(d)}</li>`)}</ul>`}<div class="grid" id="list">${now.map((p, i) => card(p, fav, i))}</div>${pager(pages)}`
     : empty(!some ? (S.mode === 'online' ? t('网店还没上架') : t('这场还没上架')) : S.cat === FAV && !S.q ? t('还没有喜欢的') : t('没有找到'), !some ? '' : html`<button class="btn soft" data-act="clear">${t('清空条件')}</button>`));
   drawSteps(view); drawSpecs();
   if (shown !== key) { shown = key; swap(view, dir); }
