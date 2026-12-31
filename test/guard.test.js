@@ -55,7 +55,7 @@ test('白名单：加进去马上解封，以后不封；能按网段加；移�
 });
 test('登录着后台的 IP、内网、Cloudflare 的地址从不自动封；网站不知道前面有反向代理时也不封', { timeout: 120000 }, async (t) => {
   const s = await boot(t, { trustProxy: true }), mine = '203.0.113.50'; assert.equal((await s.admin('GET', '/api/admin/me', null, { 'X-Forwarded-For': mine })).status, 200);
-  for (const ip of [mine, '10.1.2.3', '172.68.1.1']) { const by = await flood(s, ip, 4400); assert.equal(by[200], 4400, ip + JSON.stringify(by)); } assert.equal((await bans(s)).bans.length, 0); assert.match(JSON.stringify((await s.admin('GET', '/api/admin/faults')).json), /看不到顾客的真实 IP/);
+  for (const ip of [mine, '10.1.2.3', '172.68.1.1']) { const by = await flood(s, ip, 4400, undefined, { 'CF-Ray': 'x-HKG' }); assert.equal(by[200], 4400, ip + JSON.stringify(by)); } assert.equal((await bans(s)).bans.length, 0); assert.match(JSON.stringify((await s.admin('GET', '/api/admin/faults')).json), /看不到顾客的真实 IP/);
   const b = await boot(t), by = await flood(b, '203.0.113.9', 4400); assert.equal(by[200], 4400);
 });
 test('乱试网址的扫描器，封得更快；正常人偶尔点错没事', { timeout: 60000 }, async (t) => {

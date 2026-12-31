@@ -230,7 +230,7 @@ export function createOrders(db, events, { pickCode = () => pad4(randomInt(10000
       const e = events.get(b.eventId), over = [], notes = [], now = Date.now(), at = late ? madeAt(b.at, now) : now; if (scope && !scope.includes(e.id)) throw new HttpError(404, 'EVENT_NOT_FOUND', '展会不存在或已被删除');
       if (!late && e.ended) throw new HttpError(409, 'EVENT_CLOSED', '这场已经结束，换一场');
       let q, c = couponOf(b, e.id, '');
-      if (!late && c.why) throw new HttpError(409, 'COUPON_BAD', `优惠码${{ none: '不对', late: '过期了', event: '不能在这场用', full: '已经用完了' }[c.why]}，重新算一下总价`);
+      if (!late && c.why) throw new HttpError(409, 'COUPON_BAD', `优惠码${{ none: '不对', late: '过期了', early: '还没开始', event: '不能在这场用', full: '已经用完了' }[c.why]}，重新算一下总价`);
       if (late) { const x = b.code && deals?.byCode(b.code); c = x ? { coupon: x.id, code: x.code } : NONE; } // 东西已经交割了，码后来过期、用完也照实记
       if (!late) { q = price(db, { items, eventId: e.id, free: true, deals, coupon: c.deal }); assertOk(q); if (b.total === undefined && Number.isSafeInteger(b.seen) && b.seen !== q.total) throw new HttpError(409, 'PRICE_CHANGED', '价格刚刚变了，看一眼新的总价再收', { changes: [], total: q.total }); } else {
         const lines = [], deltas = new Map();

@@ -100,7 +100,7 @@ export const dealLine = (d) => html`${d.name && html`<b>${tx(d.name)}</b>`}<span
 const myCode = () => { const c = S.mode === 'pickup' && !getEditing() && coupon(); return c && c.deal && c.state !== 'bad' ? c : null; };
 const ghosts = () => html`<div class="grid" aria-busy="true">${Array(8).fill(html`<div class="ghost"></div>`)}</div>`;
 export function drawList(dir = 1) {
-  if (!easy && S.shelf?.stars) import('/js/shop/star.js').catch(() => {}); // 特效没下载到，商品照样在最前
+  if (!easy && S.shelf?.stars) import('/js/shop/star.js').then((m) => m.attach()).catch(() => {}); // 特效没下载到，商品照样在最前
   keepFilter(); drawHead();
   if (!S.products) return put(view, S.failed ? empty(S.failed, html`<button class="btn" data-act="reload">${t('重试')}</button>`) : ghosts());
   if (S.mode === 'pickup' && !event()) {

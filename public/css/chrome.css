@@ -174,3 +174,4 @@ html:has(#deck:not(.flow)) .flash { position: relative; top: 0; } /* 主页一�
 /* 展会名字旁边的折扣标 */
  .shows .ev-off { position: absolute; right: 12px; top: 12px; }
 .newsroom article { scroll-margin-top: calc(80px + var(--fl, 0px)); }
+.flags { position: absolute; z-index: 2; left: 0; top: 10px; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; } .tile.sale .flags { top: auto; bottom: 0; right: 0; flex-flow: row wrap-reverse; gap: 2px 0; } .flags > .flag, .flags > .few { position: static; margin: 0; }

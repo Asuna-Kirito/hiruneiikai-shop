@@ -135,7 +135,8 @@ export function createGuard(db, { dataDir, streams, faults, on = true, trustProx
       if (!trustProxy && req.headers['x-forwarded-for']) return 0; // 前面有反向代理却没告诉网站：看到的 IP 是代理的，封了等于关站
       const s = entry(seen, key, MIN), fixed = STATIC.test(req.url), left = s.slow - Date.now(); s.reqs++;
       if (left > 0) return Math.ceil(left / 1000);
-      if (!s.asked && !fixed && !(imgName && req.headers.host === imgName)) { s.asked = true; if ((key.includes(':') || isIP(key)) && inside(cdn, key)) faults.add('看不到顾客的真实 IP', '网站前面开了 Cloudflare，但没有还原真实 IP，防刷不起作用。运行 sudo bash deploy.sh --cdn'); }
+      // 只有真的经过我们自己的 Cloudflare 才带 cf-ray；顾客用 WARP 这类加速上网，IP 也在它名下，那不是没配好
+      if (!s.asked && !fixed && req.headers['cf-ray'] && !req.headers['cf-worker'] && !(imgName && req.headers.host === imgName)) { s.asked = true; if ((key.includes(':') || isIP(key)) && inside(cdn, key)) faults.add('看不到顾客的真实 IP', '网站前面开了 Cloudflare，但没有还原真实 IP，防刷不起作用。运行 sudo bash deploy.sh --cdn'); }
       browse(key, fixed ? 0.2 : 1);
       return 0;
     },

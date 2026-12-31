@@ -7,7 +7,8 @@ export function tidyCode(v) {
   let s = String(v ?? '').trim(); const m = /[?&]code=([^&#\s]+)/.exec(s); if (m) try { s = decodeURIComponent(m[1]); } catch { s = m[1]; }
   return s.normalize('NFKC').replace(/\s+/g, '').toUpperCase().slice(0, 40);
 }
-export const alive = (x, now = Date.now()) => !x.until || x.until > now;
+/** 正在生效：开始了、还没到期。from、until 是毫秒，0 是没写 */
+export const alive = (x, now = Date.now()) => (x.from || 0) <= now && (!x.until || x.until > now);
 
 /** 一条优惠在这几行商品上能便宜多少，够不够格。最多减到这几样的钱减完，不会吃掉别的商品的钱。
     rows：[{ productId, price, qty, sale }]，sale 是这件本来就在单件打折；优惠设了 skip 的，打过折的不再算 */

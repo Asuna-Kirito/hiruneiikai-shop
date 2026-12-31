@@ -11,7 +11,7 @@ const saved = () => { const c = store.get('coupon', ''); return typeof c === 'st
 /** 现在带着的码。改单时，原来用着的码换不掉 */
 export const codeNow = () => getEditing()?.code || saved();
 export const visitor = () => ({ 'X-Visitor-Id': visitorId() });
-export const whyNot = (w) => ({ late: t('优惠码过期了'), event: t('这个优惠码不能在这场用'), full: t('优惠码已经用完了'), used: t('这个优惠码你已经用过了'), busy: t('试得太多了，过会儿再试') })[w] || t('没有这个优惠码');
+export const whyNot = (w) => ({ late: t('优惠码过期了'), early: t('优惠码还没到开始时间'), event: t('这个优惠码不能在这场用'), full: t('优惠码已经用完了'), used: t('这个优惠码你已经用过了'), busy: t('试得太多了，过会儿再试') })[w] || t('没有这个优惠码');
 /** 服务器说的情况；还没问过就是 null */
 export const coupon = () => (known && known.code === codeNow() ? known : null);
 export function heard(c) {

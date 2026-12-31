@@ -30,7 +30,7 @@ export function adminOrderRoutes({ r, orders, events, reader, live, settings, ca
   r.add('POST', '/api/admin/booth/:event/code', async ({ req, params }) => {
     const id = Number(params.event); events.get(id); if (req.user.events && !req.user.events.includes(id)) throw new HttpError(404, 'EVENT_NOT_FOUND', '展会不存在或已被删除');
     limiter.take('till-code:' + req.user.id, 60, 60000); const c = deals.check((await readJson(req)).code, { eventId: id });
-    if (!c.deal) throw bad({ none: '没有这个优惠码', late: '这个码过期了', event: '这个码不能在这场用', full: '这个码已经用完了' }[c.why] || '填一下优惠码'); return { code: c.code, deal: deals.shown(c.deal) };
+    if (!c.deal) throw bad({ none: '没有这个优惠码', late: '这个码过期了', early: '这个码还没到开始时间', event: '这个码不能在这场用', full: '这个码已经用完了' }[c.why] || '填一下优惠码'); return { code: c.code, deal: deals.shown(c.deal) };
   }, 'staff');
   r.add('POST', '/api/admin/booth', async ({ req }) => {
     const out = orders.sell(await readJson(req), { scope: req.user.events, boss: req.user.role !== 'staff', who: whoIs(req.user) });

@@ -324,5 +324,6 @@
  "普通版": "Standard",
  "要买": "Add",
  "取货码": "Pickup code",
- "选好了": "Done"
+ "选好了": "Done",
+ "优惠码还没到开始时间": "This code is not active yet"
 }

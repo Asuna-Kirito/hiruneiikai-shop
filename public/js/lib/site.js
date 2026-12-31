@@ -78,7 +78,7 @@ const note = (m) => {
   errors.push(String(m).slice(0, 300));
   if (!/EvalError|Content Security Policy|ResizeObserver|Script error|Load failed|Failed to fetch|NetworkError|AbortError/i.test(m)) fetch('/api/oops', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: String(m).slice(0, 300), page: location.pathname }) }).catch(() => {}); // 浏览器自带的噪音、断网不算；网站自己不用 eval，这类是顾客装的插件往页面里塞脚本被拦下了
 };
-addEventListener('error', (e) => note(e.message && `${e.message} @${(e.filename || '').split('/').pop()}:${e.lineno}`));
+addEventListener('error', (e) => { if ((e.filename || '').split(/[?#]/)[0] === location.href.split(/[?#]/)[0]) return; /* 网站的脚本都是单独的文件；出处写着网页本身的，是浏览器插件、别的 App 塞进来的 */ note(e.message && `${e.message} @${(e.filename || '').split('/').pop()}:${e.lineno}`); });
 addEventListener('unhandledrejection', (e) => note(e.reason?.message || e.reason));
 function openFeedback() {
   const d = popup('fb', html`<h2>${t('反馈问题')}</h2><form><div class="pick" role="radiogroup" aria-label="${t('类型')}">${[['bug', t('出错了')], ['idea', t('建议')], ['other', t('其他')]].map(([k, n], i) => html`<label><input type="radio" name="kind" value="${k}" ${raw(i ? '' : 'checked')}><span>${n}</span></label>`)}</div>
