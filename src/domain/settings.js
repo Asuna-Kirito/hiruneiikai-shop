@@ -59,18 +59,20 @@ export function parsePlace(v, ids, extras = []) {
 }
 /** 站内的写 /shop 这样，别处的写完整网址 */
 const goTo = (v, label) => { const u = text(v, label, 600), url = /^\/(?!\/)[^\s"'<>\\]*$/.test(u) ? u : link(u, label); if (!url) throw bad(`${label}还没填`); return url; };
+/** 点了去哪，可以不填 */
+const may = (x) => (x.url ? { url: goTo(x.url, '点了去哪') } : {});
 const one = (v, l) => (l.includes(v) ? v : l[0]);
 /** 拖进主页的组件。加新类型：这里加校验，public/js/home/extras.js 加样子，private/js/widgets.js 加到工具栏 */
 const EXTRA = {
-  text: (x) => ({ look: one(x.look, ['text', 'big', 'rib', 'badge', 'card']) }),
-  image: (x) => ({ look: one(x.look, ['plain', 'photo', 'round']), image: image(x.image, '组件图片') }),
+  text: (x) => ({ look: one(x.look, ['text', 'big', 'rib', 'badge', 'card']), ...may(x) }),
+  image: (x) => ({ look: one(x.look, ['plain', 'photo', 'round']), image: image(x.image, '组件图片'), ...may(x) }),
   button: (x) => ({ look: one(x.look, ['main', 'dark', 'soft']), url: goTo(x.url, `按钮「${String(x.text || '').slice(0, 20)}」点了去哪`) }),
-  count(x) { if (typeof x.to !== 'string' || !/^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(x.to) || Number.isNaN(Date.parse(x.to + ':00+08:00'))) throw bad('倒计时的时间不正确'); return { to: x.to, done: text(x.done, '倒计时结束后的字', 40) || '已经开始了' }; },
+  count(x) { if (typeof x.to !== 'string' || !/^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(x.to) || Number.isNaN(Date.parse(x.to + ':00+08:00'))) throw bad('倒计时的时间不正确'); return { to: x.to, done: text(x.done, '倒计时结束后的字', 40) || '已经开始了', ...may(x) }; },
   qr: (x) => ({ url: goTo(x.url, '二维码的网址') }),
   goods: (x) => ({ pid: int(x.pid, '商品', 1, Number.MAX_SAFE_INTEGER) }),
-  icon: (x) => ({ icon: one(x.icon, ['heart', 'spark', 'gift', 'bell', 'bag', 'pin', 'clock', 'image', 'news', 'right']) }),
-  shape: (x) => ({ look: one(x.look, ['rect', 'round', 'tri', 'star', 'slant']) }),
-  event: () => ({}), line: () => ({}),
+  icon: (x) => ({ icon: one(x.icon, ['heart', 'spark', 'gift', 'bell', 'bag', 'pin', 'clock', 'image', 'news', 'right']), ...may(x) }),
+  shape: (x) => ({ look: one(x.look, ['rect', 'round', 'tri', 'star', 'slant']), ...may(x) }),
+  event: may, line: () => ({}),
 };
 /** at 在哪一页。摆在哪由 place 管，每种设备各一份 */
 function parseExtras(v, ids) {

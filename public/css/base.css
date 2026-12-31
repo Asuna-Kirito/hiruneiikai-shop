@@ -73,7 +73,7 @@ html:lang(en) body { font-family: system-ui, 'Segoe UI', 'Helvetica Neue', Arial
 .lockup i::before, .lockup i::after { content: attr(data-c); position: absolute; left: 0; top: 0; padding: inherit; } .lockup i::before { -webkit-text-stroke: .19em var(--ink); text-shadow: .035em .055em var(--ink); } .lockup i::after { -webkit-text-stroke: .09em #fff; }
 .lockup s { position: relative; z-index: 1; text-decoration: none; padding: .08em .06em .12em 0; margin-right: -.06em; background: linear-gradient(100deg, var(--a), var(--b)); -webkit-background-clip: text; background-clip: text; }
 .lockup i::before, .lockup i::after { padding: .08em 0 .12em; }
-.l1 { font: 400 1em/1.06 var(--art); letter-spacing: .02em; } .l1.latin { font-size: .72em; } .l2 { margin-top: .3em; font: italic 700 .46em/1 Chakra, sans-serif; letter-spacing: .045em; } .l2 i::before { -webkit-text-stroke-width: .24em; } .l2 i::after { -webkit-text-stroke-width: .11em; }
+.l1 { font: 400 1em/1.06 var(--art); letter-spacing: .02em; } .l1.latin { font-size: .72em; } .l2 { margin-top: .3em; font: italic 700 var(--l2, .46em)/1 Chakra, sans-serif; letter-spacing: .045em; } .l2 i::before { -webkit-text-stroke-width: .24em; } .l2 i::after { -webkit-text-stroke-width: .11em; }
 /* 公告标题后面的进度标签 */
 .prog { display: inline-block; margin-left: 10px; padding: 0 9px; background: #e4e9f5; color: #3d477c; font: 600 13px/22px sans-serif; white-space: nowrap; vertical-align: 2px; } .prog-on { background: #1c7f52; color: #fff; } .prog-changed, .prog-delayed { background: #ffe08a; color: #4d3800; } .prog-off { background: #a5124f; color: #fff; } .prog-done { background: #d3d9e8; color: #47507a; }
 /* 好几天的展，一天一行 */

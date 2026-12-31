@@ -3,20 +3,29 @@ import { cost, html, raw } from '/js/lib/dom.js';
 import { pic } from '/js/lib/ui.js';
 import { lang, t, tx } from '/js/lib/i18n.js';
 
-const NEW = 14 * 864e5, canHover = matchMedia('(hover: hover)').matches; // 触屏看不到悬停图，就不下载
 /** 在某一场的库存：undefined 不卖，null 不限，数字为剩余 */
 export const stockAt = (p, eventId, skuId) => p.at[eventId]?.[skuId];
 export const soldAt = (p, eventId) => !!p.at[eventId];
 export const soldOut = (p, eventId) => soldAt(p, eventId) && p.skus.every((s) => { const n = stockAt(p, eventId, s.id); return n === 0 || n === undefined; });
+/** 快没了：这场全部规格加起来还剩几件，没到提醒线、有不限量的都返回 0。数字是真库存 */
+export const fewLeft = (p, eventId, low = 10) => { if (!soldAt(p, eventId)) return 0; const l = p.skus.map((s) => stockAt(p, eventId, s.id)).filter((n) => n !== undefined), n = l.includes(null) ? 0 : l.reduce((a, b) => a + b, 0); return n <= low ? n : 0; };
+/** 推荐顺序。place 是展会编号或 web：后台给这里单独排过就照排的来（还没排进去的新商品放最前）；没排过的，热卖、新品往前，其余按后台「商品」里的顺序 */
+export function arrange(list, shelf, place) {
+  const line = shelf?.lines?.[place];
+  if (line) { const at = new Map(line.map((id, i) => [id, i])); return [...list].sort((a, b) => (at.get(a.id) ?? -1) - (at.get(b.id) ?? -1)); }
+  const up = (p) => (p.hot && shelf?.hotFirst !== false ? 2 : 0) + (p.fresh && shelf?.newFirst !== false ? 1 : 0); return [...list].sort((a, b) => up(b) - up(a));
+}
+/** 能看到的全部图：商品图在前，规格自己的图不在里面的接在后面 */
+export const gallery = (p) => [...new Set([...p.images, ...p.skus.map((s) => s.image).filter(Boolean)])];
 export const online = (p) => !!p.online;
 export const PLATFORMS = { taobao: ['淘宝', '淘'], pdd: ['拼多多', '拼'], booth: ['BOOTH', 'B'], amazon: ['亚马逊', 'A'], other: ['其他', '↗'] };
 export const linksOf = (p) => ['taobao', 'pdd', 'booth', 'amazon', 'other'].filter((k) => p.links[k]).map((k) => ({ kind: k, url: p.links[k], name: k === 'other' ? tx(p.links.otherName) : t(PLATFORMS[k][0]), mark: PLATFORMS[k][1] }));
 
 const flag = (p, out) => out ? html`<span class="flag off">${t('售罄')}</span>` : p.hot ? html`<span class="flag hot">HOT</span>`
-  : p.skus.every((s) => s.price === 0) ? html`<span class="flag free">${t('无料')}</span>` : Date.now() - p.createdAt < NEW ? html`<span class="flag">NEW</span>` : '';
-export function tile(p, { out = false, extra = '', first = false, href = '/shop#/p/' + p.id } = {}) {
-  const prices = p.skus.map((s) => s.price), min = Math.min(...prices);
-  return html`<div class="tile ${out ? 'out' : ''}" data-pid="${p.id}"><a href="${href}" draggable="false"><span class="shot">${pic(p.images[0], tx(p.name), true, first)}${canHover && p.images[1] && pic(p.images[1], '')}${flag(p, out)}</span>
+  : p.skus.every((s) => s.price === 0) ? html`<span class="flag free">${t('无料')}</span>` : p.fresh ? html`<span class="flag">NEW</span>` : '';
+export function tile(p, { out = false, left = 0, extra = '', first = false, href = '/shop#/p/' + p.id } = {}) {
+  const prices = p.skus.map((s) => s.price), min = Math.min(...prices), more = gallery(p).slice(1, 12);
+  return html`<div class="tile ${out ? 'out' : ''}" data-pid="${p.id}"><a href="${href}" draggable="false"><span class="shot" ${more.length > 0 && raw(`data-more="${more.join(' ')}"`)}>${pic(p.images[0], tx(p.name), true, first)}${flag(p, out)}${left > 0 && !out && html`<span class="few">${t('只剩 {n} 件', { n: left })}</span>`}</span>
     <h3>${tx(p.name)}</h3><span class="num">${cost(min)}${min !== Math.max(...prices) && html`<small>${t('起')}</small>`}</span></a>${extra}</div>`;
 }
 /** 把推送来的库存写进内存里的商品。键是“展会:规格”，返回动到了哪些商品 */

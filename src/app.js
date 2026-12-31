@@ -16,6 +16,7 @@ import { createBadIps } from './domain/badips.js';
 import { createGuard, ipKey } from './domain/guard.js';
 import { createEvents } from './domain/events.js';
 import { createCatalog } from './domain/catalog.js';
+import { createShelf } from './domain/shelf.js';
 import { createOrders } from './domain/orders.js';
 import { createSettings } from './domain/settings.js';
 import { createUsers, RANK } from './domain/users.js';
@@ -73,7 +74,7 @@ function assemble({ dataDir, adminUser = 'admin', adminPassword, trustProxy = fa
   const salt = db.get("SELECT v FROM meta WHERE k='salt'").v; // 盐只在本机数据库里
 
   const limiter = new Limiter(), pub = new Hub(), adm = new Hub(100);
-  const posts = createPosts(db), settings = createSettings(db, posts), events = createEvents(db), catalog = createCatalog(db, events);
+  const posts = createPosts(db), settings = createSettings(db, posts), events = createEvents(db), shelf = createShelf(db), catalog = createCatalog(db, events, shelf);
   const orders = createOrders(db, events, { rules: settings.getRules, ...orderOptions });
   const users = createUsers(db, { envUser: adminUser, envPassword: adminPassword, limiter, salt, forceChange });
   const folders = createFolders(db), media = createMedia(db, path.join(dataDir, 'uploads'), settings, posts, folders), feedback = createFeedback(db), faults = createFaults(db), mailer = createMailer(db, settings, { ...mailOptions, onFault: (m) => faults.add('邮件发不出去', m) });
@@ -83,7 +84,7 @@ function assemble({ dataDir, adminUser = 'admin', adminPassword, trustProxy = fa
   const badIps = createBadIps(dataDir, { fetcher, on: autoBackup }), guard = createGuard(db, { bad: badIps, dataDir, faults, trustProxy, imgHost, on: guardOn, streams: (ip) => pub.ips.get(ip) || 0 });
   placeArt(db, settings, dataDir, artFile);
   const reader = createReader(dbFile, (e) => faults.add('统计出错', e.message), dbUrl); // 后台的重查询都走独立线程
-  const live = createLive({ catalog, events, settings, posts, pub, adm, push, fetcher });
+  const live = createLive({ catalog, shelf, events, settings, posts, pub, adm, push, fetcher });
 
   const secure = (req) => trustProxy && req.headers['x-forwarded-proto'] === 'https';
   const ipTag = (ip) => createHmac('sha256', salt).update(ip).digest('hex').slice(0, 12); // 加盐哈希，还原不出 IP
@@ -102,7 +103,7 @@ function assemble({ dataDir, adminUser = 'admin', adminPassword, trustProxy = fa
   db.run("INSERT INTO meta(k,v) VALUES('alive','1') ON CONFLICT(k) DO UPDATE SET v='1'");
 
   const r = new Router();
-  const ctx = { r, db, dataDir, root, limiter, pub, adm, settings, events, catalog, posts, orders, users, media, folders, feedback, notify, push, mailer, reader, live, secure, ipTag, audit, faults, vitals, health, about: createAbout(root, db), imgHost, peeking, backupDir, onSwap, dbUrl, guard, autoBackup };
+  const ctx = { r, db, dataDir, root, limiter, pub, adm, settings, events, catalog, shelf, posts, orders, users, media, folders, feedback, notify, push, mailer, reader, live, secure, ipTag, audit, faults, vitals, health, about: createAbout(root, db), imgHost, peeking, backupDir, onSwap, dbUrl, guard, autoBackup };
   for (const routes of [publicRoutes, accountRoutes, adminOrderRoutes, adminGoodsRoutes, adminPostRoutes, adminSiteRoutes]) routes(ctx);
   const tally = createTally(); diagRoutes({ ...ctx, tally, update: adminUpdateRoutes({ ...ctx, updateDir, fetcher }) });
   const backups = adminBackupRoutes(ctx);

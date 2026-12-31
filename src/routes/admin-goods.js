@@ -11,13 +11,19 @@ export function sameVersion(db, seen, now, actions, about = '') {
   const who = last ? db.get('SELECT name FROM users WHERE username=?', last.who)?.name || last.who : '';
   throw new HttpError(409, 'EDIT_CONFLICT', `${who || '有人'}刚刚也改了这里`, { who, at: last?.at || 0 });
 }
-export function adminGoodsRoutes({ r, db, catalog, events, posts, settings, live, audit }) {
+export function adminGoodsRoutes({ r, db, catalog, shelf, events, posts, settings, live, audit }) {
   r.add('GET', '/api/admin/products', ({ req }) => ({ products: catalog.list({ admin: true }).map((p) => (req.user.events ? { ...p, at: Object.fromEntries(Object.entries(p.at).filter(([e]) => req.user.events.includes(Number(e)))) } : p)) }), 'lead'); // 负责人看不到别场的库存
   r.add('GET', '/api/admin/templates', () => ({ templates: settings.getTpl() }));
   r.add('PUT', '/api/admin/templates', async ({ req }) => ({ templates: settings.saveTpl((await readJson(req, BIG)).templates) }));
   r.add('POST', '/api/admin/products', async ({ req }) => { const product = catalog.save(null, await readJson(req, BIG)); live.catalogChanged(); audit(req, '新增商品', product.name + timed(product)); return { product }; });
   r.add('POST', '/api/admin/products/drafts', async ({ req }) => { const products = catalog.drafts((await readJson(req, BIG)).items); live.catalogChanged(); audit(req, '批量新增', `${products.length} 个`); return { products }; });
   r.add('PUT', '/api/admin/products/order', async ({ req }) => { catalog.reorder((await readJson(req, BIG)).ids); live.catalogChanged(); return { ok: true }; });
+  /** 展示顺序和标签：每场各排各的。顾客看到的是什么样，后台这页就是什么样 */
+  const shelfView = () => { const { since, ...s } = shelf.get(); return { shelf: s, tags: Object.fromEntries(shelf.tags(catalog.list({ admin: true }))) }; };
+  r.add('GET', '/api/admin/shelf', shelfView);
+  r.add('PUT', '/api/admin/shelf', async ({ req }) => { shelf.save(await readJson(req)); live.catalogChanged(); audit(req, '修改展示设置'); return shelfView(); });
+  r.add('PUT', '/api/admin/shelf/order', async ({ req }) => { const b = await readJson(req, BIG), web = b.place === 'web', name = web ? '网购' : events.get(Number(b.place)).name; shelf.line(web ? 'web' : String(Number(b.place)), b.ids); live.catalogChanged(); audit(req, '改展示顺序', name + (b.ids === null ? '，回到自动' : '')); return shelfView(); });
+  r.add('PUT', '/api/admin/shelf/mark', async ({ req }) => { const b = await readJson(req), p = catalog.get(Number(b.id)); shelf.mark(p.id, b.mark); live.catalogChanged(); audit(req, '改商品标签', `${p.name} ${{ new: 'NEW', hot: 'HOT', none: '不标' }[b.mark] || '自动'}`); return shelfView(); });
   const DID = { status: (b) => (b.value === 'on' ? '上架' : '下架'), delete: () => '删除', category: (b) => `分类改成「${b.value || '未分类'}」`, online: (b) => (b.value ? '打开网购' : '关掉网购'), limit: (b) => `每单限购 ${b.value || '不限'}`, join: (b) => `加到「${events.get(b.event).name}」`, leave: (b) => `从「${events.get(b.event).name}」拿掉`, price: (b) => `改价 ${b.mode === 'rate' ? b.value + '%' : (b.mode === 'add' && b.value > 0 ? '+' : '') + b.value / 100}` };
   r.add('POST', '/api/admin/products/bulk', async ({ req }) => { const b = await readJson(req, BIG), count = catalog.bulk(b); live.catalogChanged(); audit(req, '批量改商品', `${count} 件，${DID[b.do](b)}`); return { count }; });
   r.add('PUT', '/api/admin/products/:id', async ({ req, params }) => {
@@ -49,7 +55,7 @@ export function adminGoodsRoutes({ r, db, catalog, events, posts, settings, live
   r.add('PUT', '/api/admin/events/:id/sold-out', async ({ req, params }) => { const id = own(req, Number(params.id)), { skuId, on } = await readJson(req); events.markOut(id, skuId, on); live.catalogChanged(); const k = db.get('SELECT p.name, s.spec_name AS spec FROM skus s JOIN products p ON p.id=s.product_id WHERE s.id=?', skuId); audit(req, on ? '标售罄' : '恢复销售', `${events.get(id).name} ${k.name} ${k.spec}`); return { ok: true }; }, 'lead');
   /** 摊位码要用的：扫码下单的密钥、海报排版。负责人在现场也要能补打一张 */
   r.add('GET', '/api/admin/events/:id/code', ({ req, params }) => { own(req, Number(params.id)); const { boothOn, boothKey } = settings.getRules(); return { boothOn, key: boothOn ? boothKey : '', poster: settings.getPoster(), seen: settings.rev('poster') }; }, 'lead');
-  r.add('POST', '/api/admin/events/:id/copy', ({ req, params }) => { const event = events.copy(Number(params.id)); audit(req, '复制展会', event.name); return { event }; });
+  r.add('POST', '/api/admin/events/:id/copy', ({ req, params }) => { const event = events.copy(Number(params.id)); shelf.copy(String(Number(params.id)), String(event.id)); audit(req, '复制展会', event.name); return { event }; });
   r.add('PUT', '/api/admin/events/:id/accepting', async ({ req, params }) => { const id = own(req, Number(params.id)), { on } = await readJson(req); events.setAccepting(id, on); live.catalogChanged(); audit(req, on ? '开始接单' : '暂停接单', events.get(id).name); return { ok: true }; }, 'lead');
-  r.add('DELETE', '/api/admin/events/:id', ({ req, params }) => { const e = events.remove(Number(params.id)); posts.unfollow(e); live.catalogChanged(); live.siteChanged(); audit(req, '删除展会', e.name); return { ok: true }; });
+  r.add('DELETE', '/api/admin/events/:id', ({ req, params }) => { const e = events.remove(Number(params.id)); shelf.forget(String(e.id)); posts.unfollow(e); live.catalogChanged(); live.siteChanged(); audit(req, '删除展会', e.name); return { ok: true }; });
 }

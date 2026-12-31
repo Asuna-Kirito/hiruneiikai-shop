@@ -285,5 +285,11 @@
  "日期": "Date",
  "城市": "City",
  "更新记录": "Updates",
- "快讯": "Breaking news"
+ "快讯": "Breaking news",
+ "明天": "Tomorrow",
+ "还有 {n} 天": "In {n} days",
+ "全部 {n} 场": "All {n}",
+ "这场卖完了，去网购看看": "Sold out here. Try online",
+ "不去现场？网购也有": "Not coming? Buy online",
+ "也能现场取货": "Event pickup available"
 }

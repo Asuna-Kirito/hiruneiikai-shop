@@ -4,7 +4,7 @@ import { HttpError } from './lib/http.js';
 import { createAuto, gaps } from './domain/autotr.js';
 import { collect, createTranslator, unique } from './domain/translate.js';
 
-export function createLive({ catalog, events, settings, posts, pub, adm, push, fetcher }) {
+export function createLive({ catalog, shelf, events, settings, posts, pub, adm, push, fetcher }) {
   const tagOf = (s) => createHash('sha1').update(s).digest('base64url').slice(0, 12);
   let cache = null, cacheTag = '', last = '', site = null, known = catalog.stocks(), stockTimer = 0, keyTimer = 0;
   const keys = new Set();
@@ -32,7 +32,7 @@ export function createLive({ catalog, events, settings, posts, pub, adm, push, f
     mailOrder() {}, // 由访客接口那边装上真正的发信函数
     catalogJson() {
       if (cachedDay !== day()) { cache = null; cachedDay = day(); } // 过了零点，结束的展会要消失
-      if (!cache) try { cache = last = JSON.stringify({ events: events.listPublic(), products: catalog.list() }); cacheTag = tagOf(cache); } catch (e) { if (last) return last; throw e; } // 数据库正好在重启：先给上一份，页面照样打得开
+      if (!cache) try { const open = events.listPublic(), products = catalog.list(); cache = last = JSON.stringify({ events: open, products, shelf: shelf.open(products, open) }); cacheTag = tagOf(cache); } catch (e) { if (last) return last; throw e; } // 数据库正好在重启：先给上一份，页面照样打得开
       return cache;
     },
     /** 页面首屏要的全部数据，和它们各自的版本号 */

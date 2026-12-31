@@ -1,8 +1,8 @@
 /* 首屏：社团名和介绍压在背景画上 */
-import { $, html, icon } from '/js/lib/dom.js';
+import { $, html, raw } from '/js/lib/dom.js';
 import { paper } from '/js/lib/motion.js';
 import { conf, lockup } from '/js/lib/site.js';
-import { atDay, eventDays } from '/js/lib/goods.js';
+import { nextCard } from '/js/home/next.js';
 import { t, tx } from '/js/lib/i18n.js';
 import { choose, grab } from '/js/lib/pic.js';
 import { spot } from '/js/lib/place.js';
@@ -12,12 +12,12 @@ import { rich } from '/js/lib/fmt.js';
 const at = (key) => spot(conf.site.place, key);
 
 let timer = 0;
-/** 右下角的下一场：最近的一场，点了直接去那一场下单 */
-const nextShow = (e) => e && html`<a class="soonest" ${at('hero.next')} href="/shop?e=${e.id}#/"><small>${t('下一场')}</small><span class="num">${eventDays(e) || t('待定')}</span><b>${tx(e.name)}</b><em>${[tx(e.city), atDay(e, 'booth') && `${t('摊位')} ${atDay(e, 'booth')}`].filter(Boolean).join('　')}</em>${icon('right')}</a>`;
+/** 右下角的场次卡，点哪场就去哪场下单 */
+const nextShow = (events) => { const c = nextCard(events); return c && html`<${raw(c[0])} class="soonest ${c[1]}" ${at('hero.next')} ${c[3]}>${c[2]}</${raw(c[0])}>`; };
 export function heroPage(events = []) {
   const s = conf.site;
   return html`<section class="page hero" id="hero" data-name="${tx(s.name)}"><div class="page-in">
-    <div class="who"><h1>${lockup('', at)}</h1>${s.tagline && html`<p class="rib" ${at('hero.tagline')}>${tx(s.tagline)}</p>`}${s.intro && html`<p class="intro pre" ${at('hero.intro')}>${rich(tx(s.intro))}</p>`}</div>${nextShow(events.find((e) => e.startsOn && e.accepting !== false))}</div>
+    <div class="who">${s.tagline && html`<p class="rib" ${at('hero.tagline')}>${tx(s.tagline)}</p>`}<h1>${lockup('', at)}</h1>${s.intro && html`<p class="intro pre" ${at('hero.intro')}>${rich(tx(s.intro))}</p>`}</div>${nextShow(events)}</div>
     <button class="next" data-next aria-label="${t('往下看')}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 9l7 7 7-7"/></svg></button></section>`;
 }
 let pic = '';

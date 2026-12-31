@@ -6,6 +6,7 @@ import { lean } from '/js/lib/net.js';
 import { settled } from '/js/lib/load.js';
 import { chrome, conf, openFromUrl, refreshSite, takeSite } from '/js/lib/site.js';
 import { keepIn } from '/js/lib/place.js';
+import '/js/lib/cycle.js';
 import { watchDevice } from '/js/lib/fmt.js';
 import { boot, tx } from '/js/lib/i18n.js';
 import { data, focusPage, renderPages } from '/js/home/blocks.js';

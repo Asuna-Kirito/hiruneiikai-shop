@@ -5,6 +5,7 @@ import { lightbox } from '/js/lib/lightbox.js';
 import { conf, hd, lockup } from '/js/lib/site.js';
 import { t, tx } from '/js/lib/i18n.js';
 import { FOLLOW } from '/js/lib/follow.js';
+import { arrange } from '/js/lib/goods.js';
 import { spot } from '/js/lib/place.js';
 import { dress, rich } from '/js/lib/fmt.js';
 import { extras, fill } from '/js/home/extras.js';
@@ -12,7 +13,7 @@ import { belt } from '/js/home/belt.js';
 import { heroPage, startHero } from '/js/home/hero.js';
 import { newsPage } from '/js/home/news.js';
 
-export const data = { products: [], events: [] };
+export const data = { products: [], events: [], shelf: null };
 const page = (b, cls, body) => html`<section class="page ${cls}" id="${b.id}" data-bg="${b.bg}" data-bgx="${b.bgx}" data-name="${tx(b.title) || t('图片')}"><div class="page-in">${body}</div></section>`;
 const wrap = (id, h) => (h ? h.replace(/<\/section>\s*$/, () => `${extras(conf.site, id, data)}</section>`) : h);
 
@@ -45,9 +46,9 @@ export function renderPages(root, belts = false) {
     if (id === 'hero') startHero();
   });
   shown = next; fill(root);
-  const slot = $('[data-belt]', root), key = JSON.stringify(data.products.map((p) => [p.id, p.name, p.images, p.skus]));
+  const slot = $('[data-belt]', root), line = arrange(data.products, data.shelf, 'home'), key = JSON.stringify(line.map((p) => [p.id, p.name, p.images, p.skus, p.hot, p.fresh]));
   if (belts) { goods?.stop(); goods = null; } // 动画库到了，商品带换成会走的
-  if (slot && !goods) goods = belt(slot, data.products); else if (goods && key !== goodsKey) goods.update(data.products);
+  if (slot && !goods) goods = belt(slot, line); else if (goods && key !== goodsKey) goods.update(line);
   goodsKey = key;
   return !same;
 }

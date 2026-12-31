@@ -5,10 +5,10 @@ import { swap } from '/js/lib/motion.js';
 import { conf, hd } from '/js/lib/site.js';
 import { far } from '/js/lib/far.js';
 import { pic, small } from '/js/lib/ui.js';
-import { atDay, dayName, dayTable, todayText, eventDays, eventPlace, linksOf, soldOut, tile } from '/js/lib/goods.js';
+import { arrange, atDay, dayName, fewLeft, dayTable, todayText, eventDays, eventPlace, linksOf, soldOut, tile } from '/js/lib/goods.js';
 import { t, tx } from '/js/lib/i18n.js';
 import { changed, countOf, event, FAV, getEditing, getFav, inMode, keepFilter, modeOf, onCart, PATHS, product, S, setEvent } from '/js/shop/state.js';
-import { close, empty, fill, go, onPathLink, page, title } from '/js/shop/sheet.js';
+import { close, empty, fill, go, onPathLink, page, route, show, title } from '/js/shop/sheet.js';
 import { drawSteps, step } from '/js/shop/steps.js';
 
 const SIZE = 20, SORTS = { '': '推荐', new: '最新', low: '价格低', high: '价格高' };
@@ -69,7 +69,7 @@ function extra(p, fav) {
   if (p.skus.length === 1) return html`${like}<div class="quick">${step(p.skus[0].id, tx(p.name))}</div>`;
   return html`${like}<div class="quick"><button class="spec" data-act="spec" data-id="${p.id}" data-keep="${p.id}" aria-haspopup="dialog"></button></div>`;
 }
-const card = (p, fav = new Set(getFav()), i = 9) => tile(p, { first: i < 4, out: S.mode === 'pickup' && soldOut(p, S.event), extra: extra(p, fav), href: '#/p/' + p.id });
+const card = (p, fav = new Set(getFav()), i = 9) => tile(p, { first: i < 4, out: S.mode === 'pickup' && soldOut(p, S.event), left: S.mode === 'pickup' ? fewLeft(p, S.event, S.shelf?.low) : 0, extra: extra(p, fav), href: '#/p/' + p.id });
 function drawSpecs() { // 多规格的按钮上显示这件商品一共加了几件
   for (const b of $$('.spec', view)) { const n = countOf(Number(b.dataset.id)); if (b.dataset.n === String(n)) continue; b.dataset.n = n; put(b, html`${t('选规格')}${n > 0 && html`<span class="dot">${n}</span>`}`); }
 }
@@ -77,7 +77,7 @@ onCart(drawSpecs);
 
 function matches() {
   const k = S.q.trim().toLowerCase(), fav = new Set(getFav()), low = (p) => Math.min(...p.skus.map((s) => s.price));
-  const hit = S.products.filter((p) => inMode(p) && (!S.cat || (S.cat === FAV ? fav.has(p.id) : p.category === S.cat)) && (!k || [p.name, p.category, ...p.skus.map((s) => s.specName)].flatMap((x) => [x, tx(x)]).join(' ').toLowerCase().includes(k)));
+  const hit = arrange(S.products, S.shelf, S.mode === 'online' ? 'web' : S.event).filter((p) => inMode(p) && (!S.cat || (S.cat === FAV ? fav.has(p.id) : p.category === S.cat)) && (!k || [p.name, p.category, ...p.skus.map((s) => s.specName)].flatMap((x) => [x, tx(x)]).join(' ').toLowerCase().includes(k)));
   const by = { new: (a, b) => b.createdAt - a.createdAt || b.id - a.id, low: (a, b) => low(a) - low(b), high: (a, b) => low(b) - low(a) }[S.sort];
   if (by) hit.sort(by);
   if (S.mode === 'pickup') hit.sort((a, b) => soldOut(a, S.event) - soldOut(b, S.event)); // 售罄的排最后
@@ -125,7 +125,7 @@ export function setMode(m, hash = '#/', push = true) {
   drawList(m === 'online' ? 1 : -1); changed(); toTop();
 }
 onPathLink((path) => setMode(modeOf(path)));
-addEventListener('popstate', () => { if (modeOf() !== S.mode) setMode(modeOf(), '', false); });
+addEventListener('popstate', () => { if (modeOf() !== S.mode) { setMode(modeOf(), '', false); if (route().a === 'p') show(); } });
 
 export const listActs = {
   events: () => go('#/events'),

@@ -20,8 +20,10 @@ const STOPS = [[255, 122, 176], [176, 140, 245], [64, 170, 255]];
 /** 每个字取渐变上的一段颜色，拼起来就是一条粉到蓝的过渡 */
 const tone = (k) => { const x = k * (STOPS.length - 1), i = Math.min(STOPS.length - 2, Math.floor(x)), f = x - i; return `rgb(${STOPS[i].map((v, j) => Math.round(v + (STOPS[i + 1][j] - v) * f)).join(' ')})`; };
 const chars = (s) => { const l = [...s.replaceAll(' ', '\u00a0')]; return l.map((c, i) => html`<i style="--i:${i};--a:${tone(i / l.length)};--b:${tone((i + 1) / l.length)}" data-c="${c}"><s>${c}</s></i>`); };
+/** 中文名大约几个字宽。英文名很长时缩到和它一样宽，不抢主角 */
+const wide = (s) => (/^[\x20-\x7e]+$/.test(s) ? .326 : .82) * [...s].length;
 /** 大字标，用在首屏和关注页 */
-export const lockup = (cls = '', spot = () => '') => { const s = conf.site, name = tx(s.name); return html`<span class="lockup ${cls}" role="img" aria-label="${name} ${s.circleName}"><b class="l1 ${/^[\x20-\x7e]+$/.test(name) ? 'latin' : ''}" ${spot('hero.name')} aria-hidden="true">${chars(name)}</b>${s.circleName && html`<b class="l2" ${spot('hero.en')} aria-hidden="true">${chars(s.circleName)}</b>`}</span>`; };
+export const lockup = (cls = '', spot = () => '') => { const s = conf.site, name = tx(s.name), l2 = Math.max(.2, Math.min(.46, wide(name) * .97 / ([...s.circleName].length * .6 || 1))); return html`<span class="lockup ${cls}" style="--l2:${l2.toFixed(3)}em" role="img" aria-label="${name} ${s.circleName}"><b class="l1 ${/^[\x20-\x7e]+$/.test(name) ? 'latin' : ''}" ${spot('hero.name')} aria-hidden="true">${chars(name)}</b>${s.circleName && html`<b class="l2" ${spot('hero.en')} aria-hidden="true">${chars(s.circleName)}</b>`}</span>`; };
 /** 小字标，用在顶栏、页脚、票据 */
 export const mark = () => html`<span class="mark"><b>${tx(conf.site.name)}</b><small>${conf.site.circleName}</small></span>`;
 /** 大字横条：份数按屏幕宽度算，再多两份。每轮只走两份的距离，头尾永远接得上，多宽的屏幕都不会断 */

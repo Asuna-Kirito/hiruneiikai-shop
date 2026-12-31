@@ -1,8 +1,7 @@
 import { bad, HttpError } from '../lib/http.js';
 import { image, isId, isImage, link, text, today } from '../lib/validate.js';
 
-export function createCatalog(db, events) {
-  let hot = new Set(), hotAt = 0; // 十分钟算一次，不必每单都算
+export function createCatalog(db, events, shelf) {
   const skusOf = (pid) => db.all('SELECT id, spec_name AS specName, price, image FROM skus WHERE product_id=? AND deleted=0 ORDER BY position, id', pid);
   /** { 展会ID: { 规格ID: 库存 } }，库存 null 为不限 */
   function placesOf(rows) {
@@ -23,13 +22,8 @@ export function createCatalog(db, events) {
     const places = Map.groupBy(db.all(`SELECT x.event_id, x.sku_id, x.stock, s.product_id FROM event_skus x JOIN skus s ON s.id=x.sku_id AND s.deleted=0 JOIN events e ON e.id=x.event_id WHERE ${admin ? "e.status<>'deleted' AND ?<>''" : OPEN}`, today()), (r) => r.product_id);
     const out = products.map((p) => view(p, (skus.get(p.id) || []).map(({ product_id, image, ...s }) => (image || admin ? { ...s, image } : s)), placesOf(places.get(p.id) || [])));
     if (!admin) {
-      // 近 30 天卖得最好的前三名标 HOT
-      if (Date.now() - hotAt > 6e5) {
-        hotAt = Date.now();
-        hot = new Set(db.all(`SELECT i.product_id AS id, SUM(i.qty) n FROM orders o JOIN order_items i ON i.order_id=o.id
-          WHERE o.created_at>=? AND o.status<>'cancelled' GROUP BY i.product_id HAVING n>=5 ORDER BY n DESC LIMIT 3`, Date.now() - 30 * 864e5).map((r) => r.id));
-      }
-      for (const p of out) { if (hot.has(p.id)) p.hot = true; if (!p.online) p.links = {}; delete p.status; delete p.sort; delete p.updatedAt; delete p.onAt; }
+      const tags = shelf.tags(out);
+      for (const p of out) { const { hot, fresh } = tags.get(p.id); if (hot) p.hot = true; if (fresh) p.fresh = true; if (!p.online) p.links = {}; delete p.status; delete p.sort; delete p.updatedAt; delete p.onAt; }
     }
     return out;
   }
@@ -88,7 +82,7 @@ export function createCatalog(db, events) {
         get(id);
         db.run('UPDATE products SET name=?,description=?,category=?,images=?,links=?,status=?,sort=?,buy_limit=?,online=?,on_at=?,updated_at=? WHERE id=?', ...v, id);
       } else id = Number(db.run('INSERT INTO products(name,description,category,images,links,status,sort,buy_limit,online,on_at,updated_at,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)', ...v, now).lastInsertRowid);
-      if (p.status === 'on') db.run('UPDATE products SET listed=1 WHERE id=?', id);
+      if (p.status === 'on') firstOn(id);
       const existing = new Set(skusOf(id).map((s) => s.id)), keep = new Set();
       const before = db.all('SELECT DISTINCT x.event_id AS id FROM event_skus x JOIN skus s ON s.id=x.sku_id WHERE s.product_id=? AND s.deleted=0', id).map((r) => r.id);
       const at = p.events ?? before;
@@ -107,10 +101,12 @@ export function createCatalog(db, events) {
     });
   }
 
+  /** 头一回上架，记下是哪天：NEW 从这天算 */
+  const firstOn = (id) => { if (Number(db.run('UPDATE products SET listed=1 WHERE id=? AND listed=0', id).changes)) shelf.listed(id); };
   function setStatus(id, status) {
     if (!['on', 'off', 'deleted'].includes(status)) throw bad('状态不正确');
     get(id);
-    db.run("UPDATE products SET status=?, on_at=0, listed=MAX(listed, ?='on'), updated_at=? WHERE id=?", status, status, Date.now(), id);
+    db.run('UPDATE products SET status=?, on_at=0, updated_at=? WHERE id=?', status, Date.now(), id); if (status === 'on') firstOn(id);
   }
   /** 最近一个要定时上架的是什么时候，没有返回 0 */
   const nextDue = () => db.get("SELECT MIN(on_at) t FROM products WHERE on_at>0 AND status='off'").t || 0;

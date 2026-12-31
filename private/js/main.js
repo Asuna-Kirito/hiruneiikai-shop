@@ -11,6 +11,7 @@ import { alertActs, keepPush } from '/admin/js/push.js';
 import { fresh, liveOrders, loadOrders, orderActs, pageOrders } from '/admin/js/orders.js';
 import { pageStats, statActs } from '/admin/js/stats.js';
 import { drawProducts, editProduct, goods, loadProducts, pageProducts, productActs } from '/admin/js/products.js';
+import { pageShelf, shelfActs } from '/admin/js/shelf.js';
 import { eventActs, pageEvents } from '/admin/js/events.js';
 import { dirty, homeActs, pageHome } from '/admin/js/home.js';
 import { leaveMedia, pageMedia } from '/admin/js/media.js';
@@ -27,13 +28,14 @@ import { pageTr, trActs, trDirty } from '/admin/js/translate.js';
 /* 名字、图标、最低权限、页面 */
 const PAGES = {
   orders: ['订单', 'slip', 'staff', pageOrders], products: ['商品', 'grid', 'admin', pageProducts], events: ['展会', 'cal', 'lead', pageEvents], stats: ['数据', 'chart', 'lead', () => pageStats()],
+  shelf: ['展示顺序', 'grid', 'admin', pageShelf], // 从「商品」里点进来，菜单上不单列
   posts: ['公告', 'news', 'admin', pagePosts], home: ['主页', 'home', 'admin', pageHome], media: ['图片', 'image', 'admin', pageMedia], translate: ['翻译', 'globe', 'admin', pageTr],
   feedback: ['反馈', 'talk', 'admin', pageFeedback], users: ['账号', 'users', 'admin', pageUsers], settings: ['设置', 'gear', 'admin', pageSettings], backup: ['备份', 'db', 'super', pageBackup], me: ['我的', 'user', 'staff', pageMe],
 };
 /** 按用途分组：天天用的卖货在最上，其次是顾客看到的内容，最后是偶尔才动的管理 */
 const GROUPS = { 卖货: ['orders', 'products', 'events', 'stats'], 内容: ['posts', 'home', 'media', 'translate'], 管理: ['feedback', 'users', 'settings', 'backup', 'me'] };
 const acts = {
-  ...alertActs, ...boothActs, ...diagActs, ...statActs, ...orderActs, ...productActs, ...eventActs, ...homeActs, ...postActs, maint, pause: () => pause(), 'pause-edit': () => pause(true), ...feedbackActs, ...userActs, ...meActs, ...trActs, ...backupActs, ...updateActs,
+  ...alertActs, ...boothActs, ...diagActs, ...statActs, ...orderActs, ...productActs, ...shelfActs, ...eventActs, ...homeActs, ...postActs, maint, pause: () => pause(), 'pause-edit': () => pause(true), ...feedbackActs, ...userActs, ...meActs, ...trActs, ...backupActs, ...updateActs,
   async logout() {
     if ((dirty() || writing() || trDirty()) && !(await ask({ title: '还有没保存的内容', body: '现在退出，这些修改只留在这台设备上。', ok: '仍然退出', danger: true }))) return;
     if (queued() && !(await ask({ title: `还有 ${queued()} 笔没同步`, body: '现在退出会丢掉这些记录。等网络恢复、同步完再退。', ok: '仍然退出', danger: true }))) return; try { await api('POST', '/api/admin/logout', {}); } catch {} forget(); leaving = true; location.reload(); },
@@ -49,7 +51,7 @@ document.addEventListener('click', (e) => {
 
 const where = () => { const r = route(); return Object.hasOwn(PAGES, r.a) && can(PAGES[r.a][2]) ? r.a : 'orders'; };
 ctx.menu = () => {
-  const cur = where(), badge = { orders: ctx.pending, feedback: ctx.feedback }, all = Object.values(GROUPS).flat().filter((k) => can(PAGES[k][2])), few = all.length <= 5, on = ctx.maint?.on, stop = ctx.site.acceptingOrders === false;
+  const cur = where() === 'shelf' ? 'products' : where(), badge = { orders: ctx.pending, feedback: ctx.feedback }, all = Object.values(GROUPS).flat().filter((k) => can(PAGES[k][2])), few = all.length <= 5, on = ctx.maint?.on, stop = ctx.site.acceptingOrders === false;
   const one = (k) => html`<a href="#/${k}" ${raw(k === cur ? 'aria-current="page"' : '')}>${icon(PAGES[k][1])}${PAGES[k][0]}${badge[k] > 0 && html`<span class="dot">${badge[k] > 999 ? '999+' : badge[k]}</span>`}</a>`;
   const [first, ...rest] = Object.entries(GROUPS).map(([n, l]) => [n, l.filter((k) => can(PAGES[k][2]))]);
   put($('#menu'), html`<span class="mark"><b>${ctx.site.name || '后台'}</b></span>${few ? html`${all.map(one)}<button class="maint out" data-act="logout">${icon('exit')}退出</button>` : html`<span class="grp">${first[0]}</span>${first[1].map(one)}<div class="subs">${rest.map(([n, l]) => html`<span class="grp">${n}</span>${l.map(one)}`)}${can('admin') && html`<button class="maint ${stop ? 'on' : ''}" data-act="pause" aria-pressed="${String(stop)}">${icon('bag')}${stop ? '暂停接单中' : '暂停接单'}</button>${can('super') && html`<button class="maint two ${on ? 'on' : ''}" data-act="maint" aria-pressed="${String(!!on)}">${icon('tool')}${on ? '维护中' : '一键维护'}</button>`}`}<button class="${can('admin') ? 'out' : 'maint out'}" data-act="logout">${icon('exit')}退出登录</button></div><button class="more-btn" data-act="more" ${raw(!first[1].includes(cur) ? 'aria-current="page"' : '')}>${icon('more')}更多${ctx.feedback > 0 && html`<span class="dot">${ctx.feedback}</span>`}</button>`}`);

@@ -40,7 +40,7 @@ const sorting = new WeakSet(); let inGroups = false;
 export function drawProducts() {
   if (route().a !== 'products') return;
   if (!$('#rows-box')) {
-    put(view, html`<div class="head"><h1>商品</h1><span class="acts"><button class="btn soft sm" data-act="p-bulk">批量传图</button><button class="btn soft sm" data-act="p-tpl">从模板新增</button><button class="btn soft sm" data-act="g-new">${icon('folder')}新建分类</button><a class="btn sm" href="#/products/new">${icon('plus')}新增</a></span></div>
+    put(view, html`<div class="head"><h1>商品</h1><span class="acts"><a class="btn soft sm" href="#/shelf">${icon('spark')}展示顺序</a><button class="btn soft sm" data-act="p-bulk">批量传图</button><button class="btn soft sm" data-act="p-tpl">从模板新增</button><button class="btn soft sm" data-act="g-new">${icon('folder')}新建分类</button><a class="btn sm" href="#/products/new">${icon('plus')}新增</a></span></div>
       <div class="filters" id="pf"></div><div id="rows-box"></div><div id="bulk"></div>`);
     $('#pf').oninput = (e) => { const k = e.target.dataset.r; if (!k) return; f[k] = e.target.value; drawProducts(); };
     $('#rows-box').addEventListener('click', (e) => { const c = e.target.closest('input[data-sel]'); if (!c) return; const id = Number(c.dataset.sel), ids = [...document.querySelectorAll('#rows [data-sel]')].map((x) => Number(x.dataset.sel)); if (e.shiftKey && last && ids.includes(last)) { const [x, y] = [ids.indexOf(last), ids.indexOf(id)].sort((m, n) => m - n); for (const i of ids.slice(x, y + 1)) if (c.checked) sel.add(i); else sel.delete(i); } else if (c.checked) sel.add(id); else sel.delete(id); last = id; marks(); });

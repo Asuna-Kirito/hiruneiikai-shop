@@ -8,6 +8,7 @@ import { settled } from '/js/lib/load.js';
 import { chrome, refreshSite, takeSite } from '/js/lib/site.js';
 import { patchStock } from '/js/lib/goods.js';
 import '/js/lib/follow.js';
+import '/js/lib/cycle.js';
 import { boot, t } from '/js/lib/i18n.js';
 import { active, changed, count, event, getEditing, product, S, setEvent } from '/js/shop/state.js';
 import { close, isAt, lock, onRoute, route, show } from '/js/shop/sheet.js';
@@ -62,7 +63,7 @@ live({
   stock(d) {
     const hit = patchStock(S.products, d);
     if (!hit.length) return;
-    shown = JSON.stringify({ events: S.events, products: S.products });
+    shown = JSON.stringify({ events: S.events, products: S.products, shelf: S.shelf });
     if (S.mode === 'pickup' && event()) redraw(hit);
     if (hit.some((p) => isAt('p', String(p.id)))) show();
     if (!lock.busy && active().items.some((i) => hit.some((p) => p.id === i.productId))) loadQuote();

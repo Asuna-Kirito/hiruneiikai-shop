@@ -30,7 +30,7 @@ export async function pageHome(b) {
     <div class="stage on"><div><section class="box"><h2>每一页的图</h2><p class="hint">往下滑一页换一张，翻页时旧图碎成粒子，再拼出下一张。第一张最要紧，后面没传的会用它的不同位置；一张都不传就是默认夜空。横图、宽 2560 左右最清楚。</p><div id="bgs"></div><button class="btn soft sm" data-act="bg-all">${icon('up')}一次选几张，按顺序放到每一页</button>
         <details class="more-slides" ${raw(doc.slides.length > 1 ? 'open' : '')}><summary>让首屏自己轮流换几张（选填）</summary><div id="slides" class="fit"></div><div id="slx"></div><small>这里的图只在第一页上每 9 秒换一张，和往下滑没有关系。只想每页一张的，这里留一张就行</small></details></section>
       <section class="box"><h2>首屏文字</h2><div class="two">${field('中文名', input('name', doc.name, 'maxlength="16"'))}${field('英文名', input('circleName', doc.circleName, 'maxlength="24"'))}</div>${field('白色条里的字', input('tagline', doc.tagline, 'maxlength="40"'))}
-        ${field('社团介绍', html`<textarea name="intro" maxlength="300">${doc.intro}</textarea>`)}<button class="btn soft" data-act="lay">${icon('move')}编辑主页</button><p class="hint">直接在主页上拖位置、改字、加图片和按钮。电脑、平板、手机各调各的。</p>${sw('watermark', doc.watermark, '以后上传的图自动加水印')}<p class="hint">默认只上传压缩过的版本，要不要留原图在「图片」里选；别的网站引用、直接打开图片地址都会被拒绝。截图拦不住，介意就打开水印。</p>${field('顶部横条', input('notice', doc.notice, 'maxlength="60" placeholder="显示在每页最上面，留空就不显示"'))}</section>
+        ${field('社团介绍', html`<textarea name="intro" maxlength="300">${doc.intro}</textarea>`)}<button class="btn soft" data-act="lay">${icon('move')}编辑主页</button><button class="btn soft" data-act="hero-fit">${icon('spark')}首屏用推荐排版</button><p class="hint">直接在主页上拖位置、改字、加图片和按钮。电脑、平板、手机各调各的。</p>${sw('watermark', doc.watermark, '以后上传的图自动加水印')}<p class="hint">默认只上传压缩过的版本，要不要留原图在「图片」里选；别的网站引用、直接打开图片地址都会被拒绝。截图拦不住，介意就打开水印。</p>${field('顶部横条', input('notice', doc.notice, 'maxlength="60" placeholder="显示在每页最上面，留空就不显示"'))}</section>
       <h2 class="sec">往下的每一页<small>按住左边拖动换顺序，没有内容的不显示</small></h2><div id="blks"></div><div class="add">${Object.entries(TYPES).map(([k, v]) => html`<button class="btn soft sm" data-act="b-add" data-t="${k}">${icon('plus')}${v}</button>`)}</div>
       <h2 class="sec">说明页<small>页脚里的小字链接</small></h2><div id="pgs"></div><div class="add"><button class="btn soft sm" data-act="pg-add">${icon('plus')}说明页</button></div>
       <section class="box foot-set"><h2>页脚</h2>${field('版权声明', html`<textarea name="copyright" maxlength="600">${doc.copyright}</textarea>`)}<div class="two">${field('ICP 备案号', input('icp', doc.icp, 'maxlength="50"'))}${field('公安备案号', input('police', doc.police, 'maxlength="50"'))}</div><div class="f">其他链接<div id="lnk"></div><button class="btn soft sm" data-act="ln-add">${icon('plus')}链接</button><small>例如 B 站、微博、BOOTH 店铺，会显示在页脚「关注」下面</small></div>${field('运行状态页链接', input('statusUrl', doc.statusUrl, 'inputmode="url" placeholder="https://status.你的域名"'), '选填。填了，页脚会多一个「运行状态」，点开是新标签页')}</section>
@@ -98,6 +98,12 @@ const drop = (list, i, draw) => { const [x] = list.splice(i, 1); draw(); touch()
 export const homeActs = {
   lay() {
     openLayout({ doc, look: (x) => ({ ...x, blocks: x.blocks.filter((b) => b.on).map((b) => (b.type === 'news' ? { ...b, items: posts } : b)) }), pages: sheets().filter((x) => !x.off).map((x) => [x.id || 'hero', x.name]), save: saveLayout, closed(done) { if (done) pageHome(); } });
+  },
+  /** 首屏的名字、白条、介绍、场次卡回到默认的位置，六种设备一起；自己拖进去的组件不动。发布前先在右边看 */
+  'hero-fit'() {
+    const old = structuredClone(doc.place), mine = /^hero\.(name|en|tagline|intro|next)$/; let n = 0;
+    for (const o of Object.values(doc.place)) if (o && typeof o === 'object') for (const k of Object.keys(o)) if (mine.test(k)) { delete o[k]; n++; }
+    if (!n) return toast('首屏已经是推荐排版了'); touch(); preview('hero'); toast('换好了，六种屏幕都是。点「发布」生效', false, { label: '撤销', run() { doc.place = old; touch(); preview('hero'); } });
   },
   async 'bg-one'(b) { const i = Number(b.dataset.i), [u] = await pickImages(1, 'wide'); if (u) { sheets()[i].set(u); bgsDone(); preview(sheets()[i].id || 'hero'); } },
   'bg-del'(b) { const s = sheets()[Number(b.dataset.i)], old = s.get(); s.set(''); bgsDone(); toast('已移除', false, { label: '撤销', run() { s.set(old); bgsDone(); } }); },

@@ -8,7 +8,7 @@ const T = (look, text, color = 'white') => () => ({ type: 'text', look, color, t
 export const WIDGETS = {
   big: ['大标题', 'edit', T('big', '写点什么')], text: ['正文', 'news', T('text', '写点什么')], rib: ['斜白条', 'slip', T('rib', '写点什么')], badge: ['小标签', 'bell', T('badge', 'NEW', 'pink')], card: ['文字卡片', 'copy', T('card', '标题写在第一行\n下面写详细内容', 'ink')],
   image: ['图片', 'image', () => ({ type: 'image', look: 'plain', text: '' })], photo: ['相片', 'image', () => ({ type: 'image', look: 'photo', text: '' })], round: ['圆形图', 'user', () => ({ type: 'image', look: 'round', text: '' })],
-  button: ['按钮', 'link', () => ({ type: 'button', look: 'main', text: '去看看', url: '/shop' })], count: ['倒计时', 'clock', () => ({ type: 'count', text: '距离开场', to: soon(), done: '已经开始了' })], goods: ['商品卡', 'bag', () => ({ type: 'goods' })], event: ['下一场', 'pin', () => ({ type: 'event' })],
+  button: ['按钮', 'link', () => ({ type: 'button', look: 'main', text: '去看看', url: '/shop' })], count: ['倒计时', 'clock', () => ({ type: 'count', text: '距离开场', to: soon(), done: '已经开始了' })], goods: ['商品卡', 'bag', () => ({ type: 'goods' })], event: ['场次卡', 'pin', () => ({ type: 'event' })],
   qr: ['二维码', 'qr', () => ({ type: 'qr', text: '扫码进店', url: '/shop' })], icon: ['图标', 'heart', () => ({ type: 'icon', icon: 'heart', color: 'pink' })], line: ['分隔线', 'minus', () => ({ type: 'line', color: 'white' })],
   rect: ['色块', 'box', () => ({ type: 'shape', look: 'rect', color: 'pink' })], circle: ['圆', 'spark0', () => ({ type: 'shape', look: 'round', color: 'blue' })],
 };
