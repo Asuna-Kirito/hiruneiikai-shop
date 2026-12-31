@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { bestDeal, tidyCode } from '../public/js/lib/deals.js';
-import { boot } from './helpers.js';
+import { boot, day } from './helpers.js';
 const ok = (r) => { assert.ok(r.status < 300, JSON.stringify(r.json)); return r.json; }, C = (o) => ({ on: true, name: '', kind: 'all', by: 'minus', need: 0, value: 500, pids: [], event: 0, until: 0, limit: 0, each: 0, code: '', ...o });
 async function set(t) {
   const s = await boot(t), p = await s.product({ name: '甲', skus: [{ specName: 'A', price: 1000, stock: 50 }] }), k = p.skus[0].id, items = (n) => [{ skuId: k, qty: n, price: 1000 }];
@@ -56,6 +56,21 @@ test('场次默认优惠：只在那一场自动减；和码一起用时两边�
   o = ok(await s.admin('POST', `/api/admin/orders/${o.id}/remove-item`, { skuId: B, note: '', soldOut: false, version: o.version })).order; assert.deepEqual([o.totalAmount, o.cut], [1530, 470]); assert.equal((await s.codes())[0].saved, 340);
   ok(await s.admin('POST', '/api/admin/deals', C({ by: 'off', value: 10, event: s.E, stack: true }))); const sell = (x) => s.admin('POST', '/api/admin/booth', { eventId: s.E, idempotencyKey: randomUUID(), pay: 'cash', items: s.items(2), code: 'PLUS', ...x }); assert.equal(ok(await sell({ seen: 1300 })).order.totalAmount, 1300); assert.equal(ok(await sell({ late: true, at: Date.now() - 900, cut: 700, coded: 500 })).order.totalAmount, 1300); assert.equal((await s.codes())[0].saved, 1340);
 });
+test('结算时才说的优惠不在公开接口里；展会结束自动停、改期又回来；打过折的不重复减；一样的不能建两条', async (t) => {
+  const s = await set(t), { admin, guest } = s, F = (await s.event({ name: '乙场', startsOn: day(), endsOn: day() })).id; await s.product({ name: '乙', events: [F] }); ok(await admin('POST', '/api/admin/deals', C({ by: 'off', value: 10, event: s.E, quiet: true, name: '秘密活动', skip: true }))); assert.equal((await admin('POST', '/api/admin/deals', C({ by: 'off', value: 10, event: s.E }))).status, 400); assert.equal((await admin('POST', '/api/admin/deals', C({ quiet: 1 }))).status, 400);
+  for (const u of ['/api/catalog', '/api/tr/en', '/shop', '/api/sync']) assert.ok(!(await guest('GET', u)).text.includes('秘密活动')); assert.deepEqual(ok(await guest('GET', '/api/catalog')).deals, []); const q = await s.quote(2); assert.deepEqual([q.total, q.here.length, q.here[0].value], [1800, 1, 10]); assert.ok(!JSON.stringify(q).includes('秘密活动')); assert.equal(ok(await admin('GET', '/api/admin/booth/' + s.E)).deals.length, 1);
+  ok(await admin('PUT', '/api/admin/deals/sale', { ids: [s.p.id], off: 20, until: 0 })); assert.equal(ok(await guest('POST', '/api/quote', { eventId: s.E, items: [{ skuId: s.k, qty: 2, price: 800 }] })).total, 1600, '有红斜条的不再打 9 折'); ok(await admin('PUT', '/api/admin/deals/sale', { ids: [s.p.id], off: 0 }));
+  ok(await admin('POST', '/api/admin/deals', C({ value: 300, event: F }))); await s.add({ code: 'YI', event: F }); assert.equal(ok(await guest('GET', '/api/catalog')).deals.length, 1); const move = async (a, b) => ok(await admin('PUT', '/api/admin/events/' + F, { name: '乙场', status: 'on', accepting: true, startsOn: a, endsOn: b })); await move(day(-2), day(-1)); assert.deepEqual(ok(await guest('GET', '/api/catalog')).deals, []); assert.equal(ok(await guest('POST', '/api/coupon', { code: 'YI' })).why, 'late'); const v = ok(await admin('GET', '/api/admin/deals')).deals; assert.deepEqual([v.list.map((d) => !!d.over), v.codes[0].over], [[false, true], true]);
+  await move(day(), day(1)); assert.equal(ok(await guest('GET', '/api/catalog')).deals.length, 1); assert.ok(ok(await guest('POST', '/api/coupon', { code: 'YI' })).deal);
+});
+test('指定商品每件减钱：只减那几样，减不穿', () => {
+  const D = { id: 'a', kind: 'count', need: 1, by: 'minus', value: 500, pids: [2], event: 0, until: 0 }, f = (rows) => bestDeal(rows, [D], 1).cut; assert.equal(f([{ productId: 1, price: 2000, qty: 1 }, { productId: 2, price: 1000, qty: 3 }]), 1500); assert.equal(f([{ productId: 1, price: 2000, qty: 1 }, { productId: 2, price: 300, qty: 2 }]), 600);
+});
 test('一个个试码会被拦，正常下单不受影响', async (t) => {
   const s = await set(t); await s.add({ code: 'REAL' }); let busy = false; for (let i = 0; i < 700 && !busy; i++) busy = ok(await s.guest('POST', '/api/coupon', { code: 'TRY' + i })).why === 'busy'; assert.ok(busy); const q = await s.quote(1, 'REAL'); assert.deepEqual([q.total, q.coupon.why], [1000, 'busy']); assert.equal((await s.buy(1)).status, 201);
+});
+test('取货抹零：记实收、写进记录、撤回恢复原价；取货员不能改；改高、乱填不收；断网补交也认', async (t) => {
+  const s = await set(t), { admin } = s, o = ok(await s.buy(2)).order, up = (id, v, x, who = admin) => who('POST', `/api/admin/orders/${id}/pickup`, { version: v, ...x }); for (const total of [2001, -1, 1.5, '5']) assert.equal((await up(o.id, o.version, { total })).status, 400, String(total));
+  const r = await admin('POST', '/api/admin/users', { name: '', email: '', events: [s.E], username: 'hand1', role: 'staff' }), c = s.client(); await c('POST', '/api/admin/reset', { token: r.json.link.path.split('#')[1], password: 'team-Pass-77' }); const staff = await s.login('hand1', 'team-Pass-77'); assert.equal((await up(o.id, o.version, { total: 1900 }, staff)).status, 400);
+  let x = ok(await up(o.id, o.version, { total: 1950, pay: 'cash' })).order; assert.deepEqual([x.status, x.totalAmount, x.cut], ['picked_up', 1950, 50]); assert.match(s.app.db.get("SELECT detail FROM order_log WHERE order_id=? AND action='收款取货'", o.id).detail, /¥19\.50，原价 ¥20，少收 ¥0\.50，现金/); x = ok(await admin('POST', `/api/admin/orders/${o.id}/undo-pickup`, {})).order; assert.deepEqual([x.status, x.totalAmount, x.cut], ['pending', 2000, undefined]); x = ok(await up(o.id, x.version, { at: Date.now() - 10, total: 0 })).order; assert.equal(x.totalAmount, 0); x = ok(await admin('POST', `/api/admin/orders/${o.id}/undo-pickup`, {})).order; assert.equal(x.totalAmount, 2000); assert.equal(ok(await up(o.id, x.version, {}, staff)).order.totalAmount, 2000);
 });

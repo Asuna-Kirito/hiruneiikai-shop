@@ -1,7 +1,7 @@
 /* 数据：走势、排行、各场对比、库存预警、服务器状态 */
 import { $, $$, html, icon, put, raw, when, yuan } from '/js/lib/dom.js';
 import { ask, toast } from '/js/lib/ui.js';
-import { api, opts, sw, can, ctx, DAY, dayText, eventBox, fail, loadEvents, rangeBox, span, view, route } from '/admin/js/core.js';
+import { api, opts, sw, can, ctx, DAY, dayText, eventBox, fail, loadEvents, rangeBox, span, stand, view, route } from '/admin/js/core.js';
 import { oneDay } from '/js/lib/goods.js';
 import { chart } from '/admin/js/chart.js';
 import { PAY } from '/admin/js/booth.js';
@@ -17,6 +17,7 @@ export async function pageStats(quiet) {
     bar();
     $('#sf').onchange = (e) => { const k = e.target.dataset.r; if (k) { f[k] = e.target.value; if (k === 'range') bar(); pageStats(true); } };
   }
+  if (stand()) f.event = String(stand().event);
   const my = ++seq, now = Date.now(), [from, to] = span(f);
   let d, sys;
   try { [d, sys] = await Promise.all([api('GET', `/api/admin/stats?from=${from || now - 1095 * DAY}&to=${to || now}&event=${f.event}`), can('admin') ? api('GET', '/api/admin/system') : null]); } catch (e) { return fail(e); }

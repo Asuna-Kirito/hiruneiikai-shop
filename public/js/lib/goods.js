@@ -30,6 +30,7 @@ export const priceTag = (s, web = false) => (web ? cost(s.was ?? s.price) : html
 /** 一条优惠怎么说：满 3 件 9 折、每 3 件减 ¥5、满 ¥100 减 ¥10、一起买减 ¥5 */
 export function dealText(d) {
   const zh = lang.startsWith('zh'), less = d.by === 'off' ? (zh ? t('{z} 折', { z: (100 - d.value) / 10 }) : `${d.value}% OFF`) : t('减 {m}', { m: yuan(d.value) });
+  if (d.kind === 'count' && d.need === 1) return `${d.pids.length ? t('指定商品') : t('整单')} ${d.by === 'minus' ? t('每件') + ' ' : ''}${less}`;
   if (d.kind === 'all') return `${d.pids.length ? t('指定商品') : t('整单')} ${less}`;
   return `${d.kind === 'set' ? t('一起买') : d.kind === 'amount' ? t('满 {n}', { n: yuan(d.need) }) : d.by === 'off' ? t('满 {n} 件', { n: d.need }) : t('每 {n} 件', { n: d.need })} ${less}`;
 }

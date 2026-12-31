@@ -3,12 +3,13 @@ import { $, html, icon, patch, put, raw, yuan } from '/js/lib/dom.js';
 import { store, uid } from '/js/lib/store.js';
 import { api } from '/js/lib/api.js';
 import { ask, pic, toast } from '/js/lib/ui.js';
-import { dealText, eventDays, specOf, whenWhere } from '/js/lib/goods.js';
+import { dealText, eventDays, soldAt, specOf, whenWhere } from '/js/lib/goods.js';
 import { lang, t, tx } from '/js/lib/i18n.js';
 import { conf } from '/js/lib/site.js';
-import { active, changed, event, getCart, getEditing, putCart, S, saveActive } from '/js/shop/state.js';
+import { active, changed, event, getCart, getEditing, product, putCart, S, saveActive } from '/js/shop/state.js';
 import { empty, fill, go, lock, page, route, show, title } from '/js/shop/sheet.js';
-import { blocked, dropQuote, lines, loadQuote, onQuote, saving, total, wire } from '/js/shop/cart.js';
+import { blocked, dealsAtPay, dropQuote, lines, loadQuote, nearText, onQuote, saving, total, wire } from '/js/shop/cart.js';
+import { dealLine } from '/js/shop/list.js';
 import { codeNow, dropCode, visitor, whyNot } from '/js/shop/coupon.js';
 import { saveOrder, syncOrder } from '/js/shop/mine.js';
 
@@ -26,9 +27,14 @@ function field(k) {
 }
 const setField = (k, v) => { const e = getEditing(); if (e) store.set('editing', { ...e, [k === 'email' ? 'newEmail' : k]: v }); else store.set(k, v); };
 
+/** 本场优惠：有哪几条、这单用上了哪条、还差多少。顾客不用填，自动减 */
+function here(sv) {
+  const l = dealsAtPay().filter((d) => !d.pids.length || d.pids.some((id) => product(id) && soldAt(product(id), S.event))); if (!l.length) return '';
+  return html`<section class="here"><h3>${t('本场优惠')}</h3><ul>${l.map((d) => { const on = sv.auto > 0 && sv.deal?.id === d.id, more = !on && sv.near?.deal?.id === d.id && nearText(sv.near); return html`<li class="${on ? 'on' : ''}">${dealLine(d)}${on ? html`<em>${icon('check')}${t('已减 {m}', { m: yuan(sv.auto) })}</em>` : more ? html`<small>${more}</small>` : ''}</li>`; })}</ul></section>`;
+}
 function goods() {
-  const ls = lines(), n = ls.reduce((s, l) => s + l.qty, 0), many = ls.length > 3, sv = saving();
-  return html`<details class="bill-box" ${raw(many ? '' : 'open')}><summary>${t('共 {n} 件', { n })}<b class="num">${yuan(total())}</b>${icon('down')}</summary><ul>${ls.map((l) => html`<li>${pic(l.image, tx(l.name))}<span>${tx(l.name)}<small>${tx(specOf(l.name, l.spec))} ×${l.qty}</small>${l.bad && html`<small class="bad">${l.bad}</small>`}</span><b class="num">${yuan(l.sub)}</b></li>`)}${sv.auto > 0 && html`<li class="cut"><span>${sv.deal ? dealText(sv.deal) : t('优惠')}</span><b class="num">−${yuan(sv.auto)}</b></li>`}${sv.coded > 0 && html`<li class="cut"><span>${t('优惠码')} ${codeNow()}</span><b class="num">−${yuan(sv.coded)}</b></li>`}</ul></details>`;
+  const ls = lines(), n = ls.reduce((s, l) => s + l.qty, 0), many = ls.length > 3, sv = saving(true);
+  return html`${here(sv)}<details class="bill-box" ${raw(many ? '' : 'open')}><summary>${t('共 {n} 件', { n })}<b class="num">${yuan(total(true))}</b>${icon('down')}</summary><ul>${ls.map((l) => html`<li>${pic(l.image, tx(l.name))}<span>${tx(l.name)}<small>${tx(specOf(l.name, l.spec))} ×${l.qty}</small>${l.bad && html`<small class="bad">${l.bad}</small>`}</span><b class="num">${yuan(l.sub)}</b></li>`)}${sv.auto > 0 && html`<li class="cut"><span>${sv.deal ? dealText(sv.deal) : t('优惠')}</span><b class="num">−${yuan(sv.auto)}</b></li>`}${sv.coded > 0 && html`<li class="cut"><span>${t('优惠码')} ${codeNow()}</span><b class="num">−${yuan(sv.coded)}</b></li>`}</ul></details>`;
 }
 page('checkout', 'mid', (_, first) => {
   const e = getEditing(), at = e?.event || event(), c = active();
@@ -43,7 +49,7 @@ page('checkout', 'mid', (_, first) => {
 });
 function drawFoot() {
   const e = getEditing();
-  patch($('#sfoot'), html`<div class="sum"><small>${t('到场付款')}</small><b class="num">${yuan(total())}</b></div><button class="btn ${lock.busy ? 'busy' : ''}" data-act="submit" ${raw(blocked() || lock.busy ? 'disabled' : '')}>${e ? t('保存修改') : t('确认下单')}</button>`);
+  patch($('#sfoot'), html`<div class="sum"><small>${t('到场付款')}</small><b class="num">${yuan(total(true))}</b></div><button class="btn ${lock.busy ? 'busy' : ''}" data-act="submit" ${raw(blocked() || lock.busy ? 'disabled' : '')}>${e ? t('保存修改') : t('确认下单')}</button>`);
 }
 const redraw = () => { if (route().a === 'checkout') show(); };
 onQuote(redraw);
@@ -80,7 +86,7 @@ async function submit() {
   if (mail && !okMail(mail)) { $('#mail-err').textContent = t('邮箱格式不对，改一下或清空'); return $('#email').focus(); }
   if (!navigator.onLine) return toast(t('已离线，联网后再提交'), true);
   const n = lines().reduce((s, l) => s + l.qty, 0);
-  let next = '', seen = total(); // 以确认框里写的数为准：框开着时价格变了，提交时会再问一次
+  let next = '', seen = total(true); // 以确认框里写的数为准：框开着时价格变了，提交时会再问一次
   lock.busy = true; // 确认框开着时就上锁，连点也只会有一个
   if (!(await ask({ title: edit ? t('保存修改？') : t('确认下单？'), ok: edit ? t('保存') : t('下单'), cancel: t('再看看'), body: html`<dl class="sure"><div><dt>${t('取货')}</dt><dd>${tx(at.name)}<br>${[eventDays(at), tx(at.city)].filter(Boolean).join(' ')}</dd></div><div><dt>${t('商品')}</dt><dd>${t('共 {n} 件', { n })}　${yuan(seen)}</dd></div>${(mail || edit?.email) && html`<div><dt>${t('邮箱')}</dt><dd>${mail || edit.email}</dd></div>`}</dl>` }))) { lock.busy = false; return; }
   document.activeElement?.blur?.();

@@ -1,7 +1,7 @@
 /* 订单：一行一笔，点开看细节。查码、核销、撤回、取消、归档、导出。取货员只看得到自己的展会。手机上左滑取货、右滑取消 */
 import { $, $$, html, icon, patch, put, raw, when, yuan } from '/js/lib/dom.js';
 import { ask, busy, toast } from '/js/lib/ui.js';
-import { api, can, ctx, eventBox, fail, loadEvents, none, opts, pagerBox, panel, RANGES, rangeBox, route, span, sw, view } from '/admin/js/core.js';
+import { api, can, ctx, eventBox, fail, loadEvents, none, opts, pagerBox, panel, RANGES, rangeBox, route, span, stand, sw, view } from '/admin/js/core.js';
 import { alertOn } from '/admin/js/push.js';
 import { PAY, pickPay } from '/admin/js/booth.js';
 import { billLines, byProduct } from '/js/lib/goods.js';
@@ -19,7 +19,7 @@ const sel = new Set(), wide = new Set(), shut = new Set(); // 勾选的、点开
 const boxed = () => filter.status === 'box' && !filter.q.trim();
 
 function query(csv) {
-  const f = filter, q = f.q.trim(), [from, to] = span(f);
+  const f = filter, q = f.q.trim(), [from, to] = span(f); if (stand()) f.event = String(stand().event);
   // 输入号码时在全部状态和时间里找，避免“明明有却搜不到”
   const p = q ? { q, event: f.event } : { ...(f.status === 'box' ? { shelf: '1' } : { status: f.status, shelf: '0' }), from, to, product: f.product, event: f.event };
   return new URLSearchParams(Object.entries({ ...p, sort: f.sort, page: csv ? '' : f.page }).filter(([, v]) => v));
@@ -46,7 +46,7 @@ function drawFilters() {
 /** 手动标了售罄的：放在最上面，点一下就改回来 */
 async function loadOuts() {
   if (!can('lead')) return;
-  try { outs = (await api('GET', '/api/admin/sold-out')).list; } catch { return; }
+  try { outs = (await api('GET', '/api/admin/sold-out')).list.filter((x) => !stand() || x.event === stand().event); } catch { return; }
   if ($('#outs')) put($('#outs'), outs.length ? html`<details class="outs"><summary>已标售罄 <b>${outs.length}</b> 件<span>到货了在这里改回来</span></summary><ul>${outs.map((x) => html`<li><span><b>${x.name}</b> ${x.spec}<small>${x.eventName}　原来${x.was === null ? '不限量' : `还剩 ${x.was} 件`}</small></span><button class="btn soft sm" data-act="o-back" data-e="${x.event}" data-sku="${x.sku}">恢复销售</button></li>`)}</ul></details>` : '');
 }
 export async function loadOrders() {
@@ -67,7 +67,7 @@ export async function loadOrders() {
 }
 /** 断网：用本机名单画。只能查待取的、点取货 */
 function local() {
-  const r = search({ q: filter.q, event: filter.event });
+  if (stand()) filter.event = String(stand().event); const r = search({ q: filter.q, event: filter.event });
   if (!r.at || route().a !== 'orders') return;
   away = true; rows = r.rows.slice(0, 60); sel.clear();
   info = { total: r.rows.length, pages: 1, page: 1, stats: { pending: r.left, today: '–' } }; ctx.pending = r.left; ctx.menu();
@@ -100,7 +100,7 @@ function card(o, many, pickable) {
     ${many && html`<span class="ev">${o.event?.name}</span>`}<span class="num sum">${yuan(o.totalAmount)}<small>${n} 件</small></span><time class="num">${when(o.pickedUpAt || o.cancelledAt || o.createdAt).slice(5)}</time>
     <span class="do">${p ? html`<button class="btn sm" data-act="o-pickup" data-id="${o.id}">${icon('check')}${o.totalAmount ? '收款取货' : '取货'}</button>${boss && html`<button class="ico" data-act="o-cancel" data-id="${o.id}" aria-label="取消订单" title="取消订单">${icon('x')}</button>`}` : html`${o.status === 'picked_up' && html`<button class="btn soft sm" data-act="o-undo" data-id="${o.id}">${shop ? '作废' : '撤回'}</button>`}${boss && html`<button class="ico" data-act="o-box" data-id="${o.id}" aria-label="${o.archivedAt ? '放回列表' : '归档'}" title="${o.archivedAt ? '放回列表' : '归档'}">${icon(o.archivedAt ? 'undo' : 'box')}</button>`}`}</span>
     <button class="ico more" data-act="o-open" data-id="${o.id}" aria-label="细节" aria-expanded="${String(on)}">${icon('down')}</button></div>
-    ${on && html`<div class="more-o"><div><ul>${billLines(o.items).map((i) => html`<li class="${i.head ? '' : 'more'}"><span>${i.head && i.name} <span class="mute">${i.say}</span></span><span class="num">${yuan(i.price)}</span><b>×${i.qty}</b>${p && boss && html`<button class="gone" data-act="o-gone" data-id="${o.id}" data-sku="${i.skuId}">没货</button>`}</li>`)}${o.cut > 0 && html`<li class="cut"><span>优惠</span><span class="num">−${yuan(o.cut)}</span></li>`}</ul>${o.note && html`<p class="note">${o.note}</p>`}</div>
+    ${on && html`<div class="more-o"><div><ul>${billLines(o.items).map((i) => html`<li class="${i.head ? '' : 'more'}"><span>${i.head && i.name} <span class="mute">${i.say}</span></span><span class="num">${yuan(i.price)}</span><b>×${i.qty}</b>${p && boss && html`<button class="gone" data-act="o-gone" data-id="${o.id}" data-sku="${i.skuId}">没货</button>`}</li>`)}${o.cut > 0 && html`<li class="cut"><span>优惠</span><span class="num">−${yuan(o.cut)}</span></li>`}</ul>${o.note && html`<p class="note">${o.note}</p>`}${p && can('lead') && o.totalAmount > 0 && html`<button class="btn soft sm" data-act="o-less" data-id="${o.id}">抹零、改实收</button>`}</div>
       <dl><div><dt>订单号</dt><dd class="sel">${o.orderNo}</dd></div><div><dt>下单</dt><dd>${when(o.createdAt).slice(5)}${p && o.version > 1 && '，改过单'}</dd></div>${o.pay && html`<div><dt>收款</dt><dd>${PAY[o.pay]}</dd></div>`}${o.pickedUpAt && html`<div><dt>取货</dt><dd>${when(o.pickedUpAt).slice(5)}</dd></div>`}${o.cancelledAt && html`<div><dt>取消</dt><dd>${when(o.cancelledAt).slice(5)}</dd></div>`}${o.customerLabel && html`<div><dt>称呼</dt><dd>${o.customerLabel}</dd></div>`}${o.email && html`<div><dt>邮箱</dt><dd class="sel">${o.email}${can('admin') && !away && html` <button class="lnk" data-act="o-mail" data-id="${o.id}">删除</button>`}</dd></div>`}${o.source && html`<div><dt>来源</dt><dd>${o.source}</dd></div>`}</dl>
       ${o.log?.length > 0 && html`<ol class="hist">${o.log.map((l) => html`<li><time>${when(l.at).slice(5)}</time><b>${l.who || '系统'}</b><span>${l.action}${l.detail && html`<small>${l.detail}</small>`}</span></li>`)}</ol>`}
       ${!p && can('admin') && !away && html`<footer><button class="lost" data-act="o-del" data-id="${o.id}">${icon('trash')}删除这笔记录</button></footer>`}</div>`}</article>`;
@@ -150,18 +150,20 @@ export const orderActs = {
     await busy(b, () => api('POST', '/api/admin/orders/bulk-cancel', { ids: [...sel] }).then((r) => { toast(`已取消 ${r.cancelled} 笔`); sel.clear(); }).catch(fail));
     loadOrders();
   },
-  'o-pickup': (b) => busy(b, async () => {
-    const o = row(b); let pay = ''; if (ctx.askPay && o.totalAmount) { pay = await pickPay(o.pickupCode, o.totalAmount); if (!pay) return; }
+  /** 口头答应便宜点、抹零：改好实收再取货 */
+  'o-less': (b) => orderActs['o-pickup'](b, true),
+  'o-pickup': (b, less = false) => busy(b, async () => {
+    const o = row(b); let how = {}; if ((ctx.askPay || less) && o.totalAmount) { how = await pickPay(o.pickupCode, o.totalAmount, ctx.askPay); if (!how) return; } const { pay = '', total } = how, said = total === undefined ? '' : `，实收 ${yuan(total)}`;
     const later = () => {
-      note(o, pay); local();
-      toast(`${o.pickupCode} 已取货，先记在本机`, false, { label: '撤回', run: () => { unnote(o.id); loadOrders(); } });
+      note(o, pay, total); local();
+      toast(`${o.pickupCode} 已取货${said}，先记在本机`, false, { label: '撤回', run: () => { unnote(o.id); loadOrders(); } });
       if (filter.q) orderActs['q-clear']();
     };
     if (away) return later();
     try {
       // 六秒没回应就先记下，不让顾客干等。其实已经交成功的话，补交时会认出来
-      await Promise.race([api('POST', `/api/admin/orders/${o.id}/pickup`, { version: o.version, ...(pay && { pay }) }), new Promise((_, no) => setTimeout(() => no({ code: 'NETWORK' }), 6000))]);
-      toast(`${o.pickupCode} 已取货`, false, { label: '撤回', run: () => undo(o.id) });
+      await Promise.race([api('POST', `/api/admin/orders/${o.id}/pickup`, { version: o.version, ...(pay && { pay }), ...(total !== undefined && { total }) }), new Promise((_, no) => setTimeout(() => no({ code: 'NETWORK' }), 6000))]);
+      toast(`${o.pickupCode} 已取货${said}`, false, { label: '撤回', run: () => undo(o.id) });
       if (filter.q) orderActs['q-clear']();
     } catch (e) { if (lost(e)) return later(); fail(e); }
     await loadOrders();

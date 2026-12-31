@@ -3,7 +3,8 @@ import { $, $$, html, icon, put, raw, when } from '/js/lib/dom.js';
 import { ask, toast } from '/js/lib/ui.js';
 import { store } from '/js/lib/store.js';
 import { fonts, offline } from '/js/lib/load.js';
-import { api, can, ctx, fail, field, panel, rawApi, route, input } from '/admin/js/core.js';
+import { api, can, ctx, fail, field, input, loadEvents, panel, popup, rawApi, route, stand } from '/admin/js/core.js';
+import { todayText } from '/js/lib/goods.js';
 import { forget, lost, queued, read } from '/admin/js/away.js';
 import { audio } from '/admin/js/sound.js';
 import { boothActs, boothFresh } from '/admin/js/booth.js';
@@ -43,6 +44,14 @@ const acts = {
   /** 维护中看看改得怎么样：这台设备半小时内能照常看网站 */
   peek() { document.cookie = 'peek=1; Path=/; Max-Age=1800; SameSite=Strict' + (location.protocol === 'https:' ? '; Secure' : ''); open('/', '_blank'); },
   more() { $('#menu').classList.toggle('open'); },
+  /** 摊主模式：选一场，后台只剩现场要用的；再点一下切回来 */
+  async 'stand-in'() {
+    let l; try { l = (await loadEvents()).filter((e) => !e.ended && e.status === 'on'); } catch (e) { return fail(e); }
+    if (!l.length) return toast('没有正在办的展会，先去「展会」里建一场', true); const now = todayText(), on = (e) => !!e.startsOn && e.startsOn <= now && (e.endsOn || e.startsOn) >= now;
+    const w = popup('stand-pop', html`<h2>摊主模式</h2><p class="mute">只留订单、开单和这场的数据，别的先收起来。还是你自己的账号，随时一键切回来</p><div class="stand-l">${[...l].sort((a, b) => on(b) - on(a)).map((e) => html`<button class="btn ${on(e) ? '' : 'soft'}" data-ev="${e.id}">${e.name}${on(e) ? '（今天）' : ''}</button>`)}</div>`);
+    w.addEventListener('click', (e) => { const ev = l.find((x) => x.id === Number(e.target.closest('[data-ev]')?.dataset.ev)); if (!ev) return; store.set('stand', { who: ctx.me.id, event: ev.id, name: ev.name }); w.close(); location.hash = '#/orders'; location.reload(); });
+  },
+  'stand-out'() { store.del('stand'); location.reload(); },
 };
 document.addEventListener('click', (e) => {
   if (!e.target.closest('[data-act=more]')) $('#menu').classList.remove('open');
@@ -55,8 +64,8 @@ ctx.menu = () => {
   const cur = ['shelf', 'deals'].includes(where()) ? 'products' : where(), badge = { orders: ctx.pending, feedback: ctx.feedback }, all = Object.values(GROUPS).flat().filter((k) => can(PAGES[k][2])), few = all.length <= 5, on = ctx.maint?.on, stop = ctx.site.acceptingOrders === false;
   const one = (k) => html`<a href="#/${k}" ${raw(k === cur ? 'aria-current="page"' : '')}>${icon(PAGES[k][1])}${PAGES[k][0]}${badge[k] > 0 && html`<span class="dot">${badge[k] > 999 ? '999+' : badge[k]}</span>`}</a>`;
   const [first, ...rest] = Object.entries(GROUPS).map(([n, l]) => [n, l.filter((k) => can(PAGES[k][2]))]);
-  put($('#menu'), html`<span class="mark"><b>${ctx.site.name || '后台'}</b></span>${few ? html`${all.map(one)}<button class="maint out" data-act="logout">${icon('exit')}退出</button>` : html`<span class="grp">${first[0]}</span>${first[1].map(one)}<div class="subs">${rest.map(([n, l]) => html`<span class="grp">${n}</span>${l.map(one)}`)}${can('admin') && html`<button class="maint ${stop ? 'on' : ''}" data-act="pause" aria-pressed="${String(stop)}">${icon('bag')}${stop ? '暂停接单中' : '暂停接单'}</button>${can('super') && html`<button class="maint two ${on ? 'on' : ''}" data-act="maint" aria-pressed="${String(!!on)}">${icon('tool')}${on ? '维护中' : '一键维护'}</button>`}`}<button class="${can('admin') ? 'out' : 'maint out'}" data-act="logout">${icon('exit')}退出登录</button></div><button class="more-btn" data-act="more" ${raw(!first[1].includes(cur) ? 'aria-current="page"' : '')}>${icon('more')}更多${ctx.feedback > 0 && html`<span class="dot">${ctx.feedback}</span>`}</button>`}`);
-  put($('#maintbar'), on && can('admin') ? html`<p>${icon('tool')}<span><b>网站维护中</b>，所有人打开网站都是维护页，不能下单，你自己打开也是。</span><button class="btn soft sm" data-act="peek">预览网站</button>${can('super') ? html`<button class="btn sm" data-act="maint">恢复开放</button>` : '要超级管理员来恢复'}</p>` : stop && can('admin') ? html`<p class="soft">${icon('bag')}<span><b>暂停接单中</b>，顾客能看不能下单。${ctx.pause?.text && `写着：${ctx.pause.text}。`}${ctx.pause?.until > Date.now() ? `${when(ctx.pause.until).slice(5, 16)} 自己恢复。` : '要你自己来恢复。'}</span><button class="btn soft sm" data-act="pause-edit">改一下</button><button class="btn sm" data-act="pause">恢复接单</button></p>` : '');
+  put($('#menu'), html`<span class="mark"><b>${ctx.site.name || '后台'}</b></span>${few ? html`${all.map(one)}<button class="maint out" data-act="logout">${icon('exit')}退出</button>` : html`<span class="grp">${first[0]}</span>${first[1].map(one)}<div class="subs">${rest.map(([n, l]) => html`<span class="grp">${n}</span>${l.map(one)}`)}${can('admin') && html`<button class="maint" data-act="stand-in">${icon('user')}摊主模式</button><button class="maint two ${stop ? 'on' : ''}" data-act="pause" aria-pressed="${String(stop)}">${icon('bag')}${stop ? '暂停接单中' : '暂停接单'}</button>${can('super') && html`<button class="maint two ${on ? 'on' : ''}" data-act="maint" aria-pressed="${String(!!on)}">${icon('tool')}${on ? '维护中' : '一键维护'}</button>`}`}<button class="${can('admin') ? 'out' : 'maint out'}" data-act="logout">${icon('exit')}退出登录</button></div><button class="more-btn" data-act="more" ${raw(!first[1].includes(cur) ? 'aria-current="page"' : '')}>${icon('more')}更多${ctx.feedback > 0 && html`<span class="dot">${ctx.feedback}</span>`}</button>`}`);
+  const s = stand(); put($('#maintbar'), s ? html`<p class="soft">${icon('bag')}<span><b>摊主模式</b>　${s.name}${on ? '。网站维护中，顾客下不了单' : stop ? '。暂停接单中' : ''}</span><button class="btn sm" data-act="stand-out">切回来</button></p>` : on && can('admin') ? html`<p>${icon('tool')}<span><b>网站维护中</b>，所有人打开网站都是维护页，不能下单，你自己打开也是。</span><button class="btn soft sm" data-act="peek">预览网站</button>${can('super') ? html`<button class="btn sm" data-act="maint">恢复开放</button>` : '要超级管理员来恢复'}</p>` : stop && can('admin') ? html`<p class="soft">${icon('bag')}<span><b>暂停接单中</b>，顾客能看不能下单。${ctx.pause?.text && `写着：${ctx.pause.text}。`}${ctx.pause?.until > Date.now() ? `${when(ctx.pause.until).slice(5, 16)} 自己恢复。` : '要你自己来恢复。'}</span><button class="btn soft sm" data-act="pause-edit">改一下</button><button class="btn sm" data-act="pause">恢复接单</button></p>` : '');
 };
 /** 暂停接单：网站照常能看，只是不能下新单。已经下好的能改能取 */
 async function pause(edit = false) {
@@ -82,6 +91,7 @@ async function maint() {
 }
 let last = '', leaving = false;
 function render() {
+  if (location.hash.length > 2 && where() !== route().a) history.replaceState(history.state, '', '#/orders'); // 没有这一页、或者现在不该看的：真的回到订单页，不然列表认不出自己在哪一页
   const { b } = route(), a = where();
   ctx.menu();
   if (a === 'products' && last === 'products' && goods.list.length) { if (b) editProduct(b); else $('dialog.panel')?.close(); return; }
@@ -110,7 +120,7 @@ function connect() {
   es.onerror = () => { up = false; if (es.readyState === 2) rawApi('GET', '/api/admin/me').catch((e) => { if (e.status === 401) location.reload(); }); };
   es.addEventListener('order', (e) => {
     const d = JSON.parse(e.data);
-    if (ctx.me.events && !ctx.me.events.includes(d.event)) return; // 取货员只管自己的展会
+    if ((ctx.me.events && !ctx.me.events.includes(d.event)) || (stand() && stand().event !== d.event)) return; // 取货员只管自己的展会
     if (d.isNew) { fresh.add(d.id); audio.beep(); if (where() !== 'orders') toast('新订单', false, { label: '查看', run: () => { location.hash = '#/orders'; } }); setTimeout(() => fresh.delete(d.id), 60000); }
     liveOrders();
     if (route().a === 'stats' && !statTimer) statTimer = setTimeout(() => { statTimer = 0; if (route().a === 'stats') pageStats(true); }, 1500);
@@ -128,9 +138,10 @@ fonts(); offline();
 const start = () => api('GET', '/api/admin/me').then(async ({ user, askPay }) => {
   ctx.me = user; ctx.askPay = askPay; store.set('askPay', askPay);
   if (user.mustChange) return forceChange(user);
-  if (can('admin')) { const s = await api('GET', '/api/admin/settings'); ctx.site = s.site; ctx.feedback = s.feedback; ctx.mail = s.mail; ctx.maint = s.maint; ctx.img = s.img; ctx.pause = s.pause; } else ctx.site = (await rawApi('GET', '/api/site')).site;
-  render(); connect(); keepPush();
+  if (can('admin') || stand()) { const s = await api('GET', '/api/admin/settings'); ctx.site = s.site; ctx.feedback = s.feedback; ctx.mail = s.mail; ctx.maint = s.maint; ctx.img = s.img; ctx.pause = s.pause; } else ctx.site = (await rawApi('GET', '/api/site')).site;
+  render(); connect(); keepPush(); if (store.get('standOver')) { toast(`「${store.get('standOver')}」结束了，已经切回来`); store.del('standOver'); } if (stand()) loadEvents().catch(() => {}); // 核对一下这场还在不在
   if (where() !== 'orders') loadOrders();
+  if (stand()) return; // 正在摆摊，不弹别的
   if (user.nudge) nudge(); else setTimeout(askMail, 600);
 }).catch((e) => {
   const a = read();

@@ -273,3 +273,5 @@ dd { margin: 0; } .f select { display: block; width: 100%; min-height: 46px; pad
 .cp-c { font-family: var(--num); letter-spacing: .06em; overflow-wrap: anywhere; } .cp-pop { text-align: center; } .cp-pop canvas { width: min(100%, 280px); height: auto; } .cp-pop .acts { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; } @media (max-width: 480px) { .deal-l .box.cp { flex-wrap: wrap; } .deal-l .box.cp > div { flex: 1 1 100%; } }
 .till-cp { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin: 0 0 6px; font-size: 14px; } .till-cp b { font-family: var(--num); }
 #dl .sec { flex-wrap: wrap; } #dl .sec small { line-height: 1.4; }
+.deal-l .idle { opacity: .6; } #dl .old { margin-top: 24px; }
+.stand-l { display: grid; gap: 10px; margin-top: 14px; } .stand-l .btn { width: 100%; min-height: 52px; white-space: normal; }

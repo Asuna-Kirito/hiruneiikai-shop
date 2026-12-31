@@ -4,7 +4,7 @@
 import { randomBytes, randomInt } from 'node:crypto';
 import { alive, bestDeal, salePrice, tidyCode } from '../../public/js/lib/deals.js';
 import { bad } from '../lib/http.js';
-import { int, isId, text } from '../lib/validate.js';
+import { int, isId, text, today } from '../lib/validate.js';
 
 export function createDeals(db) {
   let kept = null; // 每次算价都要看，存在内存里；改了就重取
@@ -19,24 +19,29 @@ export function createDeals(db) {
     const pids = pidsOf(b.pids ?? [], b.kind === 'set' ? 6 : 1000); if (b.kind === 'set' && pids.length < 2) throw bad('一起买至少选两样商品');
     const d = { on: b.on, name: text(b.name, '名字', 20), kind: b.kind, by: b.by, pids, event: b.event ? int(b.event, '展会', 1, Number.MAX_SAFE_INTEGER) : 0, until: until(b.until),
       need: b.kind === 'count' ? int(b.need, '满几件', 1, 99) : b.kind === 'amount' ? int(b.need, '满多少钱', 1, 1e8) : 0, value: b.by === 'off' ? int(b.value, '便宜百分之几', 1, 95) : int(b.value, '减多少钱', 1, 1e8) };
-    if (d.kind === 'amount' && d.by === 'minus' && d.value > d.need) throw bad('减的钱不能比要满的还多'); return d;
+    if (d.kind === 'amount' && d.by === 'minus' && d.value > d.need) throw bad('减的钱不能比要满的还多');
+    for (const k of ['skip', 'quiet', 'stack']) if (b[k] !== undefined && typeof b[k] !== 'boolean') throw bad('开关不正确'); d.skip = b.skip === true; return d; // skip：单件打过折的不再减
   }
   const newId = () => randomBytes(4).toString('hex');
+  /** 这场结束了、删掉了：只给这场用的优惠跟着停。展会改了日期、又开了，优惠也跟着回来 */
+  const over = (id) => { if (!id) return false; const e = db.get('SELECT status, ends_on FROM events WHERE id=?', id); return !e || e.status === 'deleted' || (!!e.ends_on && e.ends_on < today()); };
+  /** 正在生效的自动优惠 */
+  const live = () => read().list.filter((d) => d.on && alive(d) && !over(d.event));
   /** 给后台看的：每个码用了几次、一共便宜了多少 */
-  const view = () => { const s = read(), n = new Map(db.all('SELECT coupon, COUNT(*) AS n, SUM(cut) AS cut FROM coupon_uses GROUP BY coupon').map((r) => [r.coupon, r])); s.codes = s.codes.map((c) => ({ ...c, used: n.get(c.id)?.n || 0, saved: Number(n.get(c.id)?.cut || 0) })); return s; };
+  const view = () => { const s = read(), n = new Map(db.all('SELECT coupon, COUNT(*) AS n, SUM(cut) AS cut FROM coupon_uses GROUP BY coupon').map((r) => [r.coupon, r])); s.codes = s.codes.map((c) => ({ ...c, used: n.get(c.id)?.n || 0, saved: Number(n.get(c.id)?.cut || 0) })); for (const d of [...s.list, ...s.codes]) if (!alive(d) || over(d.event)) d.over = true; return s; };
   /** 能告诉顾客的部分 */
-  const shown = ({ id, kind, by, need, value, pids, event, until: t }) => ({ id, kind, by, need, value, pids, event, until: t });
+  const shown = ({ id, kind, by, need, value, pids, event, until: t, stack, skip }) => ({ id, kind, by, need, value, pids, event, until: t, ...(stack && { stack }), ...(skip && { skip }) });
   const LETTERS = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ'; // 去掉 0 O 1 I，念起来、抄起来不会错
   return {
     get: view, saleOf, shown,
     /** 这件商品现在卖多少 */
     price: (id, base) => { const x = saleOf(id); return x ? salePrice(base, x.off) : base; },
     /** 这几行一共便宜多少 */
-    best: (rows, eventId, coupon = null, alone = false) => bestDeal(rows, alone ? [] : read().list.filter((d) => d.on), eventId, Date.now(), coupon),
+    best: (rows, eventId, coupon = null, alone = false) => bestDeal(rows.map((r) => ({ ...r, sale: !!saleOf(r.productId) })), alone ? [] : read().list.filter((d) => d.on), eventId, Date.now(), coupon),
     /** 这个码现在能不能用。能用给 deal，不能用给 why：none 没有、late 过期、event 别的场次、full 用完、used 这个人用过了 */
     check(v, { eventId = 0, visitor = '' } = {}) {
       const code = tidyCode(v), c = code && read().codes.find((x) => x.code === code); if (!code) return { code: '', deal: null, why: '' };
-      if (!c || !c.on) return { code, deal: null, why: 'none' }; if (!alive(c)) return { code, deal: null, why: 'late' }; if (c.event && eventId && c.event !== eventId) return { code, deal: null, why: 'event' };
+      if (!c || !c.on) return { code, deal: null, why: 'none' }; if (!alive(c) || over(c.event)) return { code, deal: null, why: 'late' }; if (c.event && eventId && c.event !== eventId) return { code, deal: null, why: 'event' };
       if (c.limit && db.get('SELECT COUNT(*) AS n FROM coupon_uses WHERE coupon=?', c.id).n >= c.limit) return { code, deal: null, why: 'full' };
       if (c.each && visitor && db.get('SELECT COUNT(*) AS n FROM coupon_uses WHERE coupon=? AND visitor=?', c.id, visitor).n >= c.each) return { code, deal: null, why: 'used' };
       return { code, deal: c, why: '' };
@@ -46,7 +51,7 @@ export function createDeals(db) {
     /** 记下这笔订单用了哪个码；u 为空就是不用了，名额让出来 */
     use(orderId, u, cut = 0) { db.run('DELETE FROM coupon_uses WHERE order_id=?', orderId); if (u) db.run('INSERT INTO coupon_uses(order_id,coupon,code,visitor,cut,at) VALUES(?,?,?,?,?,?)', orderId, u.coupon, u.code, u.visitor || '', cut, Date.now()); },
     /** 这一场现在能用的码，印摊位二维码时选 */
-    forEvent: (id) => read().codes.filter((c) => c.on && alive(c) && (!c.event || c.event === id)).map((c) => ({ code: c.code, deal: shown(c) })),
+    forEvent: (id) => read().codes.filter((c) => c.on && alive(c) && !over(c.event) && (!c.event || c.event === id)).map((c) => ({ code: c.code, deal: shown(c) })),
     byCode: (v) => read().codes.find((x) => x.code === tidyCode(v)) || null,
     /** 新建、改一个码。code 留空就生成八位 */
     saveCode(b) {
@@ -58,9 +63,13 @@ export function createDeals(db) {
       if (i < 0) s.codes.push(c); else s.codes[i] = c; write(s); return { deals: view(), code: c };
     },
     dropCode(id) { const s = read(), c = s.codes.find((x) => x.id === id); if (!c) throw bad('这个优惠码已经被删掉了'); s.codes = s.codes.filter((x) => x !== c); write(s); return c; },
-    /** 发给顾客的：只有开着、没过期的 */
-    open: () => read().list.filter((d) => d.on && alive(d)).map(({ on, ...d }) => d),
-    strings: () => { const s = read(); return [...Object.values(s.sale).map((x) => x.text), ...s.list.map((d) => d.name)].filter(Boolean); },
+    /** 发给顾客的：只有开着、没过期、这场没结束的。设了“结算时才看到”的（quiet）不在里面 */
+    open: () => live().filter((d) => !d.quiet).map(({ on, quiet, ...d }) => d),
+    /** 这一场结算时才说的那几条 */
+    quiet: (event) => live().filter((d) => d.quiet && (!d.event || d.event === event)).map(shown),
+    /** 现场开单用：全部 */
+    till: (event) => live().filter((d) => !d.event || d.event === event).map(({ on, ...d }) => d),
+    strings: () => { const s = read(); return [...Object.values(s.sale).map((x) => x.text), ...s.list.filter((d) => !d.quiet).map((d) => d.name)].filter(Boolean); },
     /** 给这几件打折；off 为 0 是取消 */
     setSale(b) {
       const ids = pidsOf(b.ids, 1000), off = int(b.off, '便宜百分之几', 0, 95); if (!ids.length) throw bad('先选商品'); const s = read(), end = off ? until(b.until) : 0, said = text(b.text, '斜条上的字', 12);
@@ -69,7 +78,8 @@ export function createDeals(db) {
     },
     save(b) {
       const s = read(), i = b.id ? s.list.findIndex((d) => d.id === b.id) : -1; if (b.id && i < 0) throw bad('这条优惠已经被删掉了'); if (!b.id && s.list.length >= 30) throw bad('最多 30 条，先删掉不用的');
-      if (b.stack !== undefined && typeof b.stack !== 'boolean') throw bad('开关不正确'); const d = { id: b.id || newId(), ...rule(b), stack: b.stack === true }; // stack：能和优惠码一起用
+      const d = { id: b.id || newId(), ...rule(b), stack: b.stack === true, quiet: b.quiet === true }, same = (x) => JSON.stringify([x.kind, x.by, x.need, x.value, x.event, [...x.pids].sort()]);
+      if (d.on && s.list.some((x, n) => n !== i && x.on && alive(x) && same(x) === same(d))) throw bad('已经有一条一样的优惠了，改那一条就行'); // stack：能和优惠码一起用
       if (i < 0) s.list.push(d); else s.list[i] = d; write(s); return view();
     },
     drop(id) { const s = read(), d = s.list.find((x) => x.id === id); if (!d) throw bad('这条优惠已经被删掉了'); s.list = s.list.filter((x) => x !== d); write(s); return d; },

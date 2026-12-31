@@ -2,7 +2,7 @@
 import { $, html, icon, patch, raw, yuan } from '/js/lib/dom.js';
 import { store, uid } from '/js/lib/store.js';
 import { small, toast } from '/js/lib/ui.js';
-import { api, can, cents, ctx, fail, input, loadEvents, opts, popup } from '/admin/js/core.js';
+import { api, can, cents, ctx, fail, input, loadEvents, opts, popup, stand } from '/admin/js/core.js';
 import { lost, queued, sold, unsold } from '/admin/js/away.js';
 import { bestDeal } from '/js/lib/deals.js';
 import { dealText, specOf, todayText } from '/js/lib/goods.js';
@@ -14,9 +14,18 @@ let d = null, s = null, timer = 0;
 const kept = () => store.get(KEY) || {};
 /** 收款方式的一排按钮 */
 const pays = (off) => html`<div class="pays">${Object.entries(PAY).map(([k, n]) => html`<button type="button" class="btn ${k === 'other' ? 'soft' : ''}" data-pay="${k}" ${raw(off ? 'disabled' : '')}>${n}</button>`)}</div>`;
-/** 取货时问一下怎么收的。关掉窗口返回 null，不算取货 */
-export function pickPay(code, amount) {
-  return new Promise((ok) => { let v = null; const w = popup('paypop', html`<h2>${code}　收 ${yuan(amount)}</h2>${pays()}`); w.addEventListener('click', (e) => { const b = e.target.closest('[data-pay]'); if (b) { v = b.dataset.pay; w.close(); } }); w.addEventListener('close', () => ok(v)); });
+/** 抹零的几个现成数：抹到元、到 5 块、到 10 块 */
+const rounds = (v) => [...new Set([100, 500, 1000].map((k) => Math.floor(v / k) * k))].filter((x) => x > 0 && x < v);
+const chips = (v) => (rounds(v).length ? html`<div class="why">${rounds(v).map((x) => html`<button type="button" class="btn soft sm" data-to="${x}">抹零 ${yuan(x)}</button>`)}</div>` : '');
+/** 取货时问一下怎么收的，负责人以上能抹零、改实收。返回 { pay, total }，关掉窗口返回 null，不算取货 */
+export function pickPay(code, amount, ask = true) {
+  return new Promise((ok) => {
+    let v = null, got = amount; const boss = can('lead'), w = popup('paypop', html`<h2>${code}　收 <span class="got">${yuan(amount)}</span></h2>${boss ? html`${chips(amount)}<label class="f">实收，要改就填${input('v', (amount / 100).toString(), 'inputmode="decimal" maxlength="8" autocomplete="off"')}</label>` : ''}${ask ? pays() : html`<button type="button" class="btn" data-pay="">收款取货</button>`}`), f = $('[name=v]', w);
+    const set = (x) => { got = x; $('.got', w).textContent = Number.isNaN(x) ? '？' : yuan(x); };
+    f?.addEventListener('input', () => set(cents(f.value)));
+    w.addEventListener('click', (e) => { const to = e.target.closest('[data-to]'), b = e.target.closest('[data-pay]'); if (to) { set(Number(to.dataset.to)); f.value = (got / 100).toString(); } if (!b) return; if (Number.isNaN(got)) return toast('实收填一个数，例如 30 或 12.5', true); if (got > amount) return toast('实收不能比原价高', true); v = { pay: b.dataset.pay, ...(got !== amount && { total: got }) }; w.close(); });
+    w.addEventListener('close', () => ok(v)); document.activeElement?.blur?.(); // 手机上别一打开就弹键盘
+  });
 }
 const lines = () => s.goods.filter((g) => s.cart.get(g.skuId)).map((g) => ({ ...g, qty: s.cart.get(g.skuId) })), full = () => lines().reduce((n, l) => n + l.price * l.qty, 0), best = () => bestDeal(lines(), s.deals, s.event, Date.now(), s.code?.deal), coded = () => best().coded > 0, net = () => full() - best().cut, due = () => (s.total !== null && s.total <= net() ? s.total : net());
 const clear = () => { s.cart.clear(); s.total = null; s.code = null; s.key = uid(); };
@@ -61,7 +70,8 @@ async function pay(how) {
 }
 /** 抹零、便宜点。只能往低改，记录里会写原价和谁改的 */
 function cut() {
-  const w = popup('paypop', html`<h2>改总价</h2><p class="mute">现在 ${yuan(net())}。只能往低改，记录里会写是你改的。</p><form><label class="f">实收${input('v', (due() / 100).toString(), 'inputmode="decimal" maxlength="8" autocomplete="off"')}</label><button class="btn">改好了</button></form>`), f = $('form', w); f.v.select();
+  const w = popup('paypop', html`<h2>改总价</h2><p class="mute">现在 ${yuan(net())}。只能往低改，记录里会写是你改的。</p>${chips(net())}<form><label class="f">实收${input('v', (due() / 100).toString(), 'inputmode="decimal" maxlength="8" autocomplete="off"')}</label><button class="btn">改好了</button></form>`), f = $('form', w); f.v.select();
+  w.addEventListener('click', (e) => { const to = e.target.closest('[data-to]'); if (to) { s.total = Number(to.dataset.to); w.close(); draw(); } });
   f.onsubmit = (e) => { e.preventDefault(); const v = cents(f.v.value); if (Number.isNaN(v)) return toast('填一个数，例如 30 或 12.5', true); if (v > net()) return toast('不能比现在的价高', true); s.total = v; w.close(); draw(); };
 }
 /** 顾客报码，或者用扫码枪扫他的二维码：扫出来是网址也认 */
@@ -77,8 +87,8 @@ function add(id) {
 }
 async function open() {
   if (d) return; if (!ctx.events.length) await loadEvents().catch(() => {});
-  const now = todayText(), all = ctx.events.length ? ctx.events.filter((e) => !e.ended && e.status !== 'off').map((e) => ({ id: e.id, name: e.name, startsOn: e.startsOn, endsOn: e.endsOn })) : kept().events || [];
-  if (!all.length) return toast(ctx.events.length ? can('admin') ? '没有正在办的展会，先去「展会」里建一场' : '现在没有分给你的展会，找管理员' : '连上网打开一次，之后没网也能开单', true); if (ctx.events.length) store.set(KEY, { ...kept(), events: all });
+  const now = todayText(), all = ctx.events.length ? ctx.events.filter((e) => !e.ended && e.status !== 'off').map((e) => ({ id: e.id, name: e.name, startsOn: e.startsOn, endsOn: e.endsOn })) : (kept().events || []).filter((e) => !stand() || e.id === stand().event);
+  if (!all.length) return toast(ctx.events.length ? can('admin') ? '没有正在办的展会，先去「展会」里建一场' : '现在没有分给你的展会，找管理员' : '连上网打开一次，之后没网也能开单', true); if (ctx.events.length && !stand()) store.set(KEY, { ...kept(), events: all });
   const on = all.find((e) => e.startsOn && e.startsOn <= now && (e.endsOn || e.startsOn) >= now) || all.find((e) => e.id === kept().last) || all[0];
   s = { events: all, event: on.id, goods: [], deals: [], cart: new Map(), code: null, total: null, key: uid(), q: '', cat: '', busy: false, off: false, loading: true };
   d = Object.assign(document.createElement('dialog'), { className: 'till' }); d.innerHTML = '<div class="till-box"></div>'; document.body.append(d);

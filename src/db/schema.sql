@@ -140,6 +140,9 @@ CREATE TABLE IF NOT EXISTS coupon_uses (
 );
 CREATE INDEX IF NOT EXISTS ix_coupon_uses ON coupon_uses(coupon, visitor);
 
+-- 取货时抹零、少收了多少。撤回取货时靠它把原价加回来
+CREATE TABLE IF NOT EXISTS round_offs (order_id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);
+
 CREATE TABLE IF NOT EXISTS posts (
   id         TEXT    PRIMARY KEY,
   title      TEXT    NOT NULL,

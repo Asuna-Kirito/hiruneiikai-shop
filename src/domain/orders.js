@@ -128,7 +128,7 @@ export function createOrders(db, events, { pickCode = () => pad4(randomInt(10000
     const at = o ? o.event_id : body.eventId, c = couponOf(body, at, visitor, o), q = price(db, { items, eventId: at, old: o ? itemsOf(o.id) : [], maxQty, deals, oldCut: o ? cutOf(o) : 0, coupon: c.deal });
     // state：ok 用上了；short 还不够格（near 是差多少，没有就是没买到指定的商品）；other 自动的优惠更便宜；bad 用不了（why）
     const state = c.why ? 'bad' : q.coded || (c.held && q.kept) ? 'ok' : q.alone?.cut || q.kept ? 'other' : 'short', near = state === 'short' && q.alone?.short, worth = q.kept ? c.worth || 0 : q.coded;
-    return { items: q.info, changes: q.changes, total: q.total, cut: q.cut, auto: q.cut - worth, coded: worth, deal: q.deal, near: q.near, ...(c.code && { coupon: { code: c.code, state, ...(c.why && { why: c.why }), ...(c.held && { held: true }), ...(c.deal && { deal: deals.shown(c.deal) }), ...(near && { near }) } }) };
+    return { items: q.info, changes: q.changes, total: q.total, cut: q.cut, auto: q.cut - worth, coded: worth, deal: q.deal, near: q.near, ...(deals?.quiet(at).length && { here: deals.quiet(at) }), ...(c.code && { coupon: { code: c.code, state, ...(c.why && { why: c.why }), ...(c.held && { held: true }), ...(c.deal && { deal: deals.shown(c.deal) }), ...(near && { near }) } }) };
   }
   const hashOf = (body, items) => createHash('sha256').update(JSON.stringify([body.eventId, items.map((i) => [i.skuId, i.qty]).sort((a, b) => a[0] - b[0])])).digest('hex');
   /** 这个键已经下过单就返回原订单。要放在暂停接单、限流等检查之前：重试一笔已成功的订单，任何时候都该拿到结果 */
@@ -253,13 +253,15 @@ export function createOrders(db, events, { pickCode = () => pad4(randomInt(10000
     });
   }
   /** at：断网时先在店员设备上记下的取货时间，恢复后补交 */
-  const pickup = (id, version, scope = null, at = 0, who = '', pay = '') => db.tx(() => {
+  const pickup = (id, version, scope = null, at = 0, who = '', pay = '', { total, boss = true } = {}) => db.tx(() => {
     const o = inScope(id, scope);
     mustPending(o);
     mustVersion(o, version); // 顾客刚改过单时，不让店员按旧内容核销
-    const now = Date.now(), when = madeAt(at, now, o.created_at), how = payOf(pay);
+    const now = Date.now(), when = madeAt(at, now, o.created_at), how = payOf(pay), got = total ?? o.total_amount, less = o.total_amount - got;
+    if (!Number.isSafeInteger(got) || got < 0 || less < 0) throw bad('实收要在 0 和原价之间'); if (less && !boss) throw bad('改实收要场次负责人以上');
+    if (less) { db.run('DELETE FROM round_offs WHERE order_id=?', id); db.run('INSERT INTO round_offs(order_id,amount) VALUES(?,?)', id, less); db.run('UPDATE orders SET total_amount=? WHERE id=?', got, id); } // 记下少收了多少，撤回取货时加回去
     db.run("UPDATE orders SET status='picked_up', picked_up_at=?, pay=?, updated_at=?, version=version+1 WHERE id=?", when, how, now, id);
-    log(id, who, '收款取货', yuan(o.total_amount) + (how && `，${PAY[how]}`) + (when === now ? '' : '，断网时记下，后来补交'), when);
+    log(id, who, '收款取货', yuan(got) + (less ? `，原价 ${yuan(o.total_amount)}，少收 ${yuan(less)}` : '') + (how && `，${PAY[how]}`) + (when === now ? '' : '，断网时记下，后来补交'), when);
     return view(byId(id));
   });
   /** 误点“已取件”时撤回；原码若已被新订单占用则换一个新码 */
@@ -272,6 +274,7 @@ export function createOrders(db, events, { pickCode = () => pad4(randomInt(10000
       db.run("UPDATE orders SET status='cancelled', picked_up_at=NULL, cancelled_at=?, cancel_by='admin', updated_at=?, version=version+1 WHERE id=?", now, now, id); log(id, who, '撤销开单', `${yuan(o.total_amount)}，库存已退回`);
       return { order: view(byId(id)), codeChanged: false, voided: true };
     }
+    const less = db.get('SELECT amount FROM round_offs WHERE order_id=?', id)?.amount; if (less) { db.run('UPDATE orders SET total_amount=total_amount+? WHERE id=?', less, id); db.run('DELETE FROM round_offs WHERE order_id=?', id); }
     const taken = db.get("SELECT 1 FROM orders WHERE event_id=? AND pickup_code=? AND status='pending'", o.event_id, o.pickup_code);
     db.run("UPDATE orders SET status='pending', picked_up_at=NULL, pay='', archived_at=0, pending_since=?, pickup_code=?, updated_at=?, version=version+1 WHERE id=?",
       Date.now(), taken ? newPickupCode(o.event_id) : o.pickup_code, Date.now(), id);
@@ -292,7 +295,7 @@ export function createOrders(db, events, { pickCode = () => pad4(randomInt(10000
   const archiveAll = (event, scope = null) => Number(db.run(`UPDATE orders SET archived_at=? WHERE ${DONE} AND archived_at=0${isId(event) ? ' AND event_id=' + event : ''}${scope ? ` AND event_id IN (${scope.map(Number).join(',') || '-1'})` : ''}`, Date.now()).changes);
   /** 结束满几天的自动归档。0 = 不自动 */
   const autoArchive = (days, now = Date.now()) => (days ? Number(db.run(`UPDATE orders SET archived_at=? WHERE id IN (SELECT id FROM orders INDEXED BY ix_orders_shelf WHERE ${DONE} AND archived_at=0 AND updated_at<? LIMIT 500)`, now, now - days * 864e5).changes) : 0);
-  const wipe = (id) => { db.run('DELETE FROM order_items WHERE order_id=?', id); db.run('DELETE FROM order_log WHERE order_id=?', id); db.run('DELETE FROM orders WHERE id=?', id); };
+  const wipe = (id) => { db.run('DELETE FROM round_offs WHERE order_id=?', id); db.run('DELETE FROM order_items WHERE order_id=?', id); db.run('DELETE FROM order_log WHERE order_id=?', id); db.run('DELETE FROM orders WHERE id=?', id); };
   /** 彻底删掉记录，测试单用。待取的不能删，先取消 */
   const remove = (ids) => db.tx(() => ids200(ids).map(byId).map((o) => { if (o.status === 'pending') throw new HttpError(409, 'STILL_PENDING', `${o.pickup_code} 还没取，先取消再删`); const v = view(o); wipe(o.id); db.run('DELETE FROM coupon_uses WHERE order_id=?', o.id); return v; }));
   /** 定时整理做到哪了：这之前的都弄好了，下次只看新的，不用每十分钟把全部订单翻一遍。每天、每次重启都从头核对一次，服务器时间调过也不会漏 */

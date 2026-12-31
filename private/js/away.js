@@ -9,7 +9,7 @@ const KEY = 'away', FRESH = 2 * 60000;
 const blank = () => ({ me: null, site: {}, at: 0, orders: [], queue: [], sales: [] });
 export const read = () => { const a = store.get(KEY); return a && Array.isArray(a.orders) && Array.isArray(a.queue) ? { ...a, sales: Array.isArray(a.sales) ? a.sales : [] } : blank(); };
 const write = (a) => store.set(KEY, a);
-export const forget = () => { store.del(KEY); store.del('till'); navigator.serviceWorker?.controller?.postMessage({ clear: 'admin' }); };
+export const forget = () => { store.del('stand'); store.del(KEY); store.del('till'); navigator.serviceWorker?.controller?.postMessage({ clear: 'admin' }); };
 export const queued = () => { const a = read(); return a.queue.length + a.sales.length; };
 /** 连不上服务器（没信号、服务器没应答），和“服务器说不行”是两回事 */
 export const lost = (e) => e?.code === 'NETWORK' || e?.status >= 502;
@@ -30,7 +30,7 @@ export function search({ q = '', event = '' }) {
   const left = a.orders.filter((o) => !done.has(o.id) && (!event || o.event.id === Number(event)));
   return { at: a.at, left: left.length, rows: left.filter((o) => !k || o.pickupCode === k || (!/^\d{4}$/.test(k) && (o.orderNo.includes(k) || o.customerLabel.toUpperCase().includes(k)))) };
 }
-export function note(o, pay = '') { const a = read(); if (!a.queue.some((x) => x.id === o.id)) a.queue.push({ id: o.id, version: o.version, code: o.pickupCode, at: Date.now(), pay }); write(a); }
+export function note(o, pay = '', total) { const a = read(); if (!a.queue.some((x) => x.id === o.id)) a.queue.push({ id: o.id, version: o.version, code: o.pickupCode, at: Date.now(), pay, ...(total !== undefined && { total }) }); write(a); }
 /** 现场开的单。返回有没有真的存进这台设备 */
 export function sold(x) { const old = read(), a = old.me?.id === ctx.me.id ? old : { ...blank(), me: ctx.me }; if (!a.sales.some((y) => y.idempotencyKey === x.idempotencyKey)) a.sales.push(x); return write(a); }
 /** 还没补交的能撤；已经交上去的返回 false */
@@ -54,7 +54,7 @@ export async function flush() {
       unsold(x.idempotencyKey);
     }
     for (const x of cut ? [] : todo) {
-      try { await api('POST', `/api/admin/orders/${x.id}/pickup`, { version: x.version, at: x.at, ...(x.pay && { pay: x.pay }) }); ok++; } catch (e) {
+      try { await api('POST', `/api/admin/orders/${x.id}/pickup`, { version: x.version, at: x.at, ...(x.pay && { pay: x.pay }), ...(x.total !== undefined && { total: x.total }) }); ok++; } catch (e) {
         if (lost(e) || e.status === 429 || e.status === 401) break; // 又断了，剩下的下次接着交
         if (e.now === 'picked_up') ok++; else bad.push(`${x.code}　${when(x.at).slice(5)}　${e.message}`); // 已经是取货状态：上次其实交成功了，只是没收到回应
       }

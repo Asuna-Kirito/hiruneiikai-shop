@@ -18,10 +18,16 @@ export async function save(url, body) {
 export const fail = (e) => toast(e.message, true);
 export const ctx = { me: null, site: {}, events: [], pending: 0, feedback: 0, menu() {} };
 export const RANK = { staff: 1, lead: 2, admin: 3, super: 4 };
-export const can = (role) => RANK[ctx.me?.role] >= RANK[role];
+/** 摊主模式：管理员临时当场次负责人用，只看选好的那一场。只是换个界面，账号、权限、操作记录都还是自己的。记在这台设备上 */
+export const stand = () => { const s = store.get('stand'); return s && RANK[ctx.me?.role] >= RANK.admin && s.who === ctx.me.id ? s : null; };
+export const can = (role) => (stand() ? RANK.lead : RANK[ctx.me?.role]) >= RANK[role];
 export const view = $('#view');
 export const route = () => { const [, a = 'orders', b = ''] = location.hash.replace(/^#/, '').split('/'); return { a, b }; };
-export async function loadEvents() { ctx.events = (await api('GET', '/api/admin/events')).events; return ctx.events; }
+export async function loadEvents() {
+  const l = (await api('GET', '/api/admin/events')).events, s = stand(); ctx.events = s ? l.filter((e) => e.id === s.event) : l;
+  if (s && !ctx.events.some((e) => !e.ended)) { store.del('stand'); store.set('standOver', s.name); location.hash = '#/orders'; location.reload(); } // 那一场结束了、删了：自己切回来
+  return ctx.events;
+}
 
 /* ---------- 时间：一律按北京时间 ---------- */
 export const DAY = 864e5, today = () => Math.floor((Date.now() + 288e5) / DAY) * DAY - 288e5;

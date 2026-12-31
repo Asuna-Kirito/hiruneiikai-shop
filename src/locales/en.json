@@ -314,5 +314,8 @@
  "试得太多了，过会儿再试": "Too many tries. Try again later",
  "优惠码带上了，结算时自动减": "Code added. It applies at checkout",
  "现在的优惠更划算，优惠码没用掉": "The current offer is better, so your code is saved",
- "这个优惠码只能用在指定商品上": "This code only works on selected items"
+ "这个优惠码只能用在指定商品上": "This code only works on selected items",
+ "本场优惠": "Offers at this event",
+ "已减 {m}": "{m} off",
+ "每件": "each"
 }

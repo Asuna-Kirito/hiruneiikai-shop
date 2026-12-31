@@ -1,6 +1,6 @@
 /* 购物车。电脑上是商品右边的一张卡片，和第一排商品对齐，可以收起；手机上是底部一条，点开往上展开。空的时候也在 */
 import { dealText, soldAt, soldOut, specOf } from '/js/lib/goods.js';
-import { bestDeal } from '/js/lib/deals.js';
+import { alive, bestDeal } from '/js/lib/deals.js';
 import { $, html, icon, patch, put, raw, yuan } from '/js/lib/dom.js';
 import { store } from '/js/lib/store.js';
 import { api } from '/js/lib/api.js';
@@ -29,17 +29,20 @@ export function lines() {
   });
 }
 const sum = () => lines().reduce((n, l) => n + (l.bad ? 0 : l.sub), 0);
-/** 这单的优惠：{ cut 一共减多少, auto 自动优惠减的, coded 优惠码减的, deal 哪条自动优惠, code 码是什么优惠, near 差一点就够的 }。服务器刚算过、数量没变就用它的；刚改了数量先在本机算，规则是同一份 */
-export function saving() {
-  const it = active().items, same = quote && quote.cut !== undefined && quote.items.length === it.length && quote.items.every((q) => it.some((i) => i.skuId === q.skuId && i.qty === q.qty)), find = (id) => (S.deals || []).find((d) => d.id === id);
+/** 这单的优惠：{ cut 一共减多少, auto 自动优惠减的, coded 优惠码减的, deal 哪条自动优惠, code 码是什么优惠, near 差一点就够的 }。服务器刚算过、数量没变就用它的；刚改了数量先在本机算，规则是同一份。
+    有“结算时才看到”的优惠时，购物车里先不提（按公开的优惠算），full 是结算页用的 */
+export function saving(full = false) {
+  const it = active().items, same = quote && quote.cut !== undefined && quote.items.length === it.length && quote.items.every((q) => it.some((i) => i.skuId === q.skuId && i.qty === q.qty)), all = [...(S.deals || []), ...(quote?.here || [])], find = (id) => all.find((d) => d.id === id);
   const cp = coupon(), mine = cp?.deal && cp.state !== 'bad' ? cp.deal : null;
-  if (same && (quote.coupon?.code || '') === codeNow()) return { cut: quote.cut, auto: quote.auto, coded: quote.coded, code: quote.coupon?.deal, deal: find(quote.deal), near: quote.near && find(quote.near.deal) && { ...quote.near, deal: find(quote.near.deal) } };
+  if (same && (full || !quote.here || getEditing()) && (quote.coupon?.code || '') === codeNow()) return { cut: quote.cut, auto: quote.auto, coded: quote.coded, code: quote.coupon?.deal, deal: find(quote.deal), near: quote.near && find(quote.near.deal) && { ...quote.near, deal: find(quote.near.deal) } };
   if (getEditing()) return { cut: 0, auto: 0, coded: 0 }; // 改单时可能还留着原来的优惠，等服务器算
-  return { ...bestDeal(lines().filter((l) => !l.bad).map((l) => ({ productId: l.productId, price: l.now, qty: l.qty })), S.deals, S.event, Date.now(), mine), code: mine };
+  return { ...bestDeal(lines().filter((l) => !l.bad).map((l) => ({ productId: l.productId, price: l.now, qty: l.qty, sale: !!product(l.productId)?.sale })), full ? all : S.deals, S.event, Date.now(), mine), code: mine };
 }
 /** 还差一点的提醒 */
 export const nearText = (x) => { const d = dealText(x.deal), more = (x.ids || []).map(product), names = more.every((p) => p && soldAt(p, S.event) && !soldOut(p, S.event)) ? more.map((p) => tx(p.name)).join('、') : ''; /* 缺的那样这场没卖、卖完了，就不提 */ return x.n ? t('再加 {n} 件，{d}', { n: x.n, d }) : x.money ? t('再买 {m}，{d}', { m: yuan(x.money), d }) : names ? t('加上{names}，{d}', { names, d }) : ''; };
-export const total = () => sum() - Math.min(sum(), saving().cut);
+export const total = (full = false) => sum() - Math.min(sum(), saving(full).cut);
+/** 这场的全部优惠，结算页列出来 */
+export const dealsAtPay = () => [...(S.deals || []).filter((d) => alive(d)), ...(quote?.here || [])].filter((d) => !d.event || d.event === S.event);
 const paused = () => !getEditing() && (!conf.site.acceptingOrders || event()?.accepting === false);
 export const blocked = () => lines().some((l) => l.bad) || paused();
 

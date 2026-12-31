@@ -60,8 +60,10 @@ addEventListener('storage', (e) => { // 多个标签页同步
   if (lock.busy || !['carts', 'editing', 'orders', 'coupon', null].includes(e.key)) return;
   dropQuote(); changed(); if (['orders', 'order', 'checkout'].includes(route().a)) show();
 });
+/** 只在结算时才说的优惠不在商品数据里，改了也看不出来：手上有东西就再问一次价 */
+const ask1 = () => { if (count() && !lock.busy) loadQuote(); };
 live({
-  catalog: () => load(), site,
+  catalog: () => load().then(ask1), site,
   stock(d) {
     const hit = patchStock(S.products, d);
     if (!hit.length) return;
@@ -70,7 +72,7 @@ live({
     if (hit.some((p) => isAt('p', String(p.id)))) show();
     if (!lock.busy && active().items.some((i) => hit.some((p) => p.id === i.productId))) loadQuote();
   },
-  resume() { recover(); syncMine(); },
+  resume() { recover(); syncMine(); ask1(); },
   async order(keys) {
     const back = getGone().find((x) => keys.includes(x.watchKey));
     if (back && !lock.busy) return void syncGone(back).catch(() => {});
