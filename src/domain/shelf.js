@@ -45,13 +45,13 @@ export function createShelf(db) {
       if (!isPlace(String(place))) throw bad('不知道是哪一场');
       const s = read();
       if (ids === null) delete s.lines[place];
-      else { if (!Array.isArray(ids) || ids.length > 5000 || !ids.every(isId)) throw bad('排序数据不正确'); s.lines[place] = [...new Set(ids)]; }
+      else { if (!Array.isArray(ids) || ids.length > 5000 || !ids.every(isId)) throw bad('排序数据不正确'); s.lines[place] = [...new Set(ids)]; if (s.stars[place]) { const at = new Map(ids.map((id, i) => [id, i])); s.stars[place].sort((a, b) => (at.get(a) ?? 1e9) - (at.get(b) ?? 1e9)); } } // 主推的几件之间，也照拖的顺序
       write(s); return read();
     },
-    /** 主推：每一场最多三件，永远排最前 */
+    /** 主推：几件都行，永远排最前 */
     star(place, id, on) {
       if (!isPlace(String(place)) || !isId(id) || typeof on !== 'boolean') throw bad('主推不正确'); const s = read(), l = (s.stars[place] || []).filter((x) => x !== id);
-      if (on) { if (l.length >= 3) throw bad('一场最多主推三件，先取消一件'); l.push(id); } if (l.length) s.stars[place] = l; else delete s.stars[place]; write(s); return read();
+      if (on) { l.push(id); } if (l.length) s.stars[place] = l; else delete s.stars[place]; write(s); return read();
     },
     /** 这一场的主推，印在摊位海报上 */
     starsOf: (place) => read().stars[place] || [],

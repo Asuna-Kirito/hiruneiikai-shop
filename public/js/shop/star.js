@@ -53,7 +53,7 @@ function paint(c, dt) {
   g.globalAlpha = 1;
 }
 const moving = () => !document.hidden && [...cards.values()].some((c) => c.on);
-function frame(t) { raf = 0; const dt = Math.min(.05, (t - last) / 1000); if (dt >= .015) { last = t; for (const [el, c] of cards) if (c.on && el.isConnected && c.w) paint(c, dt); } wake(); }
+function frame(t) { raf = 0; const dt = Math.min(.05, (t - last) / 1000); if (dt >= ([...cards.values()].filter((c) => c.on).length > 4 ? .03 : .015)) { last = t; /* 屏幕上同时有好多件主推：画得省一点，不卡手机 */ for (const [el, c] of cards) if (c.on && el.isConnected && c.w) paint(c, dt); } wake(); }
 function wake() { if (!raf && moving()) raf = requestAnimationFrame(frame); }
 document.addEventListener('visibilitychange', wake);
 document.addEventListener('pointermove', (e) => { if (e.pointerType !== 'mouse') return; for (const [el] of cards) { const r = el.getBoundingClientRect(), x = (e.clientX - r.left) / r.width - .5, y = (e.clientY - r.top) / r.height - .5, on = Math.abs(x) < .5 && Math.abs(y) < .5; el.style.setProperty('--rx', on ? `${(-y * 11).toFixed(1)}deg` : '0deg'); el.style.setProperty('--ry', on ? `${(x * 13).toFixed(1)}deg` : '0deg'); } }, { passive: true });

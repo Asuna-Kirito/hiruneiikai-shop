@@ -280,3 +280,4 @@ dd { margin: 0; } .f select { display: block; width: 100%; min-height: 46px; pad
 .kvs.tall { max-height: min(460px, 60vh); overflow-y: auto; overscroll-behavior: auto; scrollbar-width: thin; padding-right: 8px; } .kvs.tall:focus-visible { outline: 2px solid var(--blue); }
 .soon-t { margin-right: 8px; padding: 1px 8px; background: var(--gold); color: var(--ink); font-style: normal; font-size: 12px; }
 @media (max-width: 560px) { .two:has([type=datetime-local]) { grid-template-columns: minmax(0, 1fr); } }
+[data-held] { overflow-anchor: none; } .lift { transition: none !important; will-change: transform; } /* 拖着的时候浏览器别自作主张调滚动位置 */
