@@ -26,6 +26,12 @@ export function adminOrderRoutes({ r, orders, events, reader, live, settings, ca
     const id = Number(params.event), e = events.get(id); if (req.user.events && !req.user.events.includes(id)) throw new HttpError(404, 'EVENT_NOT_FOUND', '展会不存在或已被删除');
     return { event: { id, name: e.name, ended: e.ended }, deals: deals.open().filter((d) => !d.event || d.event === id), goods: catalog.list({ admin: true }).filter((p) => p.status === 'on').flatMap((p) => p.skus.filter((k) => p.at[id] && k.id in p.at[id]).map((k) => ({ skuId: k.id, productId: p.id, name: p.name, spec: k.specName, category: p.category, price: deals.price(p.id, k.price), image: k.image || p.images[0] || '', stock: p.at[id][k.id] }))) };
   }, 'staff');
+  /** 开单时顾客报了优惠码：看能不能用 */
+  r.add('POST', '/api/admin/booth/:event/code', async ({ req, params }) => {
+    const id = Number(params.event); events.get(id); if (req.user.events && !req.user.events.includes(id)) throw new HttpError(404, 'EVENT_NOT_FOUND', '展会不存在或已被删除');
+    limiter.take('till-code:' + req.user.id, 60, 60000); const c = deals.check((await readJson(req)).code, { eventId: id });
+    if (!c.deal) throw bad({ none: '没有这个优惠码', late: '这个码过期了', event: '这个码不能在这场用', full: '这个码已经用完了' }[c.why] || '填一下优惠码'); return { code: c.code, deal: deals.shown(c.deal) };
+  }, 'staff');
   r.add('POST', '/api/admin/booth', async ({ req }) => {
     const out = orders.sell(await readJson(req), { scope: req.user.events, boss: req.user.role !== 'staff', who: whoIs(req.user) });
     if (!out.replayed) { live.orderChanged(out.order); if (out.over.length) audit(req, '现场超卖', out.over.map((x) => `${x.name} ${x.spec}×${x.qty}`).join('、')); } return { ...out, order: trim(req.user, out.order) };

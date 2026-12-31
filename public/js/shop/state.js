@@ -5,6 +5,7 @@ import { conf } from '/js/lib/site.js';
 import { toast } from '/js/lib/ui.js';
 import { online, soldAt, stockAt } from '/js/lib/goods.js';
 import { t } from '/js/lib/i18n.js';
+import { tidyCode } from '/js/lib/deals.js';
 
 /* sure：手上的展会列表是不是刚从服务器来的。页面从本机缓存秒开时带的是上次的，核对完之前不能据此替顾客改选展会 */
 /* sure：手上的商品、展会是不是最新的。有离线脚本在管的页面，可能是本机存的旧页，要等核对完。
@@ -19,11 +20,13 @@ S.mode = modeOf();
 export const keepFilter = () => { try { sessionStorage.shop = JSON.stringify({ mode: S.mode, q: S.q, cat: S.cat, sort: S.sort, page: S.page }); } catch {} }; // 去主页再回来，筛选还在
 S.event = Number(store.get('event', 0)) || 0;
 
-/* 网址参数：?k= 摊位码，?e= 展会。记下来后从网址里去掉 */
+/* 网址参数：?k= 摊位码，?e= 展会，?code= 优惠码。记下来后从网址里去掉 */
 const url = new URLSearchParams(location.search);
 if (typeof store.get('booth', '') !== 'string') store.del('booth'); // 后台的开单页有一版把商品存进了这里，会让下单一直失败：发现了就清掉
 if (url.get('k')) store.set('booth', url.get('k').slice(0, 40));
 if (/^\d+$/.test(url.get('e') || '')) { S.event = Number(url.get('e')); store.set('event', S.event); }
+S.scan = url.get('code') ? tidyCode(url.get('code')) : ''; // 扫优惠码进来的：先带上，连上服务器再核对
+if (S.scan) store.set('coupon', S.scan);
 if (location.search) history.replaceState(history.state, '', location.pathname + location.hash);
 
 export const event = (id = S.event) => S.events.find((e) => e.id === id);

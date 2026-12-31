@@ -129,6 +129,17 @@ CREATE TABLE IF NOT EXISTS order_log (
 CREATE INDEX IF NOT EXISTS ix_order_log ON order_log(order_id, id);
 
 -- 公告。正文是编辑器的结构化内容（JSON），不存 HTML
+-- 哪笔订单用了哪个优惠码。启动时没有就自动建，不用升版本号，退回旧版也不碍事。取消订单就删掉这一行，名额让出来
+CREATE TABLE IF NOT EXISTS coupon_uses (
+  order_id INTEGER PRIMARY KEY,
+  coupon   TEXT    NOT NULL,                               -- 优惠码的编号，改了码的字也还是它
+  code     TEXT    NOT NULL,                               -- 当时用的码
+  visitor  TEXT    NOT NULL DEFAULT '',                    -- 每人限用几次靠它，订单过了保存期就抹掉
+  cut      INTEGER NOT NULL DEFAULT 0,
+  at       INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_coupon_uses ON coupon_uses(coupon, visitor);
+
 CREATE TABLE IF NOT EXISTS posts (
   id         TEXT    PRIMARY KEY,
   title      TEXT    NOT NULL,

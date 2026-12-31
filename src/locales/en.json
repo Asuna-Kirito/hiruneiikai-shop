@@ -268,6 +268,7 @@
  "#ORDER_NOT_FOUND": "No matching order. Please check the details",
  "#PRODUCT_NOT_FOUND": "This item is no longer available",
  "#SKU_NOT_FOUND": "This option is no longer available",
+ "#COUPON_BAD": "This code cannot be used. Check the new total",
  "#PRICE_CHANGED": "The price changed. Please check it before ordering",
  "#RATE_LIMITED": "Too many tries. Please wait a moment",
  "#TOO_MANY_PENDING": "You have too many orders waiting. Pick one up or cancel one first",
@@ -302,5 +303,16 @@
  "优惠": "Discount",
  "再加 {n} 件，{d}": "Add {n} more: {d}",
  "再买 {m}，{d}": "Spend {m} more: {d}",
- "加上{names}，{d}": "Add {names}: {d}"
+ "加上{names}，{d}": "Add {names}: {d}",
+ "整单": "Whole order",
+ "优惠码": "Code",
+ "没有这个优惠码": "No such code",
+ "优惠码过期了": "This code has expired",
+ "优惠码已经用完了": "This code has been used up",
+ "这个优惠码不能在这场用": "This code is for another event",
+ "这个优惠码你已经用过了": "You have already used this code",
+ "试得太多了，过会儿再试": "Too many tries. Try again later",
+ "优惠码带上了，结算时自动减": "Code added. It applies at checkout",
+ "现在的优惠更划算，优惠码没用掉": "The current offer is better, so your code is saved",
+ "这个优惠码只能用在指定商品上": "This code only works on selected items"
 }

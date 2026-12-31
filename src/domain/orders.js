@@ -45,11 +45,11 @@ export function createOrders(db, events, { pickCode = () => pad4(randomInt(10000
   const cutOf = (o, items = itemsOf(o.id)) => Math.max(0, items.reduce((n, l) => n + l.price * l.qty, 0) - o.total_amount);
   /** 给顾客看的邮箱打码：拿着订单号的人不一定是本人 */
   const view = (o, { full = false } = {}) => {
-    const e = eventOf(o.event_id), items = itemsOf(o.id), cut = items.length ? cutOf(o, items) : 0;
+    const e = eventOf(o.event_id), items = itemsOf(o.id), cut = items.length ? cutOf(o, items) : 0, code = cut > 0 && db.get('SELECT code FROM coupon_uses WHERE order_id=?', o.id)?.code;
     return {
       id: o.id, orderNo: o.order_no, pickupCode: o.pickup_code, watchKey: o.watch_key, customerLabel: o.customer_label, email: full ? o.email : maskEmail(o.email),
       event: e ? (({ id, name, city, place, booth, hours, startsOn, endsOn, days }) => ({ id, name, city, place, booth, hours, startsOn, endsOn, ...(days.length && { days }) }))(eventView(e)) : null, holdUntil: holdUntil(o, e),
-      items: items.map(({ held, ...i }) => i), totalAmount: o.total_amount, ...(cut > 0 && { cut }), status: o.status, version: o.version,
+      items: items.map(({ held, ...i }) => i), totalAmount: o.total_amount, ...(cut > 0 && { cut }), ...(code && { code }), status: o.status, version: o.version,
       cancelBy: o.cancel_by, note: o.note, createdAt: o.created_at, updatedAt: o.updated_at, pickedUpAt: o.picked_up_at, cancelledAt: o.cancelled_at, archivedAt: o.archived_at, ...(o.via && { via: o.via }), ...(o.pay && { pay: o.pay }),
     };
   };
@@ -112,11 +112,23 @@ export function createOrders(db, events, { pickCode = () => pad4(randomInt(10000
   };
 
   /* ---------- 访客操作 ---------- */
-  function quote(body, maxQty) {
+  /** 这笔要用的优惠码：改单时原来用着的接着用，否则看顾客给的 */
+  const NONE = { code: '', deal: null, why: '' };
+  function couponOf(body, eventId, visitor, o = null) {
+    const h = o && deals?.held(o.id); if (h) return { ...h, why: '', held: true };
+    const c = deals && typeof body.code === 'string' ? deals.check(body.code, { eventId, visitor }) : NONE; return { ...c, coupon: c.deal?.id, visitor };
+  }
+  /** 码用上了就记一笔，没用上就让出名额 */
+  const settle = (id, c, q) => { if (deals) deals.use(id, c.coupon && (q.coded || (c.held && q.kept)) ? c : null, q.kept ? c.worth : q.coded); };
+  /** 记录里写这单便宜在哪 */
+  const saidCut = (c, q) => [q.cut > q.coded && `优惠 ${yuan(q.cut - q.coded)}`, q.coded > 0 && `优惠码 ${c.code} ${yuan(q.coded)}`].filter(Boolean).join('，');
+  function quote(body, maxQty, visitor = '') {
     const items = parseItems(body.items), o = body.orderNo ? mine(body.orderNo, body.pickupCode) : null;
     if (!o && !isId(body.eventId)) throw bad('还没选展会');
-    const q = price(db, { items, eventId: o ? o.event_id : body.eventId, old: o ? itemsOf(o.id) : [], maxQty, deals, oldCut: o ? cutOf(o) : 0 });
-    return { items: q.info, changes: q.changes, total: q.total, cut: q.cut, deal: q.deal, near: q.near };
+    const at = o ? o.event_id : body.eventId, c = couponOf(body, at, visitor, o), q = price(db, { items, eventId: at, old: o ? itemsOf(o.id) : [], maxQty, deals, oldCut: o ? cutOf(o) : 0, coupon: c.deal });
+    // state：ok 用上了；short 还不够格（near 是差多少，没有就是没买到指定的商品）；other 自动的优惠更便宜；bad 用不了（why）
+    const state = c.why ? 'bad' : q.coded || (c.held && q.kept) ? 'ok' : q.alone?.cut || q.kept ? 'other' : 'short', near = state === 'short' && q.alone?.short, worth = q.kept ? c.worth || 0 : q.coded;
+    return { items: q.info, changes: q.changes, total: q.total, cut: q.cut, auto: q.cut - worth, coded: worth, deal: q.deal, near: q.near, ...(c.code && { coupon: { code: c.code, state, ...(c.why && { why: c.why }), ...(c.held && { held: true }), ...(c.deal && { deal: deals.shown(c.deal) }), ...(near && { near }) } }) };
   }
   const hashOf = (body, items) => createHash('sha256').update(JSON.stringify([body.eventId, items.map((i) => [i.skuId, i.qty]).sort((a, b) => a[0] - b[0])])).digest('hex');
   /** 这个键已经下过单就返回原订单。要放在暂停接单、限流等检查之前：重试一笔已成功的订单，任何时候都该拿到结果 */
@@ -140,15 +152,15 @@ export function createOrders(db, events, { pickCode = () => pad4(randomInt(10000
       if (maxPending && visitorId && pending('visitor_id', visitorId) >= maxPending) throw new HttpError(429, 'TOO_MANY_PENDING', `最多同时有 ${maxPending} 笔待取订单，先取货或取消`);
       if (maxPerIp && ipTag && pending('ip_tag', ipTag) >= maxPerIp) throw new HttpError(429, 'TOO_MANY_PENDING', '这个网络的待取订单太多了，请找摊主');
       if (pending('event_id', e.id) >= MAX_PENDING) throw new HttpError(503, 'CODE_EXHAUSTED', '待取订单已满，请找摊主');
-      const q = price(db, { items, eventId: e.id, maxQty, deals });
-      assertOk(q, body.seen);
+      const c = couponOf(body, e.id, visitorId), q = price(db, { items, eventId: e.id, maxQty, deals, coupon: c.deal });
+      assertOk(q, body.seen, c.why);
       const now = Date.now();
       const id = Number(db.run(
         `INSERT INTO orders(order_no,event_id,pickup_code,watch_key,visitor_id,ip_tag,customer_label,email,total_amount,idempotency_key,request_hash,lang,created_at,updated_at)
          VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
         newOrderNo(), e.id, newPickupCode(e.id), rand(16), visitorId, ipTag, label, mail, q.total, body.idempotencyKey, hashOf(body, items), langOf(body.lang), now, now).lastInsertRowid);
-      writeItems(id, e.id, q);
-      log(id, '顾客', '下单', `${brief(id)}，${q.cut ? `优惠 ${yuan(q.cut)}，` : ''}${yuan(q.total)}`, now);
+      writeItems(id, e.id, q); settle(id, c, q);
+      log(id, '顾客', '下单', `${brief(id)}，${q.cut ? saidCut(c, q) + '，' : ''}${yuan(q.total)}`, now);
       return { order: view(byId(id)), replayed: false };
     });
   }
@@ -160,12 +172,12 @@ export function createOrders(db, events, { pickCode = () => pad4(randomInt(10000
       const o = mine(orderNo, body.pickupCode);
       mustPending(o);
       mustVersion(o, body.version);
-      const q = price(db, { items, eventId: o.event_id, old: itemsOf(o.id), maxQty, deals, oldCut: cutOf(o) });
-      assertOk(q, body.seen);
+      const c = couponOf(body, o.event_id, o.visitor_id, o), q = price(db, { items, eventId: o.event_id, old: itemsOf(o.id), maxQty, deals, oldCut: cutOf(o), coupon: c.deal });
+      assertOk(q, body.seen, c.why);
       db.run('DELETE FROM order_items WHERE order_id=?', o.id);
-      writeItems(o.id, o.event_id, q);
+      writeItems(o.id, o.event_id, q); settle(o.id, c, q);
       db.run('UPDATE orders SET customer_label=?, email=?, total_amount=?, version=version+1, updated_at=? WHERE id=?', label, mail ?? o.email, q.total, Date.now(), o.id);
-      log(o.id, '顾客', '改单', `${brief(o.id)}，${yuan(o.total_amount)}→${yuan(q.total)}`);
+      log(o.id, '顾客', '改单', `${brief(o.id)}，${q.coded && !c.held ? `优惠码 ${c.code}，` : ''}${yuan(o.total_amount)}→${yuan(q.total)}`);
       return view(byId(o.id));
     });
   }
@@ -174,7 +186,7 @@ export function createOrders(db, events, { pickCode = () => pad4(randomInt(10000
     mustPending(o);
     const back = new Map();
     for (const l of itemsOf(o.id)) if (l.held) back.set(l.skuId, (back.get(l.skuId) || 0) - l.qty);
-    moveStock(o.event_id, back);
+    moveStock(o.event_id, back); deals?.use(o.id, null);
     const now = Date.now();
     db.run("UPDATE orders SET status='cancelled', cancelled_at=?, cancel_by=?, note=?, updated_at=?, version=version+1 WHERE id=?", now, by, note, now, o.id);
     log(o.id, who || (by === 'customer' ? '顾客' : '系统'), by === 'expired' ? '超时取消' : '取消', note);
@@ -202,6 +214,7 @@ export function createOrders(db, events, { pickCode = () => pad4(randomInt(10000
     log(o.id, who, '拿掉缺货', told);
     if (!left.length) return cancelRow(o, 'admin', told, who);
     const worth = (l) => l.reduce((n, x) => n + x.price * x.qty, 0), cut = worth(all) ? Math.round(cutOf(o, all) * worth(left) / worth(all) / 10) * 10 : 0; // 是我们没货，不是顾客不要：优惠按剩下的比例留着
+    const was = cutOf(o, all), u = was > 0 && db.get('SELECT cut FROM coupon_uses WHERE order_id=?', o.id); if (u) db.run('UPDATE coupon_uses SET cut=? WHERE order_id=?', Math.min(cut, Math.round(u.cut * cut / was / 10) * 10), o.id);
     db.run('UPDATE orders SET total_amount=?, note=?, version=version+1, updated_at=? WHERE id=?', Math.max(0, worth(left) - cut), [o.note, told].filter(Boolean).join('\n').slice(-600), Date.now(), o.id);
     return view(byId(o.id));
   });
@@ -216,8 +229,10 @@ export function createOrders(db, events, { pickCode = () => pad4(randomInt(10000
       const dup = replay(b); if (dup) return { ...dup, over: [] };
       const e = events.get(b.eventId), over = [], notes = [], now = Date.now(), at = late ? madeAt(b.at, now) : now; if (scope && !scope.includes(e.id)) throw new HttpError(404, 'EVENT_NOT_FOUND', '展会不存在或已被删除');
       if (!late && e.ended) throw new HttpError(409, 'EVENT_CLOSED', '这场已经结束，换一场');
-      let q;
-      if (!late) { q = price(db, { items, eventId: e.id, free: true, deals }); assertOk(q); if (b.total === undefined && Number.isSafeInteger(b.seen) && b.seen !== q.total) throw new HttpError(409, 'PRICE_CHANGED', '价格刚刚变了，看一眼新的总价再收', { changes: [], total: q.total }); } else {
+      let q, c = couponOf(b, e.id, '');
+      if (!late && c.why) throw new HttpError(409, 'COUPON_BAD', `优惠码${{ none: '不对', late: '过期了', event: '不能在这场用', full: '已经用完了' }[c.why]}，重新算一下总价`);
+      if (late) { const x = b.code && deals?.byCode(b.code); c = x ? { coupon: x.id, code: x.code } : NONE; } // 东西已经交割了，码后来过期、用完也照实记
+      if (!late) { q = price(db, { items, eventId: e.id, free: true, deals, coupon: c.deal }); assertOk(q); if (b.total === undefined && Number.isSafeInteger(b.seen) && b.seen !== q.total) throw new HttpError(409, 'PRICE_CHANGED', '价格刚刚变了，看一眼新的总价再收', { changes: [], total: q.total }); } else {
         const lines = [], deltas = new Map();
         for (const it of items) {
           const k = db.get('SELECT s.id, s.product_id, s.spec_name, s.price, s.image, p.name, p.images, x.stock, x.event_id IS NOT NULL AS here FROM skus s JOIN products p ON p.id=s.product_id LEFT JOIN event_skus x ON x.sku_id=s.id AND x.event_id=? WHERE s.id=?', e.id, it.skuId);
@@ -226,14 +241,14 @@ export function createOrders(db, events, { pickCode = () => pad4(randomInt(10000
           if (held) { lines.push({ ...base, qty: held, held: 1 }); deltas.set(k.id, held); } if (it.qty > held) lines.push({ ...base, qty: it.qty - held, held: 0 });
           if (short) over.push({ name: k.name, spec: k.spec_name, qty: short }); const cur = deals ? deals.price(k.product_id, k.price) : k.price; if (it.price !== cur) notes.push(`${k.name} ${k.spec_name} 按当时的价 ${yuan(it.price)}，现在是 ${yuan(cur)}`);
         }
-        const sum = lines.reduce((n, l) => n + l.price * l.qty, 0), cut = Number.isSafeInteger(b.cut) && b.cut > 0 ? Math.min(b.cut, sum) : 0; q = { lines, deltas, cut, total: sum - cut }; // 断网时已经按优惠收了钱，照实记
+        const sum = lines.reduce((n, l) => n + l.price * l.qty, 0), cut = Number.isSafeInteger(b.cut) && b.cut > 0 ? Math.min(b.cut, sum) : 0; q = { lines, deltas, cut, coded: c.coupon ? Math.min(cut, Number.isSafeInteger(b.coded) && b.coded > 0 ? b.coded : cut) : 0, total: sum - cut }; // 断网时已经按优惠收了钱，照实记
       }
       const total = b.total ?? q.total; if (!Number.isSafeInteger(total) || total < 0 || total > q.total) throw bad('改后的总价要在 0 和原价之间');
       if (total !== q.total) { if (!boss) throw bad('改价要场次负责人以上'); notes.unshift(`原价 ${yuan(q.total)}，改成 ${yuan(total)}`); }
-      if (q.cut) notes.unshift(`一起买优惠 ${yuan(q.cut)}`);
+      if (q.cut) notes.unshift(saidCut(c, q));
       if (over.length) notes.push('超卖 ' + over.map((x) => `${x.name} ${x.spec}×${x.qty}`).join('、')); if (at !== now) notes.push('断网时开的，后来补交');
       const id = Number(db.run("INSERT INTO orders(order_no,event_id,pickup_code,watch_key,total_amount,status,idempotency_key,request_hash,created_at,updated_at,picked_up_at,via,pay) VALUES(?,?,'----',?,?,'picked_up',?,?,?,?,?,'booth',?)", newOrderNo(), e.id, rand(16), total, b.idempotencyKey, hashOf(b, items), at, now, at, pay).lastInsertRowid);
-      writeItems(id, e.id, q); log(id, who, '现场开单', [`${brief(id)}，${yuan(total)}，${PAY[pay]}`, ...notes].join('；'), at);
+      writeItems(id, e.id, q); settle(id, c, q); log(id, who, '现场开单', [`${brief(id)}，${yuan(total)}，${PAY[pay]}`, ...notes].join('；'), at);
       return { order: view(byId(id)), replayed: false, over };
     });
   }
@@ -253,7 +268,7 @@ export function createOrders(db, events, { pickCode = () => pad4(randomInt(10000
     if (o.status !== 'picked_up') throw new HttpError(409, 'NOT_PICKED_UP', '只有已取件的订单可以撤回');
     if (o.via === 'booth' && !boss && Date.now() - o.updated_at > VOID_FOR) throw bad('开了超过半小时的，要场次负责人来作废'); // 钱已经收了，不能事后随便抹掉一笔
     if (o.via === 'booth') { // 现场开的单没有“待取”这回事：撤回就是作废，库存退回
-      const back = new Map(), now = Date.now(); for (const l of itemsOf(o.id)) if (l.held) back.set(l.skuId, (back.get(l.skuId) || 0) - l.qty); moveStock(o.event_id, back);
+      const back = new Map(), now = Date.now(); for (const l of itemsOf(o.id)) if (l.held) back.set(l.skuId, (back.get(l.skuId) || 0) - l.qty); moveStock(o.event_id, back); deals?.use(o.id, null);
       db.run("UPDATE orders SET status='cancelled', picked_up_at=NULL, cancelled_at=?, cancel_by='admin', updated_at=?, version=version+1 WHERE id=?", now, now, id); log(id, who, '撤销开单', `${yuan(o.total_amount)}，库存已退回`);
       return { order: view(byId(id)), codeChanged: false, voided: true };
     }
@@ -279,7 +294,7 @@ export function createOrders(db, events, { pickCode = () => pad4(randomInt(10000
   const autoArchive = (days, now = Date.now()) => (days ? Number(db.run(`UPDATE orders SET archived_at=? WHERE id IN (SELECT id FROM orders INDEXED BY ix_orders_shelf WHERE ${DONE} AND archived_at=0 AND updated_at<? LIMIT 500)`, now, now - days * 864e5).changes) : 0);
   const wipe = (id) => { db.run('DELETE FROM order_items WHERE order_id=?', id); db.run('DELETE FROM order_log WHERE order_id=?', id); db.run('DELETE FROM orders WHERE id=?', id); };
   /** 彻底删掉记录，测试单用。待取的不能删，先取消 */
-  const remove = (ids) => db.tx(() => ids200(ids).map(byId).map((o) => { if (o.status === 'pending') throw new HttpError(409, 'STILL_PENDING', `${o.pickup_code} 还没取，先取消再删`); const v = view(o); wipe(o.id); return v; }));
+  const remove = (ids) => db.tx(() => ids200(ids).map(byId).map((o) => { if (o.status === 'pending') throw new HttpError(409, 'STILL_PENDING', `${o.pickup_code} 还没取，先取消再删`); const v = view(o); wipe(o.id); db.run('DELETE FROM coupon_uses WHERE order_id=?', o.id); return v; }));
   /** 定时整理做到哪了：这之前的都弄好了，下次只看新的，不用每十分钟把全部订单翻一遍。每天、每次重启都从头核对一次，服务器时间调过也不会漏 */
   const tidied = { log: 0, mail: 0, at: 0 }, done = (k) => { const now = Date.now(); if (now < tidied.at || now - tidied.at > 864e5) Object.assign(tidied, { log: 0, mail: 0, at: now }); return tidied[k]; };
   /** 早就结束的订单，把一步一步的记录并成一条，省地方。关键的人、时间、动作都还在 */
@@ -306,7 +321,7 @@ export function createOrders(db, events, { pickCode = () => pad4(randomInt(10000
   /** 清理超过保存期的已结束订单，返回这一批删掉的数量 */
   const purge = (before) => db.tx(() => {
     const ids = db.all("SELECT id FROM orders WHERE created_at<? AND status<>'pending' ORDER BY created_at LIMIT 300", before);
-    for (const { id } of ids) wipe(id);
+    for (const { id } of ids) { wipe(id); db.run("UPDATE coupon_uses SET visitor='' WHERE order_id=?", id); } // 用过几次还要算数，只抹掉是谁
     return ids.length;
   });
   /** 订单结束一段时间后，抹掉邮箱：找回早就用不上了，留着只有泄露的风险。返回这一批抹了几笔 */

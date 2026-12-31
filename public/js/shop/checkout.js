@@ -1,14 +1,15 @@
 /* 结算：核对取货地点和商品 → 邮箱选填 → 再确认一次 → 提交。断网、刷新、连点都不会多单 */
 import { $, html, icon, patch, put, raw, yuan } from '/js/lib/dom.js';
-import { store, uid, visitorId } from '/js/lib/store.js';
+import { store, uid } from '/js/lib/store.js';
 import { api } from '/js/lib/api.js';
 import { ask, pic, toast } from '/js/lib/ui.js';
-import { eventDays, specOf, whenWhere } from '/js/lib/goods.js';
+import { dealText, eventDays, specOf, whenWhere } from '/js/lib/goods.js';
 import { lang, t, tx } from '/js/lib/i18n.js';
 import { conf } from '/js/lib/site.js';
 import { active, changed, event, getCart, getEditing, putCart, S, saveActive } from '/js/shop/state.js';
 import { empty, fill, go, lock, page, route, show, title } from '/js/shop/sheet.js';
 import { blocked, dropQuote, lines, loadQuote, onQuote, saving, total, wire } from '/js/shop/cart.js';
+import { codeNow, dropCode, visitor, whyNot } from '/js/shop/coupon.js';
 import { saveOrder, syncOrder } from '/js/shop/mine.js';
 
 /** 和服务器用同一条规则：11@11、a@b 这种不算邮箱 */
@@ -26,8 +27,8 @@ function field(k) {
 const setField = (k, v) => { const e = getEditing(); if (e) store.set('editing', { ...e, [k === 'email' ? 'newEmail' : k]: v }); else store.set(k, v); };
 
 function goods() {
-  const ls = lines(), n = ls.reduce((s, l) => s + l.qty, 0), many = ls.length > 3, cut = saving().cut;
-  return html`<details class="bill-box" ${raw(many ? '' : 'open')}><summary>${t('共 {n} 件', { n })}<b class="num">${yuan(total())}</b>${icon('down')}</summary><ul>${ls.map((l) => html`<li>${pic(l.image, tx(l.name))}<span>${tx(l.name)}<small>${tx(specOf(l.name, l.spec))} ×${l.qty}</small>${l.bad && html`<small class="bad">${l.bad}</small>`}</span><b class="num">${yuan(l.sub)}</b></li>`)}${cut > 0 && html`<li class="cut"><span>${t('优惠')}</span><b class="num">−${yuan(cut)}</b></li>`}</ul></details>`;
+  const ls = lines(), n = ls.reduce((s, l) => s + l.qty, 0), many = ls.length > 3, sv = saving();
+  return html`<details class="bill-box" ${raw(many ? '' : 'open')}><summary>${t('共 {n} 件', { n })}<b class="num">${yuan(total())}</b>${icon('down')}</summary><ul>${ls.map((l) => html`<li>${pic(l.image, tx(l.name))}<span>${tx(l.name)}<small>${tx(specOf(l.name, l.spec))} ×${l.qty}</small>${l.bad && html`<small class="bad">${l.bad}</small>`}</span><b class="num">${yuan(l.sub)}</b></li>`)}${sv.auto > 0 && html`<li class="cut"><span>${sv.deal ? dealText(sv.deal) : t('优惠')}</span><b class="num">−${yuan(sv.auto)}</b></li>`}${sv.coded > 0 && html`<li class="cut"><span>${t('优惠码')} ${codeNow()}</span><b class="num">−${yuan(sv.coded)}</b></li>`}</ul></details>`;
 }
 page('checkout', 'mid', (_, first) => {
   const e = getEditing(), at = e?.event || event(), c = active();
@@ -79,24 +80,24 @@ async function submit() {
   if (mail && !okMail(mail)) { $('#mail-err').textContent = t('邮箱格式不对，改一下或清空'); return $('#email').focus(); }
   if (!navigator.onLine) return toast(t('已离线，联网后再提交'), true);
   const n = lines().reduce((s, l) => s + l.qty, 0);
+  let next = '', seen = total(); // 以确认框里写的数为准：框开着时价格变了，提交时会再问一次
   lock.busy = true; // 确认框开着时就上锁，连点也只会有一个
-  if (!(await ask({ title: edit ? t('保存修改？') : t('确认下单？'), ok: edit ? t('保存') : t('下单'), cancel: t('再看看'), body: html`<dl class="sure"><div><dt>${t('取货')}</dt><dd>${tx(at.name)}<br>${[eventDays(at), tx(at.city)].filter(Boolean).join(' ')}</dd></div><div><dt>${t('商品')}</dt><dd>${t('共 {n} 件', { n })}　${yuan(total())}</dd></div>${(mail || edit?.email) && html`<div><dt>${t('邮箱')}</dt><dd>${mail || edit.email}</dd></div>`}</dl>` }))) { lock.busy = false; return; }
+  if (!(await ask({ title: edit ? t('保存修改？') : t('确认下单？'), ok: edit ? t('保存') : t('下单'), cancel: t('再看看'), body: html`<dl class="sure"><div><dt>${t('取货')}</dt><dd>${tx(at.name)}<br>${[eventDays(at), tx(at.city)].filter(Boolean).join(' ')}</dd></div><div><dt>${t('商品')}</dt><dd>${t('共 {n} 件', { n })}　${yuan(seen)}</dd></div>${(mail || edit?.email) && html`<div><dt>${t('邮箱')}</dt><dd>${mail || edit.email}</dd></div>`}</dl>` }))) { lock.busy = false; return; }
   document.activeElement?.blur?.();
   drawFoot();
-  let next = '', seen = total();
   try {
     for (let tries = 0; ;) {
       const c = active(), e = getEditing(), ev = S.event;
       if (!e && !c.key) { c.key = uid(); saveActive(c); } // 先存下来再发，刷新后重试仍是同一个键
       if (!e) setSent(c.key, ev);
-      const body = { items: wire(c.items), customerLabel: e?.customerLabel || '', email: mail, boothKey: boothKey(), lang, seen };
+      const body = { items: wire(c.items), customerLabel: e?.customerLabel || '', email: mail, boothKey: boothKey(), lang, seen, ...(codeNow() && { code: codeNow() }) };
       try {
-        const r = e ? await api('PUT', '/api/orders/' + encodeURIComponent(e.orderNo), { ...body, pickupCode: e.pickupCode, version: e.version })
-          : await api('POST', '/api/orders', { ...body, eventId: ev, idempotencyKey: c.key }, { 'X-Visitor-Id': visitorId() });
+        const r = e ? await api('PUT', '/api/orders/' + encodeURIComponent(e.orderNo), { ...body, pickupCode: e.pickupCode, version: e.version }, visitor())
+          : await api('POST', '/api/orders', { ...body, eventId: ev, idempotencyKey: c.key }, visitor());
         if (!e) setSent(c.key, 0);
         saveOrder(r.order);
         if (e) store.del('editing'); else putCart(ev, { items: [], key: '' });
-        dropQuote();
+        dropQuote(); if (r.order.code) dropCode(); // 用掉了；没用上的留着下次用
         fresh.no = r.order.orderNo;
         next = '#/order/' + r.order.orderNo;
         break;
@@ -105,7 +106,7 @@ async function submit() {
         if (!e && !unsure) setSent(c.key, 0);
         if (!e && unsure && ++tries < 3) { await new Promise((ok) => setTimeout(ok, 700 * tries)); continue; } // 幂等，重发不会多单
         if (err.code === 'PRICE_CHANGED') {
-          const ok = await ask({ title: t('价格变了'), ok: t('按新价提交'), cancel: t('再看看'), body: html`${err.changes.map((x) => html`${tx(x.name)} ${tx(x.spec)}  ${yuan(x.oldPrice)} → ${yuan(x.newPrice)}\n`)}${t('合计')} ${yuan(err.total)}` });
+          const ok = await ask({ title: t('价格变了'), ok: t('按新价提交'), cancel: t('再看看'), body: html`${err.why && `${whyNot(err.why)}\n`}${err.changes.map((x) => html`${tx(x.name)} ${tx(x.spec)}  ${yuan(x.oldPrice)} → ${yuan(x.newPrice)}\n`)}${t('合计')} ${yuan(err.total)}` });
           if (!ok) break;
           seen = err.total; const c2 = active();
           for (const x of err.changes) { const it = c2.items.find((i) => i.skuId === x.skuId); if (it) it.price = x.newPrice; }

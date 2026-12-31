@@ -32,6 +32,7 @@ CREATE TABLE order_items (
   KEY ix_items_sum (order_id, product_id, qty, price), KEY ix_items_product (product_id, order_id), CONSTRAINT fk_items_order FOREIGN KEY (order_id) REFERENCES orders(id)
 );
 CREATE TABLE order_log (id BIGINT AUTO_INCREMENT PRIMARY KEY, order_id BIGINT NOT NULL, at BIGINT NOT NULL, who VARCHAR(190) NOT NULL DEFAULT '', action TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '', KEY ix_order_log (order_id, id));
+CREATE TABLE coupon_uses (order_id BIGINT PRIMARY KEY, coupon VARCHAR(16) NOT NULL, code VARCHAR(64) NOT NULL, visitor VARCHAR(64) NOT NULL DEFAULT '', cut BIGINT NOT NULL DEFAULT 0, at BIGINT NOT NULL, KEY ix_coupon_uses (coupon, visitor));
 CREATE TABLE posts (
   id VARCHAR(16) PRIMARY KEY, title TEXT NOT NULL, tag VARCHAR(64) NOT NULL DEFAULT '', date VARCHAR(16) NOT NULL DEFAULT '', cover TEXT NOT NULL DEFAULT '', url TEXT NOT NULL DEFAULT '', body LONGTEXT NOT NULL DEFAULT '', pin BIGINT NOT NULL DEFAULT 0, status VARCHAR(16) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft','on')), event_id BIGINT NOT NULL DEFAULT 0, state VARCHAR(16) NOT NULL DEFAULT '', log MEDIUMTEXT NOT NULL DEFAULT '', flash BIGINT NOT NULL DEFAULT 0, bumped BIGINT NOT NULL DEFAULT 0, created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL,
   KEY ix_posts (status, pin DESC, date DESC)

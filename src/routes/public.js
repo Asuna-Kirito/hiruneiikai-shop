@@ -10,7 +10,7 @@ import { findMail, orderMail } from '../mail/templates.js';
 const MIN = 60000, HOUR = 60 * MIN;
 const sha = (s) => createHash('sha256').update(String(s ?? '')).digest();
 
-export function publicRoutes({ r, faults, orders, settings, users, feedback, limiter, mailer, pub, live, ipTag, adm, guard, notify }) {
+export function publicRoutes({ r, faults, orders, settings, users, feedback, limiter, mailer, deals, pub, live, ipTag, adm, guard, notify }) {
   r.add('GET', '/api/site', ({ req, res }) => sendJson(req, res, 200, settings.getPublic(), { 'Cache-Control': 'no-cache' }));
   r.add('GET', '/api/catalog', ({ req, res }) => send(req, res, 200, 'application/json; charset=utf-8', live.catalogJson(), { 'Cache-Control': 'no-cache' }));
   r.add('GET', '/api/sync', async ({ req, res, query }) => query.has('v') ? sendJson(req, res, 200, { build: live.build }, { 'Cache-Control': 'no-cache' }) : send(req, res, 200, 'application/json; charset=utf-8', await live.sync(query.get('lang') || 'zh-CN', query.get('c'), query.get('s')), { 'Cache-Control': 'no-cache' }));
@@ -32,9 +32,20 @@ export function publicRoutes({ r, faults, orders, settings, users, feedback, lim
   };
 
   /* ---------- 下单 ---------- */
+  const visitorOf = (req) => { const v = String(req.headers['x-visitor-id'] || ''); return /^[\w-]{8,64}$/.test(v) ? v : ''; };
+  /** 防止一个个试出优惠码：只统计不存在的。试太多就先不认码，价格照常算 */
+  const CODES = (ip) => [['code-miss:' + ip, guard.room(ip, 300, 2)], ['code-miss-all', 20000]];
+  const tooMany = (ip) => { try { for (const [k, n] of CODES(ip)) limiter.check(k, n, 10 * MIN); return false; } catch { return true; } };
+  const missed = (ip, why) => { if (why === 'none') for (const [k] of CODES(ip)) limiter.hit(k, 10 * MIN); };
   r.add('POST', '/api/quote', async ({ req, ip }) => {
-    const b = await readJson(req), { maxQty } = settings.getRules();
-    return b.orderNo ? guarded(ip, b.orderNo, () => orders.quote(b, maxQty)) : orders.quote(b, maxQty);
+    const b = await readJson(req), { maxQty } = settings.getRules(), busy = !!b.code && tooMany(ip), code = b.code; if (busy) delete b.code;
+    const run = () => orders.quote(b, maxQty, visitorOf(req)), q = b.orderNo ? guarded(ip, b.orderNo, run) : run(); missed(ip, q.coupon?.why);
+    return busy && !q.coupon ? { ...q, coupon: { code: String(code).slice(0, 40), state: 'bad', why: 'busy' } } : q;
+  });
+  /** 输入或扫到一个码：能不能用、便宜多少。还没选展会也能先看 */
+  r.add('POST', '/api/coupon', async ({ req, ip }) => {
+    const b = await readJson(req), c = tooMany(ip) ? { code: '', deal: null, why: 'busy' } : deals.check(typeof b.code === 'string' ? b.code : '', { eventId: Number.isSafeInteger(b.eventId) ? b.eventId : 0, visitor: visitorOf(req) });
+    missed(ip, c.why); return c.deal ? { code: c.code, deal: deals.shown(c.deal) } : { code: c.code, why: c.why || 'none' };
   });
   /** 每个收件人每小时最多 10 封：防止有人拿别人的邮箱反复下单来轰炸 */
   const mailOrder = live.mailOrder = (o, changed, byStall = false) => {
@@ -59,8 +70,7 @@ export function publicRoutes({ r, faults, orders, settings, users, feedback, lim
     }
     // 会场 Wi-Fi、手机基站很多人共用一个出口 IP：开着网页的人越多，单 IP 上限越宽；全站再加一道总闸
     limiter.check('order:' + ip, guard.room(ip, 60, 3), MIN); limiter.check('order-h:' + ip, guard.room(ip, 600, 10), HOUR); limiter.check('order-all', 3000, MIN);
-    const vid = String(req.headers['x-visitor-id'] || '');
-    const out = orders.create(body, { visitorId: /^[\w-]{8,64}$/.test(vid) ? vid : '', ipTag: ipTag(ip), maxPending: rules.maxPending, maxPerIp: rules.maxPerIp && guard.room(ip, rules.maxPerIp, 10), maxQty: rules.maxQty });
+    const out = orders.create(body, { visitorId: visitorOf(req), ipTag: ipTag(ip), maxPending: rules.maxPending, maxPerIp: rules.maxPerIp && guard.room(ip, rules.maxPerIp, 10), maxQty: rules.maxQty });
     if (!out.replayed) {
       limiter.hit('order:' + ip, MIN); limiter.hit('order-h:' + ip, HOUR); limiter.hit('order-all', MIN);
       live.orderChanged(out.order, true);

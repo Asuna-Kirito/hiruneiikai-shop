@@ -18,9 +18,10 @@ export function parseItems(items) {
 /**
  * 计价。前端传来的 price 只用于比对“顾客看到的价”，绝不参与金额计算。
  * free：摊位上现场开单，不受限购管。
+ * coupon 是核对过的优惠码（deals.check 给的 deal），自动优惠设了能一起用的就都减，没设的哪个便宜用哪个，见 public/js/lib/deals.js。
  * old 为改单时的原明细：已有的件数沿用成交价，多出来的件数按现价，并检查这一场的库存与上架状态。
  */
-export function price(db, { items, eventId, old = [], maxQty = 99, free = false, deals = null, oldCut = 0 }) {
+export function price(db, { items, eventId, old = [], maxQty = 99, free = false, deals = null, oldCut = 0, coupon = null }) {
   const lines = [], info = [], problems = [], changes = [];
   const skus = items.map((it) => {
     const sku = db.get(`SELECT s.id, s.product_id, s.spec_name, s.price, s.image, s.deleted, p.name, p.images, p.status, p.buy_limit, p.listed, x.stock, x.event_id IS NOT NULL AS here
@@ -68,14 +69,16 @@ export function price(db, { items, eventId, old = [], maxQty = 99, free = false,
   for (const l of lines) if (l.held) deltas.set(l.skuId, (deltas.get(l.skuId) || 0) + l.qty);
   for (const l of old) if (l.held) deltas.set(l.skuId, (deltas.get(l.skuId) || 0) - l.qty);
   // 一起买的优惠：从整单里减，不动每件的价。改单时原来那些都还在，就至少保住原来的优惠，活动过期了也不吃亏
-  const sum = lines.reduce((n, l) => n + l.price * l.qty, 0), best = deals ? deals.best(lines, eventId) : { cut: 0, deal: null, near: null }, want = new Map(items.map((it) => [it.skuId, it.qty])), had = new Map();
+  const sum = lines.reduce((n, l) => n + l.price * l.qty, 0), best = deals ? deals.best(lines, eventId, coupon) : { cut: 0, deal: null, near: null }, want = new Map(items.map((it) => [it.skuId, it.qty])), had = new Map();
   for (const l of old) had.set(l.skuId, (had.get(l.skuId) || 0) + l.qty);
-  const cut = Math.min(sum, old.length && [...had].every(([id, n]) => (want.get(id) || 0) >= n) ? Math.max(oldCut, best.cut) : best.cut);
-  return { lines, info, problems, changes, deltas, cut, deal: best.deal?.id || '', near: cut ? null : best.near && { ...best.near, deal: best.near.deal.id }, total: sum - cut };
+  const kept = old.length > 0 && oldCut > best.cut && [...had].every(([id, n]) => (want.get(id) || 0) >= n), cut = Math.min(sum, kept ? oldCut : best.cut);
+  // auto、coded：便宜的钱里，自动优惠和优惠码各占多少。alone：单看这个码够不够格、还差多少，用来告诉顾客为什么没用上
+  const coded = kept ? 0 : best.coded || 0, alone = coupon && !coded ? deals.best(lines, eventId, coupon, true) : null;
+  return { lines, info, problems, changes, deltas, cut, kept, coded, auto: kept ? 0 : best.auto || 0, alone, deal: kept ? '' : best.deal?.id || '', near: cut ? null : best.near ? { ...best.near, deal: best.near.deal.id } : null, total: sum - cut };
 }
 /** seen 是顾客看到的合计：优惠刚好到期、总价变高了，要他再确认一次 */
-export function assertOk(q, seen) {
+export function assertOk(q, seen, why = '') {
   if (q.problems.length) throw new HttpError(409, 'ITEM_UNAVAILABLE', '有商品下架、缺货或超出限购', { problems: q.problems });
   if (q.changes.length) throw new HttpError(409, 'PRICE_CHANGED', '价格有变动，请确认后再提交', { changes: q.changes, total: q.total });
-  if (Number.isSafeInteger(seen) && q.total > seen) throw new HttpError(409, 'PRICE_CHANGED', '价格有变动，请确认后再提交', { changes: [], total: q.total });
+  if (Number.isSafeInteger(seen) && q.total > seen) throw new HttpError(409, 'PRICE_CHANGED', '价格有变动，请确认后再提交', { changes: [], total: q.total, ...(why && { why }) });
 }

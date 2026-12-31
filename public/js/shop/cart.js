@@ -9,6 +9,7 @@ import { bump, calm, OUT } from '/js/lib/motion.js';
 import { conf } from '/js/lib/site.js';
 import { t, tx } from '/js/lib/i18n.js';
 import { active, changeCart, count, event, getEditing, onCart, product, S } from '/js/shop/state.js';
+import { codeNow, coupon, heard, lack, visitor } from '/js/shop/coupon.js';
 import { go, lock, onRoute, pullDown, route } from '/js/shop/sheet.js';
 import { drawSteps, removeSku, step } from '/js/shop/steps.js';
 
@@ -28,15 +29,16 @@ export function lines() {
   });
 }
 const sum = () => lines().reduce((n, l) => n + (l.bad ? 0 : l.sub), 0);
-/** 一起买的优惠：{ cut 减多少, deal 哪一条, near 差一点就够的 }。服务器刚算过、数量没变就用它的；刚改了数量先在本机算，规则是同一份 */
+/** 这单的优惠：{ cut 一共减多少, auto 自动优惠减的, coded 优惠码减的, deal 哪条自动优惠, code 码是什么优惠, near 差一点就够的 }。服务器刚算过、数量没变就用它的；刚改了数量先在本机算，规则是同一份 */
 export function saving() {
   const it = active().items, same = quote && quote.cut !== undefined && quote.items.length === it.length && quote.items.every((q) => it.some((i) => i.skuId === q.skuId && i.qty === q.qty)), find = (id) => (S.deals || []).find((d) => d.id === id);
-  if (same) return { cut: quote.cut, deal: find(quote.deal), near: quote.near && find(quote.near.deal) && { ...quote.near, deal: find(quote.near.deal) } };
-  if (getEditing()) return { cut: 0 }; // 改单时可能还留着原来的优惠，等服务器算
-  return bestDeal(lines().filter((l) => !l.bad).map((l) => ({ productId: l.productId, price: l.now, qty: l.qty })), S.deals, S.event);
+  const cp = coupon(), mine = cp?.deal && cp.state !== 'bad' ? cp.deal : null;
+  if (same && (quote.coupon?.code || '') === codeNow()) return { cut: quote.cut, auto: quote.auto, coded: quote.coded, code: quote.coupon?.deal, deal: find(quote.deal), near: quote.near && find(quote.near.deal) && { ...quote.near, deal: find(quote.near.deal) } };
+  if (getEditing()) return { cut: 0, auto: 0, coded: 0 }; // 改单时可能还留着原来的优惠，等服务器算
+  return { ...bestDeal(lines().filter((l) => !l.bad).map((l) => ({ productId: l.productId, price: l.now, qty: l.qty })), S.deals, S.event, Date.now(), mine), code: mine };
 }
 /** 还差一点的提醒 */
-const nearText = (x) => { const d = dealText(x.deal), more = (x.ids || []).map(product), names = more.every((p) => p && soldAt(p, S.event) && !soldOut(p, S.event)) ? more.map((p) => tx(p.name)).join('、') : ''; /* 缺的那样这场没卖、卖完了，就不提 */ return x.n ? t('再加 {n} 件，{d}', { n: x.n, d }) : x.money ? t('再买 {m}，{d}', { m: yuan(x.money), d }) : names ? t('加上{names}，{d}', { names, d }) : ''; };
+export const nearText = (x) => { const d = dealText(x.deal), more = (x.ids || []).map(product), names = more.every((p) => p && soldAt(p, S.event) && !soldOut(p, S.event)) ? more.map((p) => tx(p.name)).join('、') : ''; /* 缺的那样这场没卖、卖完了，就不提 */ return x.n ? t('再加 {n} 件，{d}', { n: x.n, d }) : x.money ? t('再买 {m}，{d}', { m: yuan(x.money), d }) : names ? t('加上{names}，{d}', { names, d }) : ''; };
 export const total = () => sum() - Math.min(sum(), saving().cut);
 const paused = () => !getEditing() && (!conf.site.acceptingOrders || event()?.accepting === false);
 export const blocked = () => lines().some((l) => l.bad) || paused();
@@ -67,9 +69,9 @@ export function drawCart() {
     const li = ul.children[i], note = l.bad ? html`<p class="warn-t">${l.bad}<button data-act="fix" data-sku="${l.skuId}" data-n="${l.max}">${l.max ? t('改成 {n} 件', { n: l.max }) : t('移除')}</button></p>` : l.moved ? html`<p class="warn-t ok">${t('价格变了')} <s>${yuan(l.price)}</s> ${yuan(l.now)}</p>` : '';
     put($('[data-sub]', li), yuan(l.sub)); const el = $('[data-note]', li); if (el.dataset.s !== String(note)) { el.dataset.s = String(note); put(el, note); }
   });
-  drawSteps(ul); const sv = saving(), hint = sv.cut > 0 ? html`<p><span>${sv.deal ? dealText(sv.deal) : t('优惠')}</span><b class="num">−${yuan(sv.cut)}</b></p>` : sv.near && n > 0 && nearText(sv.near) ? html`<p class="near">${nearText(sv.near)}</p>` : '';
+  drawSteps(ul); const sv = saving(), no = !sv.coded && codeNow() && n > 0 ? lack(coupon(), nearText) : '', code = no && html`<p class="near">${t('优惠码')} ${codeNow()}　${no}</p>`, hint = sv.cut > 0 ? html`${code}${sv.auto > 0 && html`<p><span>${sv.deal ? dealText(sv.deal) : t('优惠')}</span><b class="num">−${yuan(sv.auto)}</b></p>`}${sv.coded > 0 && html`<p><span>${codeNow()}${sv.code && `　${dealText(sv.code)}`}</span><b class="num">−${yuan(sv.coded)}</b></p>`}` : code ? code : sv.near && n > 0 && nearText(sv.near) ? html`<p class="near">${nearText(sv.near)}</p>` : '';
   patch($('.cart-save', box), hint); $('.cart-save', box).hidden = !hint;
-  patch($('.cart-foot', box), html`<button class="bagbox" data-act="cart-toggle" aria-label="${t('购物车')} ${n}" aria-expanded="${String(up)}">${icon('bag')}<span class="dot">${n}</span></button><div class="sum"><small>${t('共 {n} 件', { n })}</small><b class="num">${yuan(total())}</b></div><a class="to-mine" href="#/orders" aria-label="${t('我的订单')}">${icon('slip')}<small>${t('订单')}</small></a><button class="btn ${lock.busy ? 'busy' : ''}" data-act="checkout" ${raw(!n || blocked() || lock.busy ? 'disabled' : '')}>${paused() ? t('暂停接单') : e ? t('去保存') : t('去结算')}</button>`);
+  patch($('.cart-foot', box), html`<button class="bagbox" data-act="cart-toggle" aria-label="${t('购物车')} ${n}" aria-expanded="${String(up)}">${icon('bag')}<span class="dot">${n}</span></button><div class="sum"><small>${t('共 {n} 件', { n })}</small><b class="num">${yuan(total())}</b></div><button class="btn ${lock.busy ? 'busy' : ''}" data-act="checkout" ${raw(!n || blocked() || lock.busy ? 'disabled' : '')}>${paused() ? t('暂停接单') : e ? t('去保存') : t('去结算')}</button><a class="to-mine" href="#/orders" aria-label="${t('我的订单')}">${icon('slip')}<small>${t('订单')}</small></a>`);
   if (had >= 0 && n !== had) bump($('.bagbox .dot', box));
   had = n;
 }
@@ -79,9 +81,9 @@ export async function loadQuote() {
   const my = ++seq, e = getEditing(), items = wire(active().items);
   if (!items.length) { quote = null; return; }
   try {
-    const r = await api('POST', '/api/quote', { items, ...(e ? { orderNo: e.orderNo, pickupCode: e.pickupCode } : { eventId: S.event }) });
+    const code = codeNow(), r = await api('POST', '/api/quote', { items, ...(code && { code }), ...(e ? { orderNo: e.orderNo, pickupCode: e.pickupCode } : { eventId: S.event }) }, visitor());
     if (my !== seq) return;
-    quote = r;
+    quote = r; if (code === codeNow()) heard(r.coupon);
   } catch (err) {
     if (my !== seq || err.code !== 'SKU_NOT_FOUND') return;
     return changeCart((c) => { c.items = c.items.filter((i) => i.skuId !== err.skuId); });

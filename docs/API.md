@@ -15,7 +15,8 @@
 | GET | `/api/tr/:lang` | 站点内容的译文 `{中文原文: 译文}`，`lang` 为 `zh-TW` `en` `ja` |
 | GET | `/api/products/:id` | 单个商品，下架的也返回（`off: true`） |
 | GET | `/api/stream` | SSE：`catalog` 商品或展会有改动 / `stock` `{"展会ID:规格ID": 剩余}` / `site` / `order` `{keys}` |
-| POST | `/api/quote` | `{eventId, items}` 按最新价试算；改单时传 `{orderNo, pickupCode, items}` |
+| POST | `/api/quote` | `{eventId, items}` 按最新价试算；改单时传 `{orderNo, pickupCode, items}`。带 `code` 就按优惠码试算，返回里多一个 `coupon`：`state` 是 ok 用上了、short 不够格、other 自动优惠更便宜、bad 用不了 |
+| POST | `/api/coupon` | `{code, eventId}` 优惠码能不能用、便宜多少 |
 | POST | `/api/orders` | 下单，见下 |
 | POST | `/api/orders/recover` | `{idempotencyKey}`，提交后没收到回应时核对 |
 | POST | `/api/orders/lookup` | `{orderNo}` |

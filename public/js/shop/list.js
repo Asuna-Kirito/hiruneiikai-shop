@@ -8,6 +8,7 @@ import { far } from '/js/lib/far.js';
 import { pic, small } from '/js/lib/ui.js';
 import { arrange, atDay, dayName, dealText, fewLeft, dayTable, todayText, eventDays, eventPlace, linksOf, soldAt, soldOut, tile } from '/js/lib/goods.js';
 import { t, tx } from '/js/lib/i18n.js';
+import { coupon } from '/js/shop/coupon.js';
 import { changed, countOf, event, FAV, getEditing, getFav, inMode, keepFilter, modeOf, onCart, PATHS, product, S, setEvent } from '/js/shop/state.js';
 import { close, empty, fill, go, onPathLink, page, route, show, title } from '/js/shop/sheet.js';
 import { drawSteps, step } from '/js/shop/steps.js';
@@ -93,6 +94,8 @@ function pager(n) {
 /** 这一场正在做的优惠，一条一个；指定了几样的写上名字 */
 export const dealsHere = (pid = 0) => (S.mode === 'online' ? [] : (S.deals || []).filter((d) => (!d.event || d.event === S.event) && alive(d) && (!pid || !d.pids.length || d.pids.includes(pid)) && (!d.pids.length || d.pids.some((id) => product(id) && soldAt(product(id), S.event)))));
 export const dealLine = (d) => html`${d.name && html`<b>${tx(d.name)}</b>`}<span>${dealText(d)}</span>${d.pids.length > 0 && html`<small>${d.pids.length > 6 ? t('指定商品') : d.pids.map((id) => product(id)?.name).filter(Boolean).map(tx).join(d.kind === 'set' ? ' + ' : '、')}</small>`}`;
+/** 带着的优惠码，在商品上面写一条，扫了码的人一进来就看得到 */
+const myCode = () => { const c = S.mode === 'pickup' && !getEditing() && coupon(); return c && c.deal && c.state !== 'bad' ? c : null; };
 const ghosts = () => html`<div class="grid" aria-busy="true">${Array(8).fill(html`<div class="ghost"></div>`)}</div>`;
 export function drawList(dir = 1) {
   keepFilter(); drawHead();
@@ -108,7 +111,7 @@ export function drawList(dir = 1) {
   S.page = Math.min(Math.max(1, S.page), pages);
   const now = hit.slice((S.page - 1) * SIZE, S.page * SIZE), key = [S.mode, S.event, S.cat, S.sort, S.page].join();
   const some = S.products.some(inMode);
-  (shown === key ? patch : put)(view, now.length ? html`${dealsHere().length > 0 && html`<ul class="deals">${dealsHere().map((d) => html`<li>${dealLine(d)}</li>`)}</ul>`}<div class="grid" id="list">${now.map((p, i) => card(p, fav, i))}</div>${pager(pages)}`
+  (shown === key ? patch : put)(view, now.length ? html`${(dealsHere().length > 0 || myCode()) && html`<ul class="deals">${myCode() && html`<li class="mine"><b>${t('优惠码')} ${myCode().code}</b><span>${dealText(myCode().deal)}</span></li>`}${dealsHere().map((d) => html`<li>${dealLine(d)}</li>`)}</ul>`}<div class="grid" id="list">${now.map((p, i) => card(p, fav, i))}</div>${pager(pages)}`
     : empty(!some ? (S.mode === 'online' ? t('网店还没上架') : t('这场还没上架')) : S.cat === FAV && !S.q ? t('还没有喜欢的') : t('没有找到'), !some ? '' : html`<button class="btn soft" data-act="clear">${t('清空条件')}</button>`));
   drawSteps(view); drawSpecs();
   if (shown !== key) { shown = key; swap(view, dir); }

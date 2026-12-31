@@ -16,6 +16,7 @@ import { stepActs } from '/js/shop/steps.js';
 import { drawList, listActs, redraw } from '/js/shop/list.js';
 import { detailActs, forget } from '/js/shop/detail.js';
 import { cartActs, drawCart, dropQuote, loadQuote, startCart } from '/js/shop/cart.js';
+import { codeNow, takeCode } from '/js/shop/coupon.js';
 import { checkoutActs, recover } from '/js/shop/checkout.js';
 import { getGone, getOrders, mineActs, syncGone, syncMine, syncOrder } from '/js/shop/mine.js';
 import { ticketActs } from '/js/shop/ticket.js';
@@ -52,10 +53,11 @@ if (getEditing()) { S.event = getEditing().eventId; if (S.mode !== 'pickup') { S
 if (boot.catalog) load(boot.catalog); else drawList();
 show(true); recover();
 sync().then(async (r) => { S.sure = true; if (r.site) { takeSite(r); redo(); } if (r.catalog) await load(r.catalog); else if (S.products && !event()) drawList(); }).catch(() => { S.sure = true; if (S.products) drawList(); else load(); });
+{ const c = S.scan || (!getEditing() && codeNow()); if (c) takeCode(c, !!S.scan).then((ok) => { if (S.products) drawList(); if (ok || S.scan) changed(); }); }
 settled.then(animate);
 if (!canStore()) toast(t('无痕模式下刷新会清空购物车'), true);
 addEventListener('storage', (e) => { // 多个标签页同步
-  if (lock.busy || !['carts', 'editing', 'orders', null].includes(e.key)) return;
+  if (lock.busy || !['carts', 'editing', 'orders', 'coupon', null].includes(e.key)) return;
   dropQuote(); changed(); if (['orders', 'order', 'checkout'].includes(route().a)) show();
 });
 live({

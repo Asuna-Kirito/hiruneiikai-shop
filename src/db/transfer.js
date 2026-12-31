@@ -9,7 +9,7 @@ import { openSqlite, SCHEMA } from './sqlite.js';
 
 const DDL = readFileSync(new URL('./schema.maria.sql', import.meta.url), 'utf8');
 /** 先搬被引用的表 */
-export const TABLES = ['products', 'skus', 'events', 'event_skus', 'orders', 'order_items', 'order_log', 'posts', 'config', 'meta', 'users', 'user_events', 'sessions', 'pushes', 'tokens', 'outbox', 'feedback', 'replies', 'audit', 'faults', 'bans', 'vitals', 'media', 'folders'];
+export const TABLES = ['products', 'skus', 'events', 'event_skus', 'orders', 'order_items', 'order_log', 'coupon_uses', 'posts', 'config', 'meta', 'users', 'user_events', 'sessions', 'pushes', 'tokens', 'outbox', 'feedback', 'replies', 'audit', 'faults', 'bans', 'vitals', 'media', 'folders'];
 const MODE = "SET SESSION sql_mode='STRICT_ALL_TABLES,NO_BACKSLASH_ESCAPES,PIPES_AS_CONCAT,SIMULTANEOUS_ASSIGNMENT,NO_ENGINE_SUBSTITUTION,ERROR_FOR_DIVISION_BY_ZERO', time_zone='+00:00', wait_timeout=31536000, net_read_timeout=600, net_write_timeout=600";
 export async function connect(url, database) {
   const { createConnection } = await import('../vendor/mariadb.js'), u = new URL(url);
@@ -41,7 +41,8 @@ export async function load(c, file) {
   try {
     await c.query('SET foreign_key_checks=0'); await c.query('START TRANSACTION');
     for (const t of TABLES) {
-      const cols = columns(d, t), one = `(${cols.map(() => '?').join(',')})`; let rows = [], n = 0, bytes = 0;
+      const cols = columns(d, t); if (!cols.length) continue; // 早一点的数据文件里还没有这张表
+      const one = `(${cols.map(() => '?').join(',')})`; let rows = [], n = 0, bytes = 0;
       const flush = async () => { if (rows.length) await c.execute({ sql: `INSERT INTO ${t}(${q(cols)}) VALUES ${rows.map(() => one).join(',')}` }, rows.flat()); n += rows.length; rows = []; bytes = 0; };
       for (const r of d.prepare(`SELECT ${q(cols)} FROM ${t}`).iterate()) { const v = cols.map((k) => r[k]); rows.push(v); bytes += v.reduce((a, x) => a + (typeof x === 'string' ? x.length * 3 : 8), 0); if (rows.length >= Math.min(400, Math.floor(60000 / cols.length)) || bytes > 4e6) await flush(); }
       await flush();
@@ -60,7 +61,7 @@ export async function dump(c, out) {
     await c.query('SET SESSION TRANSACTION ISOLATION LEVEL REPEATABLE READ'); await c.query('START TRANSACTION WITH CONSISTENT SNAPSHOT');
     for (const t of TABLES) {
       const own = new Set((await c.execute('SELECT COLUMN_NAME AS n FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=?', [t])).map((x) => x.n)); // 旧库还没有新加的列：有几列搬几列，缺的用默认值
-      const cols = columns(d, t).filter((x) => own.has(x)), put = d.prepare(`INSERT INTO ${t}(${q(cols)}) VALUES(${cols.map(() => '?').join(',')})`); let n = 0;
+      const cols = columns(d, t).filter((x) => own.has(x)); if (!cols.length) continue; const put = d.prepare(`INSERT INTO ${t}(${q(cols)}) VALUES(${cols.map(() => '?').join(',')})`); let n = 0;
       d.exec('BEGIN'); const s = c.queryStream(`SELECT ${q(cols)} FROM ${t}`); for await (const r of s) { put.run(...cols.map((k) => r[k])); n++; } d.exec('COMMIT');
       const [{ m }] = await c.query(`SELECT COUNT(*) m FROM ${t}`); if (m !== n) throw new Error(`${t} 导出时少了：${n} / ${m}`);
     }
