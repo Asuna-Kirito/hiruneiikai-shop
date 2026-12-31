@@ -153,6 +153,6 @@ export function createCatalog(db, events, shelf, deals = null) {
   const stocks = () => new Map(db.all(`SELECT x.event_id AS e, x.sku_id AS s, x.stock AS n FROM event_skus x JOIN events e ON e.id=x.event_id JOIN skus k ON k.id=x.sku_id JOIN products p ON p.id=k.product_id
     WHERE x.stock IS NOT NULL AND k.deleted=0 AND p.status='on' AND ${OPEN}`, today()).map((r) => [`${r.e}:${r.s}`, r.n]));
   const lowStock = (n, scope = null) => db.all(`SELECT p.id, p.name, k.spec_name AS spec, x.stock, e.name AS event FROM event_skus x JOIN events e ON e.id=x.event_id JOIN skus k ON k.id=x.sku_id JOIN products p ON p.id=k.product_id
-    WHERE x.stock IS NOT NULL AND x.stock<=? AND k.deleted=0 AND p.status='on' AND ${OPEN}${scope ? ` AND e.id IN (${scope.map(Number).join(',') || '-1'})` : ''} ORDER BY x.stock, p.id LIMIT 20`, n, today());
+    WHERE x.stock IS NOT NULL AND x.stock<=? AND k.deleted=0 AND p.status='on' AND ${OPEN}${scope ? ` AND e.id IN (${scope.map(Number).join(',') || '-1'})` : ''} ORDER BY x.stock, p.id LIMIT 300`, n, today());
   return { list, get, save, setStatus, nextDue, publishDue, reorder, bulk, drafts, stocks, lowStock };
 }

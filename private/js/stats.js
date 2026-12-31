@@ -22,7 +22,7 @@ export async function pageStats(quiet) {
   let d, sys;
   try { [d, sys] = await Promise.all([api('GET', `/api/admin/stats?from=${from || now - 1095 * DAY}&to=${to || now}&event=${f.event}`), can('admin') ? api('GET', '/api/admin/system') : null]); } catch (e) { return fail(e); }
   if (my !== seq || !$('#sb')) return;
-  const logOn = $('#logs')?.open, faultOn = $('#faults')?.open, banOn = $('#bans')?.open, at = $('.showrow .showgrid')?.scrollLeft || 0;
+  const logOn = $('#logs')?.open, faultOn = $('#faults')?.open, banOn = $('#bans')?.open, at = $('.showrow .showgrid')?.scrollLeft || 0, lowAt = $('#lows')?.scrollTop || 0;
   const num = (n, v) => html`<div><span>${n}</span><b>${v}</b></div>`, rank = (l, key) => { const max = l[0]?.[key] || 1; return html`<ul class="rank">${l.map((x) => html`<li><span>${x.name || '–'}</span><span class="num">${x[key]} ${key === 'qty' ? '件' : '笔'}　${yuan(x.amount)}</span><i style="--w:${(x[key] / max * 100).toFixed(1)}%"></i></li>`)}</ul>`; };
   const mb = (n) => (n > 1e9 ? (n / 1e9).toFixed(1) + ' GB' : Math.round(n / 1e6) + ' MB'), hrs = (s) => (s > 86400 ? Math.floor(s / 86400) + ' 天' : Math.floor(s / 3600) + ' 小时');
   const line = (k, v, bad) => html`<li><span>${k}</span><span class="${bad ? 'bad' : ''}">${v}</span></li>`, nil = html`<p class="mute">暂无</p>`;
@@ -30,12 +30,13 @@ export async function pageStats(quiet) {
     ${till(d.till)}${shows(d.shows, d.archiveDays)}${days(d.byDay)}
     <div class="duo"><section><h2>订单数</h2><div class="plot" id="p1"></div></section><section><h2>金额</h2><div class="plot" id="p2"></div></section></div>
     <div class="duo"><section><h2>卖得最好</h2>${d.top.length ? rank(d.top, 'qty') : nil}</section>
-      <section><h2>快没货了</h2>${d.low.length ? html`<ul class="kvs">${d.low.map((x) => html`<li><a href="#/products/${x.id}">${x.name} ${x.spec}<small>${x.event}</small></a><span class="${x.stock ? '' : 'bad'}">${x.stock ? '剩 ' + x.stock : '售罄'}</span></li>`)}</ul>` : html`<p class="mute">库存充足</p>`}</section>
+      <section><h2>快没货了${d.low.length > 0 && html`<small class="mute">　${d.low.length} 种</small>`}</h2>${d.low.length ? html`<ul class="kvs tall" id="lows" tabindex="0" aria-label="快没货了">${d.low.map((x) => html`<li><a href="#/products/${x.id}">${x.name} ${x.spec}<small>${x.event}</small></a><span class="${x.stock ? '' : 'bad'}">${x.stock ? '剩 ' + x.stock : '售罄'}</span></li>`)}</ul>` : html`<p class="mute">库存充足</p>`}</section>
       ${sys && html`<section><h2>服务器</h2><ul class="kvs">${line('版本', [sys.version || '本地开发', { docker: 'Docker', host: '直接安装' }[sys.mode], 'Node ' + sys.node].filter(Boolean).join(' · '))}${line('状态', sys.healthy ? '正常' : '数据库写入失败', !sys.healthy)}${line('已运行', hrs(sys.uptime))}${line('在线访客', sys.online)}${line('响应延迟', sys.lagMs + ' ms', sys.lagMs > 200)}${line('内存', mb(sys.memory))}${line('处理器', sys.cpu + '%', sys.cpu > 80)}${line('数据库', `${sys.db === 'mariadb' ? 'MariaDB' : 'SQLite'} ${mb(sys.dbSize)}，${sys.orders} 笔，结构 v${sys.schema}`)}${sys.checked > 0 && line('数据库体检', sys.check === 'ok' ? `${when(sys.checked).slice(5, 10)} 正常` : sys.check.startsWith('没做完') ? '没做完，一小时后再查' : '有损坏，看下面的异常', sys.check !== 'ok')}${line('磁盘剩余', sys.diskFree == null ? '–' : mb(sys.diskFree), sys.diskFree < 1e9)}${line('最近备份', sys.backup ? sys.backup.slice(0, 10) : '还没有', !sys.backup)}${line('近 7 天异常', sys.faults ? sys.faults + ' 次，见下面' : '没有', sys.faults > 0)}${sys.mail && line('待发邮件', sys.mail.waiting + (sys.mail.lastError ? '，' + sys.mail.lastError : ''), !!sys.mail.lastError)}</ul>${sys.trend.length > 2 && trend(sys.trend)}</section>`}</div>
     ${can('super') && html`<details class="box logs" id="logs"><summary><h2>操作记录</h2><span class="mute">谁在什么时候做了什么，保存 3 个月</span></summary><div></div></details>`}
     ${sys && html`<details class="box logs" id="faults"><summary><h2>异常</h2><span class="mute">报错、写库失败、有人猜密码，保存 3 个月</span></summary><div></div></details>
     <details class="box logs" id="bans"><summary><h2>封禁</h2><span class="mute">猜密码、刷单、乱扫的 IP 会自动临时封掉，记录保存 30 天</span></summary><div></div></details>`}
     <details class="tablebox"><summary>查看明细表</summary><table><tr><th>时间</th><th>订单</th><th>金额</th></tr>${d.series.map((x) => html`<tr><td>${d.hourly ? when(x.at) : dayText(x.at)}</td><td>${x.orders}</td><td>${yuan(x.amount)}</td></tr>`)}</table></details>`);
+  if (lowAt && $('#lows')) $('#lows').scrollTop = lowAt; // 来了新订单会重画，别把正在看的地方弹回去
   if (logOn) $('#logs').open = true;
   if (faultOn && $('#faults')) $('#faults').open = true;
   if (banOn && $('#bans')) $('#bans').open = true;
