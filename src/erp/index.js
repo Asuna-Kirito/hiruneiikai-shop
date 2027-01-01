@@ -46,7 +46,7 @@ export function createErp({ db, dataDir, orders, deals, catalog, posts, reader, 
   }
   /** 定时整理时顺手做的：补记漏掉的单，每天凌晨全部对一遍账 */
   async function tick(all = false) {
-    await digest().catch((e) => faults.add('经营提醒没发出去', e.message)); if (!conf.active()) return 0; if (conf.get().fixed?.v !== fix.V) fix.run(); let n = catchSpends(); for (let i = 0; i < 50; i++) { const k = book.catchUp(all) + channel.catchUp(); n += k; if (!k) break; await new Promise(setImmediate); }
+    await digest().catch((e) => faults.add('经营提醒没发出去', e.message)); if (!conf.active()) return 0; if (conf.get().fixed?.v !== fix.V) try { fix.run(); } catch (e) { faults.add('旧账没更正成', e.message); } /* 更正不成也不能拖住补记 */ let n = catchSpends(); for (let i = 0; i < 50; i++) { const k = book.catchUp(all) + channel.catchUp(); n += k; if (!k) break; await new Promise(setImmediate); }
     const last = conf.get().check?.at || 0, h = new Date(Date.now() + 288e5).getUTCHours(); if (Date.now() - last > 30 * 36e5 || (Date.now() - last > 12 * 36e5 && h >= 2 && h < 7)) await check(); return n;
   }
   /* ---------- 费用：存在原来的 spends 表，这里补上从哪个账户付的 ----------

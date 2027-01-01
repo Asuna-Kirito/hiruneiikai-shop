@@ -31,7 +31,7 @@ export function createFix(db, { conf, ops, stock, sale, after, spent, late }) {
   }
   /** 跨几天的费用，以前按月记在头一天：改成按天摊，和日报一样 */
   function spends(done) {
-    let n = 0; for (const o of db.all("SELECT o.id, o.data, s.* , s.id AS sid FROM ops o JOIN spends s ON s.id=o.ref_id WHERE o.ref_kind='spend' AND s.from_day<s.to_day AND COALESCE(o.undo_of,0)=0 AND NOT EXISTS (SELECT 1 FROM ops u WHERE u.undo_of=o.id)")) { const x = JSON.parse(o.data); if (x.v === 2) continue; spent({ id: o.sid, name: o.name, amount: o.amount, income: !!o.income, event: o.event_id, from: o.from_day, to: o.to_day }, { account: x.account, project: x.project, cat: x.cat, who: '系统更正' }); n++; }
+    let n = 0; for (const o of db.all("SELECT o.data, s.* FROM ops o JOIN spends s ON s.id=o.ref_id WHERE o.ref_kind='spend' AND s.from_day<s.to_day AND COALESCE(o.undo_of,0)=0 AND NOT EXISTS (SELECT 1 FROM ops u WHERE u.undo_of=o.id)")) { const x = JSON.parse(o.data); if (x.v === 2) continue; spent({ id: o.id, name: o.name, amount: o.amount, income: !!o.income, event: o.event_id, from: o.from_day, to: o.to_day }, { account: x.account, project: x.project, cat: x.cat, who: '系统更正' }); n++; }
     const more = late(); if (more) done.push(`${more} 笔开账前付的费用，摊到开账以后的那几天没算进月报，补进来了（账户余额没动）`);
     if (n) done.push(`${n} 笔跨几天的费用，月报里原来记在头一天，改成按天摊，和日报一致。总数没变`);
   }

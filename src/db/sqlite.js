@@ -22,7 +22,7 @@ export function openSqlite(file) {
   return wrap(raw);
 }
 /* 被别的程序占住时：第一次等 5 秒，还占着就改成只等 0.1 秒，写的马上报错，看网页的人不受拖累；放开后自动恢复 */
-const LOCKED = /locked|busy/i, WAIT = 5000, QUICK = 100;
+const STRICT = !!process.env.NODE_TEST_CONTEXT; const LOCKED = /locked|busy/i, WAIT = 5000, QUICK = 100;
 function wrap(raw) {
   let quick = false; const patience = (short) => { if (quick === short) return; quick = short; raw.exec(`PRAGMA busy_timeout=${short ? QUICK : WAIT}`); };
   const guard = (fn) => { try { const out = fn(); if (quick) patience(false); return out; } catch (e) { if (LOCKED.test(e.message)) patience(true); throw e; } };
@@ -32,6 +32,7 @@ function wrap(raw) {
     if (!s) {
       if (cache.size >= 300) cache.delete(cache.keys().next().value); // 带一长串编号的查询每次都不一样，封顶才不会越攒越多
       cache.set(sql, (s = raw.prepare(sql)));
+      if (STRICT) { const l = s.columns().map((c) => c.name.toLowerCase()), two = l.find((n, i) => l.indexOf(n) !== i); if (two) throw new Error(`查询里有两列都叫 ${two}，MariaDB 不收：${sql}`); } // 只在跑测试时查
     }
     return s;
   };

@@ -18,7 +18,8 @@ tables() { sql 'SHOW TABLES' | sort; }; fresh() { tables | grep -cE '^(ops|wh_|p
 # 更新前后要一个字不差的内容
 all() { local u; for u in products events 'orders?shelf=0' 'orders?shelf=1' posts templates folders media mail; do echo "## $u"; req GET "/api/admin/$u" | sed -E 's/"offAt":0,?//g; s/"(online|seenAt|now)":[^,}]*//g'; echo; done; curl -fsS $B/api/catalog; }
 same() { login; all > "now-$1"; diff was "now-$1" || { echo "✗ $1：内容变了"; return 1; }; req GET /api/admin/system | grep >/dev/null '"db":"mariadb"'; curl -fsS $B/healthz | grep >/dev/null '"ok":true'; echo "✓ $1：还是 MariaDB，商品、订单、设置 $(wc -c < was) 字节一个字不差"; }
-mailpass() { sql "SELECT data FROM config WHERE k='mail'" | grep >/dev/null 'mail-secret-9'; }
+# 邮箱密码：旧版存的是原文，668eb1c 起是加密的。没更新成时必须和原来一字不差
+mail() { sql "SELECT data FROM config WHERE k='mail'"; }; mailpass() { [ -n "$M0" ]; [ "$(mail)" = "$M0" ]; }
 unpack() { mkdir "$2"; tar -xzf "$1" -C "$2"; }
 
 echo "### 装 $OLD（$HOW），换成 MariaDB"; curl -fsSL "https://github.com/Asuna-Kirito/hiruneiikai-shop/releases/download/$OLD/shop.tar.gz" -o old.tar.gz; unpack old.tar.gz old
@@ -29,7 +30,7 @@ K=$(req POST /api/admin/products "{\"name\":\"老商品\",\"description\":\"\",\
 for i in $(seq 30); do req POST /api/admin/booth "{\"eventId\":$E1,\"idempotencyKey\":\"old-booth-$(printf %06d "$i")\",\"pay\":\"cash\",\"items\":[{\"skuId\":$K,\"qty\":1,\"price\":1000}]}" | grep >/dev/null orderNo; done
 req POST /api/orders "{\"eventId\":$E1,\"idempotencyKey\":\"old-order-000001\",\"items\":[{\"skuId\":$K,\"qty\":2,\"price\":1000}]}" | grep >/dev/null pickupCode
 req PUT /api/admin/mail '{"on":false,"host":"127.0.0.1","port":465,"user":"u","pass":"mail-secret-9","from":"noreply@example.com","siteUrl":"https://shop.example.com"}' | grep >/dev/null hasPass
-if [ "$HOW" = host ]; then sudo shop-update --to-mariadb >last.txt 2>&1; fi; login; req GET /api/admin/system | grep >/dev/null '"db":"mariadb"'; [ "$(cat /opt/shop/VERSION)" = "$V1" ]; all > was; [ "$(wc -c < was)" -gt 3000 ]; N0="$(fresh)"; echo "旧版已经有经营后台的表 $N0 张"; mailpass; if [ "$HOW" = host ]; then mariadb --version; else sudo docker exec shop-db-1 mariadb --version; fi
+if [ "$HOW" = host ]; then sudo shop-update --to-mariadb >last.txt 2>&1; fi; login; req GET /api/admin/system | grep >/dev/null '"db":"mariadb"'; [ "$(cat /opt/shop/VERSION)" = "$V1" ]; all > was; [ "$(wc -c < was)" -gt 3000 ]; N0="$(fresh)"; echo "旧版已经有经营后台的表 $N0 张"; M0="$(mail)"; mailpass; if [ "$HOW" = host ]; then mariadb --version; else sudo docker exec shop-db-1 mariadb --version; fi
 
 echo "### 新版一启动就倒：退回"; unpack new.tar.gz bad1; echo 'process.exit(1)' > bad1/server.js; tar -czf bad1.tar.gz -C bad1 .
 if sudo shop-update --file bad1.tar.gz >last.txt 2>&1; then echo 居然成功了; exit 1; fi; grep 已退回 last.txt; [ "$(cat /opt/shop/VERSION)" = "$V1" ]; [ "$(fresh)" = "$N0" ]; same 启动就倒退回后
