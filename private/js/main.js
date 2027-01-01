@@ -45,6 +45,13 @@ const acts = {
   /** 维护中看看改得怎么样：这台设备半小时内能照常看网站 */
   peek() { document.cookie = 'peek=1; Path=/; Max-Age=1800; SameSite=Strict' + (location.protocol === 'https:' ? '; Secure' : ''); open('/', '_blank'); },
   more() { $('#menu').classList.toggle('open'); },
+  fold(b) { const l = store.get('folds', []), g = b.dataset.g; store.set('folds', l.includes(g) ? l.filter((x) => x !== g) : [...l, g]); ctx.menu(); $(`#menu [data-g="${g}"]`)?.focus(); },
+  /** 摊主模式、暂停接单、一键维护，收在一个按钮里 */
+  modes() {
+    const on = ctx.maint?.on, stop = ctx.site.acceptingOrders === false, row = (act, ic, name, tip, hot) => html`<button data-act="${act}" class="${hot ? 'on' : ''}">${icon(ic)}<span><b>${name}</b><small>${tip}</small></span></button>`;
+    const w = popup('modes-pop', html`<h2>营业开关</h2><div class="modes">${row('stand-in', 'user', '摊主模式', '后台只留一场的订单、开单和数据，随时切回来')}${row('pause', 'bag', stop ? '恢复接单' : '暂停接单', stop ? '现在顾客能看不能下单，点一下恢复' : '网站照常能看，只是不能下新单', stop)}${can('super') && row('maint', 'tool', on ? '恢复开放' : '一键维护', on ? '现在所有人看到的都是维护页，点一下恢复' : '整个网站换成升级中的页面', on)}</div>`);
+    w.addEventListener('click', (e) => { if (e.target.closest('[data-act]')) w.close(); });
+  },
   /** 摊主模式：选一场，后台只剩现场要用的；再点一下切回来 */
   async 'stand-in'() {
     let l; try { l = (await loadEvents()).filter((e) => !e.ended && e.status === 'on'); } catch (e) { return fail(e); }
@@ -55,7 +62,7 @@ const acts = {
   'stand-out'() { store.del('stand'); location.reload(); },
 };
 document.addEventListener('click', (e) => {
-  if (!e.target.closest('[data-act=more]')) $('#menu').classList.remove('open');
+  if (!e.target.closest('[data-act=more], [data-act=fold]')) $('#menu').classList.remove('open');
   const b = e.target.closest('[data-act]');
   if (b && !b.disabled) Promise.resolve(acts[b.dataset.act]?.(b)).catch(() => {});
 });
@@ -64,8 +71,11 @@ const where = () => { const r = route(); return Object.hasOwn(PAGES, r.a) && can
 ctx.menu = () => {
   const cur = ['shelf', 'deals'].includes(where()) ? 'products' : where(), badge = { orders: ctx.pending, feedback: ctx.feedback }, all = Object.values(GROUPS).flat().filter((k) => can(PAGES[k][2])), few = all.length <= 5, on = ctx.maint?.on, stop = ctx.site.acceptingOrders === false;
   const one = (k) => html`<a href="#/${k}" ${raw(k === cur ? 'aria-current="page"' : '')}>${icon(PAGES[k][1])}${PAGES[k][0]}${badge[k] > 0 && html`<span class="dot">${badge[k] > 999 ? '999+' : badge[k]}</span>`}</a>`;
+  /* 折起来的组只留正在看的那一页；里面有没看的，数字挂在组名上。手机底部那几个不受影响 */
+  const shut = store.get('folds', []), head = (n, l) => { const off = shut.includes(n), hid = off ? l.filter((k) => k !== cur).reduce((m, k) => m + (badge[k] || 0), 0) : 0; return html`<button class="grp" data-act="fold" data-g="${n}" aria-expanded="${String(!off)}">${n}${hid > 0 && html`<span class="dot">${hid > 999 ? '999+' : hid}</span>`}${icon('down')}</button>`; };
+  const part = (n, l) => html`${head(n, l)}<div class="fold ${shut.includes(n) ? 'shut' : ''}">${l.map(one)}</div>`;
   const [first, ...rest] = Object.entries(GROUPS).map(([n, l]) => [n, l.filter((k) => can(PAGES[k][2]))]);
-  put($('#menu'), html`<span class="mark"><b>${ctx.site.name || '后台'}</b></span>${few ? html`${all.map(one)}<button class="maint out" data-act="logout">${icon('exit')}退出</button>` : html`<span class="grp">${first[0]}</span>${first[1].map(one)}<div class="subs">${rest.map(([n, l]) => html`<span class="grp">${n}</span>${l.map(one)}`)}${can('admin') && html`<button class="maint" data-act="stand-in">${icon('user')}摊主模式</button><button class="maint two ${stop ? 'on' : ''}" data-act="pause" aria-pressed="${String(stop)}">${icon('bag')}${stop ? '暂停接单中' : '暂停接单'}</button>${can('super') && html`<button class="maint two ${on ? 'on' : ''}" data-act="maint" aria-pressed="${String(!!on)}">${icon('tool')}${on ? '维护中' : '一键维护'}</button>`}`}<button class="${can('admin') ? 'out' : 'maint out'}" data-act="logout">${icon('exit')}退出登录</button></div><button class="more-btn" data-act="more" ${raw(!first[1].includes(cur) ? 'aria-current="page"' : '')}>${icon('more')}更多${ctx.feedback > 0 && html`<span class="dot">${ctx.feedback}</span>`}</button>`}`);
+  put($('#menu'), html`<span class="mark"><b>${ctx.site.name || '后台'}</b></span>${few ? html`${all.map(one)}<button class="maint out" data-act="logout">${icon('exit')}退出</button>` : html`${part(...first)}<div class="subs">${rest.map((x) => part(...x))}<a class="site" href="/" target="_blank" rel="noopener">${icon('eye')}查看主站</a>${can('admin') && html`<button class="maint two ${on || stop ? 'on' : ''}" data-act="modes" aria-haspopup="dialog">${icon('tool')}${on ? '维护中' : stop ? '暂停接单中' : '营业开关'}</button>`}<button class="${can('admin') ? 'out' : 'maint out'}" data-act="logout">${icon('exit')}退出登录</button></div><button class="more-btn" data-act="more" ${raw(!first[1].includes(cur) ? 'aria-current="page"' : '')}>${icon('more')}更多${ctx.feedback > 0 && html`<span class="dot">${ctx.feedback}</span>`}</button>`}`);
   const s = stand(); put($('#maintbar'), s ? html`<p class="soft">${icon('bag')}<span><b>摊主模式</b>　${s.name}${on ? '。网站维护中，顾客下不了单' : stop ? '。暂停接单中' : ''}</span><button class="btn soft sm" data-act="shout">发通知</button><button class="btn sm" data-act="stand-out">切回来</button></p>` : on && can('admin') ? html`<p>${icon('tool')}<span><b>网站维护中</b>，所有人打开网站都是维护页，不能下单，你自己打开也是。</span><button class="btn soft sm" data-act="peek">预览网站</button>${can('super') ? html`<button class="btn sm" data-act="maint">恢复开放</button>` : '要超级管理员来恢复'}</p>` : stop && can('admin') ? html`<p class="soft">${icon('bag')}<span><b>暂停接单中</b>，顾客能看不能下单。${ctx.pause?.text && `写着：${ctx.pause.text}。`}${ctx.pause?.until > Date.now() ? `${when(ctx.pause.until).slice(5, 16)} 自己恢复。` : '要你自己来恢复。'}</span><button class="btn soft sm" data-act="pause-edit">改一下</button><button class="btn sm" data-act="pause">恢复接单</button></p>` : '');
 };
 /** 暂停接单：网站照常能看，只是不能下新单。已经下好的能改能取 */
