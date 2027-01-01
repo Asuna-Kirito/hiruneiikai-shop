@@ -97,7 +97,7 @@ export function createDocs(db, { conf, ops, stock, money, sale }) {
   /** 作废：流水冲掉，单子留着 */
   function drop(id, who = '') {
     return db.tx(() => { const d = row(id); if (d.state === 'void') return get(id); if (d.kind === 'close') throw bad('收摊单在收摊页撤销'); const x = JSON.parse(d.data); if (d.kind === 'sale' && db.get("SELECT 1 FROM af_refunds WHERE ref_kind='doc' AND ref_id=? AND state='done'", id)) throw bad('这张单有售后，先撤售后'); if (d.op_id) undoOp(d, who);
-      for (const o of db.all("SELECT o.id FROM ops o WHERE o.ref_kind='deposit' AND o.ref_id=? AND o.undo_of IS NULL AND NOT EXISTS (SELECT 1 FROM ops u WHERE u.undo_of=o.id)", id)) ops.undo(o.id, { who }); if (x.due) { const left = money.owed(x.due); if (left) throw bad(`对方已经付过 ${Math.abs(left) / 100} 元，先把钱退了、或者撤掉那笔收款`); db.run('UPDATE fin_dues SET closed=1 WHERE id=?', x.due); }
+      for (const o of db.all("SELECT o.id FROM ops o WHERE o.ref_kind='deposit' AND o.ref_id=? AND COALESCE(o.undo_of,0)=0 AND NOT EXISTS (SELECT 1 FROM ops u WHERE u.undo_of=o.id)", id)) ops.undo(o.id, { who }); if (x.due) { const left = money.owed(x.due); if (left) throw bad(`对方已经付过 ${Math.abs(left) / 100} 元，先把钱退了、或者撤掉那笔收款`); db.run('UPDATE fin_dues SET closed=1 WHERE id=?', x.due); }
       db.run("UPDATE wh_docs SET state='void', op_id=0, version=version+1, updated_at=? WHERE id=?", Date.now(), id); return get(id); });
   }
   /** 开账：数一遍货、填余额、填欠款。只能做一次；没卖过东西之前可以重来 */

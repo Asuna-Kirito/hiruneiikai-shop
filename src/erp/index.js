@@ -42,7 +42,7 @@ export function createErp({ db, dataDir, orders, deals, catalog, posts, reader, 
     });
   }
   const unspent = (id, who) => { const o = ops.live('spend', id); if (o) ops.undo(o.id, { who }); };
-  const spendWays = () => Object.fromEntries(db.all("SELECT o.ref_id AS id, o.data FROM ops o WHERE o.ref_kind='spend' AND o.undo_of IS NULL AND NOT EXISTS (SELECT 1 FROM ops u WHERE u.undo_of=o.id)").map((x) => [x.id, JSON.parse(x.data)]));
+  const spendWays = () => Object.fromEntries(db.all("SELECT o.ref_id AS id, o.data FROM ops o WHERE o.ref_kind='spend' AND COALESCE(o.undo_of,0)=0 AND NOT EXISTS (SELECT 1 FROM ops u WHERE u.undo_of=o.id)").map((x) => [x.id, JSON.parse(x.data)]));
   /* ---------- AI 只读钥匙：只显示一次，只存哈希 ---------- */
   const sha = (s) => createHash('sha256').update(s).digest('hex');
   const keys = {

@@ -12,7 +12,7 @@ export function createOps(db, conf) {
   const keyOf = (k) => { if (k === undefined || k === null || k === '') return randomUUID(); if (typeof k !== 'string' || !/^[\w:-]{6,90}$/.test(k)) throw bad('防重号不正确'); return k; };
   const undone = (id) => !!db.get('SELECT 1 FROM ops WHERE undo_of=?', id);
   /** 某张单据现在算数的那次操作 */
-  const live = (kind, id, op = '') => db.get(`SELECT o.* FROM ops o WHERE o.ref_kind=? AND o.ref_id=?${op ? ' AND o.kind=?' : ''} AND o.undo_of IS NULL AND NOT EXISTS (SELECT 1 FROM ops u WHERE u.undo_of=o.id) ORDER BY o.id DESC LIMIT 1`, kind, id, ...(op ? [op] : []));
+  const live = (kind, id, op = '') => db.get(`SELECT o.* FROM ops o WHERE o.ref_kind=? AND o.ref_id=?${op ? ' AND o.kind=?' : ''} AND COALESCE(o.undo_of,0)=0 AND NOT EXISTS (SELECT 1 FROM ops u WHERE u.undo_of=o.id) ORDER BY o.id DESC LIMIT 1`, kind, id, ...(op ? [op] : []));
   /** 开一次操作。fn 里用 o.move、o.fin 记流水；记完核对两边相等，不等就整笔退回。k 用过的直接返回那一次 */
   function run({ k, kind, ref = ['', 0], event = 0, project = 0, channel = '', at = Date.now(), day = '', who = '', note = '', data = {}, undoOf = null }, fn) {
     const key = keyOf(k);
