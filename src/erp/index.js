@@ -2,7 +2,9 @@
 import path from 'node:path';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { bad } from '../lib/http.js';
-import { date, text } from '../lib/validate.js';
+import { date, text, today } from '../lib/validate.js';
+import { share } from '../domain/books.js';
+import { createFix } from './fix.js';
 import { createConf } from './conf.js';
 import { createOps } from './ops.js';
 import { createStock } from './stock.js';
@@ -20,29 +22,39 @@ import { createFiles } from './files.js';
 export function createErp({ db, dataDir, orders, deals, catalog, posts, reader, faults, push }) {
   const conf = createConf(db), ops = createOps(db, conf), stock = createStock(db, conf), money = createMoney(db, conf), sale = createSale(db, { stock, money }), book = createBook(db, { conf, ops, stock, sale }), docs = createDocs(db, { conf, ops, stock, money, sale });
   const field = createField(db, { conf, ops, stock, money, docs, orders, deals }), project = createProject(db, { conf, ops, stock, money, catalog, posts }), channel = createChannel(db, { conf, ops, stock, money, sale }), after = createAfter(db, { conf, ops, stock, money, sale }), settle = createSettle(db, { conf, ops, stock, money, sale }), files = createFiles(db, path.join(dataDir, 'files'));
-  orders.link(book);
+  orders.link(book); ops.link((event, item, n) => stock.online(event, stock.itemBy(item), n));
   const ask = (job, arg) => reader.call('erp', { job, arg });
   /* ---------- 对账 ---------- */
   let checking = null;
   const check = () => (checking ??= ask('check').then((r) => { conf.set({ check: { at: r.at, ok: r.ok, n: r.wrong.length, wrong: r.wrong.slice(0, 50), count: r.count } }); if (r.ok) push.calm('check'); else faults.add('对账没对上', r.wrong[0].text + (r.wrong.length > 1 ? ` 等 ${r.wrong.length} 处` : '')); return r; }).finally(() => { checking = null; }));
   /** 定时整理时顺手做的：补记漏掉的单，每天凌晨全部对一遍账 */
   async function tick(all = false) {
-    if (!conf.active()) return 0; let n = 0; for (let i = 0; i < 50; i++) { const k = book.catchUp(all) + channel.catchUp(); n += k; if (!k) break; await new Promise(setImmediate); }
+    if (!conf.active()) return 0; if (conf.get().fixed?.v !== fix.V) fix.run(); let n = catchSpends(); for (let i = 0; i < 50; i++) { const k = book.catchUp(all) + channel.catchUp(); n += k; if (!k) break; await new Promise(setImmediate); }
     const last = conf.get().check?.at || 0, h = new Date(Date.now() + 288e5).getUTCHours(); if (Date.now() - last > 30 * 36e5 || (Date.now() - last > 12 * 36e5 && h >= 2 && h < 7)) await check(); return n;
   }
-  /* ---------- 费用：存在原来的 spends 表，这里补上从哪个账户付的 ---------- */
-  function spent(s, { account = 0, project: p = 0, cat = 'spend', who = '' } = {}) {
-    if (!conf.active()) return; const old = ops.live('spend', s.id); if (!old && s.to < new Date(conf.get().opened + 288e5).toISOString().slice(0, 10)) return; // 开账以前的费用：那时的钱已经算在开账余额里了
-    const was = old ? JSON.parse(old.data) : {}; if (old) ops.undo(old.id, { who }); const acc = money.must(account || was.account || money.of('unsorted')).id, pid = p || was.project || 0; cat = s.income ? 'other' : ['spend', 'wage', 'post', 'pack', 'fee'].includes(cat) ? cat : 'spend';
-    ops.run({ kind: 'spend', ref: ['spend', s.id], event: s.event, project: pid, day: conf.mustDay(s.from), who, note: s.name, data: { account: acc, project: pid, cat } }, (o) => {
-      const months = []; for (let m = s.from.slice(0, 7); m <= s.to.slice(0, 7) && months.length < 13;) { months.push(m); const d = new Date(m + '-15T00:00:00Z'); d.setUTCMonth(d.getUTCMonth() + 1); m = d.toISOString().slice(0, 7); } const way = s.income ? 1 : -1;
-      if (months.length === 1) return o.fin({ account: acc, amount: way * s.amount, cat }); // 跨月的按天数分到各个月，账户只动一次
-      const days = (a, b) => (Date.parse(b) - Date.parse(a)) / 864e5 + 1, all = days(s.from, s.to); let used = 0, seen = 0; o.fin({ account: acc, amount: way * s.amount, cat: 'prepaid' });
-      months.forEach((m) => { const a = m === s.from.slice(0, 7) ? s.from : m + '-01', last = new Date(Date.UTC(Number(m.slice(0, 4)), Number(m.slice(5)), 0)).toISOString().slice(0, 10), b = last < s.to ? last : s.to; seen += days(a, b); const upto = Math.round(s.amount * seen / all), n = upto - used; used = upto; const day = conf.get().locked && m <= conf.get().locked ? o.day : a; o.fin({ amount: -way * n, cat: 'prepaid', day }); o.fin({ amount: way * n, cat, day }); });
+  /* ---------- 费用：存在原来的 spends 表，这里补上从哪个账户付的 ----------
+     钱哪天付的账户哪天动；费用摊到它算在的每一天，和日报一个算法，所以日报、月报、年报加起来一分不差。
+     先付了以后的（下个月的摊位费）：账户今天就少，费用到那几天才算 */
+  const openDay = () => today(conf.get().opened);
+  function spent(s, { account = 0, project: p = 0, cat = '', who = '', late = false } = {}) {
+    if (!conf.active()) return null; const old = ops.live('spend', s.id), since = openDay(); if (!old && s.to < since) return null; // 开账以前的费用：那时的钱已经算在开账余额里了
+    const was = old ? JSON.parse(old.data) : {}, paid = !late && !was.late; if (old) ops.undo(old.id, { who }); const acc = paid ? money.must(account || was.account || money.of('unsorted')).id : 0, pid = p || was.project || 0; cat ||= was.cat; cat = s.income ? 'other' : ['spend', 'wage', 'post', 'pack', 'fee'].includes(cat) ? cat : 'spend'; // 在网站后台改的没说是哪种，照原来的
+    const pay = s.from > today() ? today() : conf.dayFor(s.from), way = s.income ? 1 : -1;
+    return ops.run({ kind: 'spend', ref: ['spend', s.id], event: s.event, project: pid, day: paid ? pay : today(), who, note: s.name, data: { account: acc, project: pid, cat, v: 2, ...(!paid && { late: true }) } }, (o) => {
+      if (paid && s.from === s.to && s.from === o.day) return o.fin({ account: acc, amount: way * s.amount, cat });
+      if (paid) o.fin({ account: acc, amount: way * s.amount, cat: 'prepaid' }); const by = new Map(); let d = s.from; for (let i = 0; d <= s.to && i < 400; i++, d = today(Date.parse(d + 'T12:00:00+08:00') + 864e5)) { const n = share(s, d); if (!n || (!paid && d < since)) continue; const day = conf.dayFor(d); by.set(day, (by.get(day) || 0) + n); }
+      const months = new Map(); for (const [day, n] of by) { o.fin({ amount: way * n, cat, day }); const m = day.slice(0, 7), x = months.get(m) || [day, 0]; x[1] += n; months.set(m, x); } for (const [day, n] of months.values()) o.fin({ amount: -way * n, cat: 'prepaid', day });
     });
   }
   const unspent = (id, who) => { const o = ops.live('spend', id); if (o) ops.undo(o.id, { who }); };
+  /** 开关关着、或者退回旧版那阵子记的、改的、删的费用，补进来。开账前付的、摊到开账以后的，只补费用不动账户 */
+  function catchSpends(only = false) {
+    if (!conf.active()) return 0; const { opened } = conf.get(), live = new Map(db.all("SELECT o.id, o.ref_id, o.made_at, o.data FROM ops o WHERE o.ref_kind='spend' AND COALESCE(o.undo_of,0)=0 AND NOT EXISTS (SELECT 1 FROM ops u WHERE u.undo_of=o.id)").map((o) => [o.ref_id, o])), ids = new Set(); let n = 0;
+    for (const r of db.all('SELECT * FROM spends')) { ids.add(r.id); const o = live.get(r.id), late = r.updated_at < opened; if (r.to_day < openDay() && !o) continue; if (o ? only || o.made_at >= r.updated_at - 1000 : only && !late) continue; db.tx(() => spent({ id: r.id, name: r.name, amount: r.amount, income: !!r.income, event: r.event_id, from: r.from_day, to: r.to_day }, { who: '系统补记', late })); n++; }
+    if (!only) for (const [id, o] of live) if (!ids.has(id)) { ops.undo(o.id, { who: '系统补记' }); n++; } return n;
+  }
   const spendWays = () => Object.fromEntries(db.all("SELECT o.ref_id AS id, o.data FROM ops o WHERE o.ref_kind='spend' AND COALESCE(o.undo_of,0)=0 AND NOT EXISTS (SELECT 1 FROM ops u WHERE u.undo_of=o.id)").map((x) => [x.id, JSON.parse(x.data)]));
+  const fix = createFix(db, { conf, ops, stock, money, sale, after, spent, late: () => catchSpends(true) });
   /* ---------- AI 只读钥匙：只显示一次，只存哈希 ---------- */
   const sha = (s) => createHash('sha256').update(s).digest('hex');
   const keys = {
@@ -55,5 +67,5 @@ export function createErp({ db, dataDir, orders, deals, catalog, posts, reader, 
   const uses = (url) => { const i = db.get('SELECT name FROM wh_items WHERE image=? LIMIT 1', url); if (i) return `货品「${i.name}」正在用`; const p = db.get('SELECT p.name FROM pj_projects p WHERE p.cover=? OR EXISTS (SELECT 1 FROM pj_works w WHERE w.project_id=p.id AND w.image=?) LIMIT 1', url, url); return p ? `企划「${p.name}」正在用` : ''; };
   /** 预算 */
   function budget(b) { const kind = ['event', 'project'].includes(b.kind) ? b.kind : ''; if (!kind || !db.get(`SELECT 1 FROM ${kind === 'event' ? 'events' : 'pj_projects'} WHERE id=?`, b.ref)) throw bad('选一下是哪场、哪个企划'); if (!['spend', 'draft', 'sample', 'wage', 'post', 'pack', 'fee', 'buy'].includes(b.cat)) throw bad('选一下是哪种开销'); db.run('DELETE FROM fin_budgets WHERE ref_kind=? AND ref_id=? AND cat=?', kind, b.ref, b.cat); if (b.amount) db.run('INSERT INTO fin_budgets(ref_kind,ref_id,cat,amount,updated_at) VALUES(?,?,?,?,?)', kind, b.ref, b.cat, money.amount(b.amount), Date.now()); }
-  return { conf, ops, stock, money, sale, book, docs, field, project, channel, after, settle, files, keys, ask, check, tick, spent, unspent, spendWays, uses, budget };
+  return { conf, ops, stock, money, sale, book, docs, field, project, channel, after, settle, files, keys, ask, check, tick, fix, catchSpends, spent, unspent, spendWays, uses, budget };
 }

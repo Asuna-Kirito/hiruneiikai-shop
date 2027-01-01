@@ -3,6 +3,7 @@
 import { bad, HttpError } from '../lib/http.js';
 import { date, int, isId, list, text, today } from '../lib/validate.js';
 import { OUT, split, TIERS } from './stock.js';
+import { HELD } from './ops.js';
 
 const MARK = { in: 'RK', pack: 'ZX', move: 'DB', out: 'CK', count: 'PD', sale: 'XS', close: 'ST', buy: 'DH', sheet: 'JS', after: 'SH' };
 export const DOCS = { in: '入库', pack: '装箱', move: '调拨', out: '送出报损', count: '盘点', sale: '手工卖出', close: '收摊' };
@@ -37,10 +38,10 @@ export function createDocs(db, { conf, ops, stock, money, sale }) {
     },
     move(o, d, lines) {
       const a = stock.placeBy(d.from), b = stock.placeBy(d.to);
-      for (const l of lines) { stock.shift(o, { item: l.item, from: d.from, to: d.to, qty: l.qty }); stock.online(a.event_id, l.item, -l.qty); stock.online(b.event_id, l.item, l.qty, d.data.shelf === true); }
+      for (const l of lines) { stock.shift(o, { item: l.item, from: d.from, to: d.to, qty: l.qty }); stock.shelf(o, a.event_id, l.item, -l.qty); stock.shelf(o, b.event_id, l.item, l.qty, d.data.shelf === true); }
     },
-    out(o, d, lines) { const e = stock.placeBy(d.from).event_id || 0; for (const l of lines) { stock.out(o, { item: l.item, place: d.from, qty: l.qty, reason: l.reason || d.data.reason || 'gift', event: d.event || e, strict: !e }); stock.online(e, l.item, -l.qty); } },
-    count(o, d, lines) { const e = stock.placeBy(d.from).event_id || 0; for (const l of lines) { if (l.qty > 0) stock.gain(o, { item: l.item, place: d.from, qty: l.qty }); else if (l.qty < 0) stock.out(o, { item: l.item, place: d.from, qty: -l.qty, reason: 'count' }); stock.online(e, l.item, l.qty); } },
+    out(o, d, lines) { const e = stock.placeBy(d.from).event_id || 0; for (const l of lines) { stock.out(o, { item: l.item, place: d.from, qty: l.qty, reason: l.reason || d.data.reason || 'gift', event: d.event || e, strict: !e }); stock.shelf(o, e, l.item, -l.qty); } },
+    count(o, d, lines) { const e = stock.placeBy(d.from).event_id || 0; for (const l of lines) { if (l.qty > 0) stock.gain(o, { item: l.item, place: d.from, qty: l.qty }); else if (l.qty < 0) stock.out(o, { item: l.item, place: d.from, qty: -l.qty, reason: 'count' }); stock.shelf(o, e, l.item, l.qty); } },
     sale(o, d, lines) {
       const x = d.data, rows = lines.map((l) => ({ item: l.item, qty: l.qty, net: l.amount || 0 })), into = x.due ? { due: x.due } : { account: x.account };
       sale.post(o, { lines: rows, place: d.from, into: stock.placeBy(d.from).kind === 'consign' ? null : into, channel: x.channel || 'hand', strict: true }); // 寄售点卖掉的，钱在对方那里
@@ -53,7 +54,7 @@ export function createDocs(db, { conf, ops, stock, money, sale }) {
   function save(kind, id, b, who = '') {
     if (!Object.hasOwn(POST, kind)) throw bad('单据类型不正确');
     return db.tx(() => {
-      const old = id ? row(id) : null; if (!old && b.k) { const op = ops.byKey('doc:' + b.k); if (op) return get(op.ref_id); } if (old && old.kind !== kind) throw bad('单据类型不对'); if (old?.state === 'void') throw bad('这张单已经作废了'); if (old && JSON.parse(old.data).buy) throw bad('到货单不能直接改，作废以后重新收一次');
+      const old = id ? row(id) : null; if (!old && b.k) { const op = ops.byKey('doc:' + b.k); if (op) return get(op.ref_id); } if (old && old.kind !== kind) throw bad('单据类型不对'); if (old?.state === 'void') throw bad('这张单已经作废了'); if (old && kind === 'sale' && old.state === 'done' && db.get("SELECT 1 FROM af_refunds WHERE ref_kind='doc' AND ref_id=? AND state='done'", id)) throw bad('这张单有售后，先撤售后再改'); if (old && JSON.parse(old.data).buy) throw bad('到货单不能直接改，作废以后重新收一次');
       if (old && b.version !== old.version) throw new HttpError(409, 'EDIT_CONFLICT', `${old.who || '有人'}刚刚也改了这张单，看一眼最新的再改`);
       const lines = parseLines(kind, b.lines), was = old ? JSON.parse(old.data) : {}, d = { from: num(b.from), to: num(b.to), person: num(b.person), event: num(b.event), project: num(b.project), day: date(b.day, '日期') || old?.day || today(), note: text(b.note, '备注', 120), data: {} };
       if (kind === 'in') { d.to ||= stock.main(); d.data = { ship: int(b.ship ?? 0, '运费', 0, 1e9), money: wayOf(b.money) }; if (!d.data.money && lines.some((l) => l.item.owner_id && l.amount)) throw bad('帮别人卖的货不用填成本'); }
@@ -77,9 +78,9 @@ export function createDocs(db, { conf, ops, stock, money, sale }) {
   }
   /** 冲掉一张单那次操作，连网上能下的件数一起退 */
   function undoOp(d, who) {
-    ops.undo(d.op_id, { who, note: d.no }); const a = d.from_id ? stock.placeBy(d.from_id).event_id : 0, b = d.to_id ? stock.placeBy(d.to_id).event_id : 0;
-    for (const l of db.all('SELECT item_id, SUM(qty) AS qty FROM wh_moves WHERE op_id=? AND place_id=? GROUP BY item_id', d.op_id, d.from_id || 0)) if (['pack', 'move', 'out', 'count'].includes(d.kind)) stock.online(a, stock.itemBy(l.item_id), -l.qty);
-    if (['pack', 'move'].includes(d.kind)) for (const l of db.all("SELECT item_id, SUM(qty) AS qty FROM wh_moves WHERE op_id=? AND place_id=? AND reason='move' GROUP BY item_id", d.op_id, d.to_id || 0)) stock.online(b, stock.itemBy(l.item_id), -l.qty);
+    const held = HELD(ops.byId(d.op_id)); ops.undo(d.op_id, { who, note: d.no }); const a = d.from_id ? stock.placeBy(d.from_id).event_id : 0, b = d.to_id ? stock.placeBy(d.to_id).event_id : 0;
+    if (!held) for (const l of db.all('SELECT item_id, SUM(qty) AS qty FROM wh_moves WHERE op_id=? AND place_id=? GROUP BY item_id', d.op_id, d.from_id || 0)) if (['pack', 'move', 'out', 'count'].includes(d.kind)) stock.online(a, stock.itemBy(l.item_id), -l.qty);
+    if (!held && ['pack', 'move'].includes(d.kind)) for (const l of db.all("SELECT item_id, SUM(qty) AS qty FROM wh_moves WHERE op_id=? AND place_id=? AND reason='move' GROUP BY item_id", d.op_id, d.to_id || 0)) stock.online(b, stock.itemBy(l.item_id), -l.qty);
     for (const x of db.all('SELECT id FROM fin_dues WHERE op_id=? AND closed=0', d.op_id)) if (!money.owed(x.id)) db.run('UPDATE fin_dues SET closed=1 WHERE id=?', x.id);
   }
   /** 批发、零散卖出、预售。没付清的挂应收；预售先收定金，交货时才算收入 */
@@ -113,7 +114,7 @@ export function createDocs(db, { conf, ops, stock, money, sale }) {
     });
   }
   /** 重新开账：还没记过别的账才行 */
-  function reopen(who = '') { return db.tx(() => { const op = ops.byKey('opening'); if (!op) throw bad('还没开账'); const n = db.get("SELECT COUNT(*) AS n FROM ops o WHERE o.kind<>'undo' AND o.id<>? AND NOT EXISTS (SELECT 1 FROM ops u WHERE u.undo_of=o.id)", op.id).n; if (n) throw bad(`开账以后已经记了 ${n} 笔，不能重来。数错的用盘点更正`); ops.undo(op.id, { who, note: '重新开账' }); db.run("UPDATE ops SET k=? WHERE id=?", `opening:${op.id}`, op.id); conf.set({ opened: 0 }); }); }
+  function reopen(who = '') { return db.tx(() => { const op = ops.byKey('opening'); if (!op) throw bad('还没开账'); for (const o of db.all("SELECT o.id FROM ops o WHERE o.kind='spend' AND instr(o.data, '\"late\":true')>0 AND NOT EXISTS (SELECT 1 FROM ops u WHERE u.undo_of=o.id)")) ops.undo(o.id, { who, note: '重新开账' }); const n = db.get("SELECT COUNT(*) AS n FROM ops o WHERE o.kind<>'undo' AND o.id<>? AND NOT EXISTS (SELECT 1 FROM ops u WHERE u.undo_of=o.id)", op.id).n; if (n) throw bad(`开账以后已经记了 ${n} 笔，不能重来。数错的用盘点更正`); ops.undo(op.id, { who, note: '重新开账' }); db.run("UPDATE ops SET k=? WHERE id=?", `opening:${op.id}`, op.id); conf.set({ opened: 0 }); }); }
   /** 只改单子上的备注类内容（装箱核对），不动货 */
   const note = (id, data) => { db.run('UPDATE wh_docs SET data=?, updated_at=? WHERE id=?', JSON.stringify(data), Date.now(), id); };
   return { note, get, all, save, drop, open, reopen, row, linesOf, view, wayOf };

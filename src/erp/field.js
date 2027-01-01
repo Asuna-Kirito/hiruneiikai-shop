@@ -4,6 +4,7 @@ import { bad, HttpError } from '../lib/http.js';
 import { date, int, list, text, today } from '../lib/validate.js';
 import { OUT, split } from './stock.js';
 import { NO } from './docs.js';
+import { HELD } from './ops.js';
 
 export function createField(db, { conf, ops, stock, money, docs, orders, deals }) {
   const eventOf = (id) => db.get("SELECT * FROM events WHERE id=? AND status<>'deleted'", id) || (() => { throw new HttpError(404, 'EVENT_NOT_FOUND', '展会不存在或已被删除'); })();
@@ -13,7 +14,7 @@ export function createField(db, { conf, ops, stock, money, docs, orders, deals }
   function goods(event) {
     const place = stock.eventPlace(event), have = new Map(stock.onHand({ place }).map((x) => [x.item, x.qty])), due = new Map(db.all("SELECT i.sku_id AS sku, SUM(i.qty) AS qty FROM orders o JOIN order_items i ON i.order_id=o.id WHERE o.event_id=? AND o.status='pending' GROUP BY i.sku_id", event).map((x) => [x.sku, x.qty]));
     for (const { sku_id } of db.all('SELECT x.sku_id FROM event_skus x JOIN skus s ON s.id=x.sku_id AND s.deleted=0 WHERE x.event_id=?', event)) { const it = stock.ofSku(sku_id); if (!have.has(it.id)) have.set(it.id, 0); }
-    return [...have].map(([id, qty]) => { const it = stock.itemBy(id); return { item: id, sku: it.sku_id || 0, code: it.code, name: it.name, spec: it.spec, image: it.image, box: it.box, qty, due: due.get(it.sku_id) || 0, price: priceOf(it), other: !!it.owner_id }; }).filter((x) => x.qty || x.sku).sort((a, b) => a.name.localeCompare(b.name, 'zh') || a.item - b.item);
+    return [...have].map(([id, qty]) => { const it = stock.itemBy(id); return { item: id, sku: it.sku_id || 0, code: it.code, name: it.name, spec: it.spec, image: it.image, box: it.box, qty, due: due.get(it.sku_id) || 0, price: priceOf(it), other: !!it.owner_id, ...(stock.kitOf(id).length && { kit: true }) }; }).filter((x) => x.qty || x.sku).sort((a, b) => a.name.localeCompare(b.name, 'zh') || a.item - b.item);
   }
   /** 当天各种方式已经记了多少；没分收款方式的一直攒着，收摊时分掉 */
   function till(event, day) {
@@ -27,9 +28,9 @@ export function createField(db, { conf, ops, stock, money, docs, orders, deals }
   /** 现场送出去的：点一下一件。断网时记下的，时间按当时的 */
   function gift(event, b, who) {
     need(); eventOf(event); const now = Date.now(), at = Number.isInteger(b.at) && b.at <= now && now - b.at < 3 * 864e5 ? b.at : now, reason = b.reason || 'gift'; if (!Object.hasOwn(OUT, reason)) throw bad('原因不正确'); if (typeof b.k !== 'string') throw bad('缺少防重号');
-    return db.tx(() => { const r = ops.run({ k: 'gift:' + b.k, kind: 'gift', ref: ['event', event], event, at, who }, (o) => { const place = stock.eventPlace(event); for (const l of list(b.lines, '货品', 50)) { const it = l.sku ? stock.ofSku(l.sku) : stock.itemBy(l.item), qty = int(l.qty, '件数', 1, 999); stock.out(o, { item: it, place, qty, reason }); stock.online(event, it, -qty); o.data.lines = [...(o.data.lines || []), { item: it.id, qty }]; } }); return { id: r.id, replayed: !!r.replayed }; });
+    return db.tx(() => { const r = ops.run({ k: 'gift:' + b.k, kind: 'gift', ref: ['event', event], event, at, who }, (o) => { const place = stock.eventPlace(event); for (const l of list(b.lines, '货品', 50)) { const it = l.sku ? stock.ofSku(l.sku) : stock.itemBy(l.item), qty = int(l.qty, '件数', 1, 999); stock.hand(o, { item: it, place, qty, reason }); o.data.lines = [...(o.data.lines || []), { item: it.id, qty }]; } }); return { id: r.id, replayed: !!r.replayed }; });
   }
-  function ungift(event, id, who) { return db.tx(() => { const o = ops.byId(id); if (!o || o.kind !== 'gift' || o.event_id !== event) throw new HttpError(404, 'NOT_FOUND', '没有这一笔'); if (ops.undone(id)) return { ok: true }; ops.undo(id, { who }); for (const l of JSON.parse(o.data).lines || []) stock.online(event, stock.itemBy(l.item), l.qty); return { ok: true }; }); }
+  function ungift(event, id, who) { return db.tx(() => { const o = ops.byId(id); if (!o || o.kind !== 'gift' || o.event_id !== event) throw new HttpError(404, 'NOT_FOUND', '没有这一笔'); if (ops.undone(id)) return { ok: true }; ops.undo(id, { who }); if (!HELD(o)) for (const l of JSON.parse(o.data).lines || []) stock.online(event, stock.itemBy(l.item), l.qty); return { ok: true }; }); }
 
   /* ---------- 收摊 ---------- */
   const WHY = ['sale', 'gift', 'lost', 'broken', 'unpaid', 'own'];
@@ -56,12 +57,12 @@ export function createField(db, { conf, ops, stock, money, docs, orders, deals }
       const run = (kind, fn, k) => { const r = ops.run({ k, kind, ref: ['close', id], event, at, day: conf.mustDay(f.day), who, note: '收摊' }, fn); did.push(r.id); };
       const lost = f.miss.filter((r) => r.why !== 'sale'), more = f.rows.filter((r) => r.diff > 0), left = f.extra - (f.counted ? total : 0);
       run('close', (o) => {
-        for (const r of lost) { stock.out(o, { item: r.it, place, qty: -r.diff, reason: r.why }); stock.online(event, r.it, r.diff); }
-        for (const r of more) { const q = Math.min(r.diff, Math.max(0, stock.qtyAt(r.it.id, main))); if (q) stock.shift(o, { item: r.it, from: main, to: place, qty: q }); if (r.diff > q) stock.gain(o, { item: r.it, place, qty: r.diff - q }); } // 比应该剩的还多：多半是出发时漏装进清单的
+        o.data.online = []; for (const r of lost) stock.hand(o, { item: r.it, place, qty: -r.diff, reason: r.why });
+        for (const r of more) for (const p of stock.expand({ item: r.it, qty: r.diff, net: 0 })) { const q = Math.min(p.qty, Math.max(0, stock.qtyAt(p.item.id, main))); if (q) stock.shift(o, { item: p.item, from: main, to: place, qty: q }); if (p.qty > q) stock.gain(o, { item: p.item, place, qty: p.qty - q }); stock.shelf(o, event, p.item, p.qty); } // 比应该剩的还多：多半是出发时漏装进清单的
         if (f.counted) { const u = money.of('unsorted'); if (left) o.fin({ account: u, amount: left, cat: 'diff' }); for (const [k, acc] of [['wechat', () => money.of('wechat')], ['alipay', () => money.of('alipay')], ['cash', () => money.box(event)]]) if (f.d[k]) { o.fin({ account: u, amount: -f.d[k], cat: 'move' }); o.fin({ account: acc(), amount: f.d[k], cat: 'move' }); } }
       }, key);
       let boxed = 0; if (b.bank === true) { const box = money.boxRow(event); if (box && !box.off) { const n = money.balance(box.id); if (n) run('bank', (o) => { o.fin({ account: box.id, amount: -n, cat: 'move' }); o.fin({ account: money.of('cash'), amount: n, cat: 'move' }); }); if (b.back === true) { db.run('UPDATE fin_accounts SET off=1 WHERE id=?', box.id); boxed = box.id; } } }
-      const home = []; if (b.back === true) { const have = stock.onHand({ place }).filter((x) => x.qty > 0); if (have.length) run('back', (o) => { for (const x of have) { const it = stock.itemBy(x.item); stock.shift(o, { item: it, from: place, to: main, qty: x.qty }); stock.online(event, it, -x.qty); home.push([x.item, x.qty]); } }); }
+      const home = []; if (b.back === true) { const have = stock.onHand({ place }).filter((x) => x.qty > 0); if (have.length) run('back', (o) => { o.data.online = []; for (const x of have) { const it = stock.itemBy(x.item); stock.shift(o, { item: it, from: place, to: main, qty: x.qty }); stock.shelf(o, event, it, -x.qty); home.push([x.item, x.qty]); } }); }
       db.run('UPDATE wh_docs SET op_id=?, data=? WHERE id=?', did[0], JSON.stringify({ ...shown(f), total, left, back: b.back === true, bank: b.bank === true, orders: made, ops: did, home, boxed }), id); return docs.get(id);
     });
   }
@@ -69,7 +70,7 @@ export function createField(db, { conf, ops, stock, money, docs, orders, deals }
   function unclose(id, who) {
     return db.tx(() => {
       const d = docs.row(id); if (d.kind !== 'close' || d.state !== 'done') throw bad('这次收摊已经撤销了'); if (db.get("SELECT 1 FROM wh_docs WHERE kind='close' AND event_id=? AND state='done' AND id>?", d.event_id, id)) throw bad('后面还收过一次摊，先撤那一次');
-      const x = JSON.parse(d.data); for (const o of [...x.ops].reverse()) ops.undo(o, { who, note: '撤销收摊' }); for (const [item, qty] of x.home || []) stock.online(d.event_id, stock.itemBy(item), qty); for (const m of x.miss) if (m.why !== 'sale') stock.online(d.event_id, stock.itemBy(m.item), m.qty); for (const o of x.orders) if (db.get("SELECT 1 FROM orders WHERE id=? AND status='picked_up'", o)) orders.undoPickup(o, null, who, true);
+      const x = JSON.parse(d.data), held = HELD(ops.byId(x.ops[0])); for (const o of x.orders) if (db.get("SELECT 1 FROM orders WHERE id=? AND status='picked_up'", o)) orders.undoPickup(o, null, who, true); /* 先把倒推的单退回来，货够了，再撤盘出来的 */ for (const o of [...x.ops].reverse()) ops.undo(o, { who, note: '撤销收摊' }); if (!held) for (const [item, qty] of x.home || []) stock.online(d.event_id, stock.itemBy(item), qty); if (!held) for (const m of x.miss) if (m.why !== 'sale') stock.online(d.event_id, stock.itemBy(m.item), m.qty);
       if (x.boxed) db.run('UPDATE fin_accounts SET off=0 WHERE id=?', x.boxed); db.run("UPDATE wh_docs SET state='void', version=version+1, updated_at=? WHERE id=?", Date.now(), id); return docs.get(id);
     });
   }

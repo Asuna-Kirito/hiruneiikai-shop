@@ -12,13 +12,14 @@ export function createBook(db, { conf, ops, stock, sale }) {
     if (ops.live('order', orderId, 'sale')) return null;
     return guard(() => ops.run({ k: `order:${orderId}:${o.version}`, kind: 'sale', ref: ['order', orderId], event: o.event_id, channel: 'show', at: o.picked_up_at, who, note: o.order_no, data: { pay: o.pay, ...(quick && { quick }) } }, (op) => {
       const lines = sale.spread(rowsOf(orderId), o.total_amount).map((r) => ({ item: stock.ofSku(r.sku), qty: r.qty, net: r.net }));
-      sale.post(op, { lines, place: stock.eventPlace(o.event_id), pay: o.pay, channel: 'show', total: o.total_amount });
+      const done = sale.post(op, { lines, place: stock.eventPlace(o.event_id), pay: o.pay, channel: 'show', total: o.total_amount }); for (const l of done) if (l.kit) stock.shelf(op, o.event_id, stock.itemBy(l.item), -l.qty); // 卖的是套装：里面的单件，网上能下的也少了
     }));
   }
   /** 撤回了、作废了、删掉了 */
   function unsold(orderId, { who = '' } = {}) {
-    const op = conf.get().opened ? ops.live('order', orderId, 'sale') : null; if (!op) return null; // 关着开关也要冲掉，不然再打开时多一笔
-    const r = db.get("SELECT no FROM af_refunds WHERE ref_kind='order' AND ref_id=? AND state='done' LIMIT 1", orderId); if (r) throw new HttpError(409, 'HAS_REFUND', `这一单有售后（${r.no}），先撤销售后再撤回`);
+    if (!conf.get().opened) return null;
+    const r = db.get("SELECT no FROM af_refunds WHERE ref_kind='order' AND ref_id=? AND state='done' LIMIT 1", orderId); if (r) throw new HttpError(409, 'HAS_REFUND', `这一单有售后（${r.no}），先撤销售后再撤回`); // 开账前的单没有流水，但售后一样拦
+    const op = ops.live('order', orderId, 'sale'); if (!op) return null; // 关着开关也要冲掉，不然再打开时多一笔
     return guard(() => ops.undo(op.id, { who, note: '订单撤回' }));
   }
   /** 开关关着的时候、或者退回旧版那阵子卖的，补进来；那阵子撤回的，冲掉。一次最多 200 单 */

@@ -51,6 +51,7 @@ export function createChannel(db, { conf, ops, stock, money, sale }) {
     const c = o.channel, due = dueOf(c), goods = ls.filter((l) => !l.skip), sum = goods.reduce((n, l) => n + l.amount, 0);
     const r = ops.run({ kind: 'online', ref: ['ch', id], channel: c, at: o.at, who, note: o.no }, (op) => {
       if (goods.length) sale.post(op, { lines: goods.map((l) => ({ item: stock.itemBy(l.item_id), qty: l.qty * l.each_qty, net: l.amount })), place: stock.main(), into: { due }, channel: c });
+      if (goods.length && o.refund) { const st = sale.track(op.data.lines), { did } = sale.step(st, { amount: o.refund }); did.forEach((d, i) => d.cash && sale.back(op, st[i].rec, { qty: 0, place: stock.main(), sales: d.cash })); op.data.shared = sale.claw(op, st).done; } // 平台已经退掉的那部分，分出去的也少给
       const rest = o.paid - sum; if (rest) op.fin({ due, amount: rest, cat: rest === o.ship ? 'post_in' : 'other' }); if (o.fee) op.fin({ due, amount: -o.fee, cat: 'fee' }); if (o.refund) op.fin({ due, amount: -o.refund, cat: 'refund' });
     }); db.run('UPDATE ch_orders SET op_id=? WHERE id=?', r.id, id); return true;
   }

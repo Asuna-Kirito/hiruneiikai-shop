@@ -40,16 +40,31 @@ export function createSale(db, { stock, money }) {
   }
   /** 一张订单的总价摊到每一行：优惠、抹零按各行的钱分 */
   const spread = (rows, total) => { const n = split(total, rows.map((r) => r.price * r.qty)); return rows.map((r, i) => ({ ...r, net: n[i] })); };
-  /** 同一款已经退过多少 */
-  const backed = (kind, id, item) => db.get("SELECT COALESCE(SUM(l.qty),0) AS n FROM af_lines l JOIN af_refunds r ON r.id=l.refund_id WHERE r.ref_kind=? AND r.ref_id=? AND r.state='done' AND l.item_id=? AND l.qty>0", kind, id, item).n;
-  /** 退回来几件：回到原来那一批、原来的成本；分给别人的那份也按比例要回来 */
-  function back(o, rec, { qty, amount, place, already = 0, good = true }) {
-    const it = stock.itemBy(rec.item); if (qty + already > rec.qty) throw bad(`「${stock.full(it)}」最多还能退 ${rec.qty - already} 件`);
-    const part = (n) => Math.round(n * (already + qty) / rec.qty) - Math.round(n * already / rec.qty), cost = part(rec.cost || 0), ch = o.channel;
-    if (qty && !rec.direct) { const lot = (rec.lots || []).findLast((x) => x[0])?.[0] ?? null; if (good) { o.move({ item: it.id, lot, place, qty, cost, sales: -amount, reason: 'back', channel: ch }); stock.settle(o, it.id, place); } else { o.move({ item: it.id, lot, place, qty, cost: 0, sales: -amount, reason: 'back', channel: ch }); } }
-    const ratio = rec.net ? amount / rec.net : 0; if (rec.share && amount) { const n = Math.min(rec.share, Math.round(rec.share * ratio)), t = term(rec.term); o.fin({ due: runDue(t, o), amount: n, cat: 'agent', channel: ch }); }
-    for (const [id, n] of rec.roy || []) { const x = Math.min(n, Math.round(n * ratio)); if (x) o.fin({ due: runDue(term(id), o), amount: x, cat: 'royalty', channel: ch, project: it.project_id }); }
-    if (rec.fee && amount) { const x = Math.min(rec.fee[1], Math.round(rec.fee[1] * ratio)); if (x) o.fin({ due: runDue(term(rec.fee[0]), o), amount: x, cat: 'fee', channel: ch }); }
+  /* ---------- 退回来 ----------
+     一单里每一行各退了几件、退了多少钱，从头按顺序排一遍算出来（不另外存），所以分几次退、中间撤过一次，结果都一样 */
+  const track = (lines) => lines.map((rec) => ({ rec, qty: 0, cash: 0 }));
+  /** 再退一次：back 是 [{ item, qty }]，钱摊到退的那几行，没有退货就按各行还没退的钱摊。返回每一行这次退了多少 */
+  function step(st, { amount = 0, back = [] }) {
+    const did = st.map(() => ({ qty: 0, cash: 0 })), from = back.map(() => []);
+    back.forEach((b, n) => { let left = b.qty; st.forEach((x, i) => { const q = x.rec.item === b.item ? Math.min(left, x.rec.qty - x.qty) : 0; if (q > 0) { from[n].push([i, q, x.qty]); x.qty += q; did[i].qty += q; left -= q; } }); if (left) { const it = stock.itemBy(b.item); throw bad(`「${stock.full(it)}」最多还能退 ${b.qty - left} 件`); } });
+    let left = amount; const pour = (w) => { const can = st.map((x) => Math.max(0, x.rec.net - x.cash)), on = can.map((c, i) => (c ? w(st[i], i) : 0)); if (!left || !on.some(Boolean)) return; split(Math.min(left, can.reduce((n, c, i) => n + (on[i] ? c : 0), 0)), on).forEach((n, i) => { const x = Math.min(n, can[i]); st[i].cash += x; did[i].cash += x; left -= x; }); };
+    for (let i = 0; i < 3 && left && did.some((d) => d.qty); i++) pour((x, n) => Math.round(x.rec.net * did[n].qty / x.rec.qty)); for (let i = 0; left && i < st.length + 2; i++) pour((x) => x.rec.net - x.cash); return { did, from, left };
   }
-  return { post, spread, back, backed, helper, runDue, term, TITLES };
+  /** 分给别人的那几份。同一份约定、同一种钱合在一起算 */
+  function shares(x) { const { rec } = x, out = []; if (rec.share) out.push([rec.term, 'agent', rec.share]); for (const [id, n] of rec.roy || []) out.push([id, 'royalty', n]); if (rec.fee) out.push([rec.fee[0], 'fee', rec.fee[1]]); return out.map(([id, cat, n]) => ({ id, cat, due: x.rec.net ? Math.round(n * x.cash / x.rec.net) : 0, full: n })); }
+  /** 退了钱，分出去的也要回来：按累计退了多少算应该要回多少，减掉已经要回的。全退完一定正好是 0 */
+  function claw(o, st, { ref = null, got = [], was = null } = {}) {
+    const want = new Map(); st.forEach((x, i) => { const pid = stock.itemBy(x.rec.item).project_id, b = was ? shares({ rec: x.rec, cash: was[i] }) : []; shares(x).forEach((s, n) => { const key = `${s.id}|${s.cat}`, y = want.get(key) || { id: s.id, cat: s.cat, n: 0, project: s.cat === 'royalty' ? pid : o?.project || 0, lines: [] }; y.n += s.due; y.lines.push([i, s.due - (b[n]?.due || 0)]); want.set(key, y); }); });
+    const lines = new Map(), done = []; for (const y of want.values()) {
+      const have = (ref ? Number(db.get("SELECT COALESCE(SUM(f.amount),0) AS n FROM fin_moves f JOIN af_refunds r ON r.op_id=f.op_id JOIN fin_dues d ON d.id=f.due_id WHERE r.ref_kind=? AND r.ref_id=? AND r.state='done' AND f.cat=? AND d.ref_kind='term' AND d.ref_id=?", ref[0], ref[1], y.cat, y.id).n) + Number(db.get("SELECT COALESCE(SUM(f.amount),0) AS n FROM fin_moves f JOIN ops o ON o.id=f.op_id JOIN fin_dues d ON d.id=f.due_id WHERE o.kind='fix' AND o.ref_kind=? AND o.ref_id=? AND f.cat=? AND d.ref_kind='term' AND d.ref_id=? AND NOT EXISTS (SELECT 1 FROM ops u WHERE u.undo_of=o.id)", ref[0], ref[1], y.cat, y.id).n) : 0) + got.filter((g) => g[0] === y.id && g[1] === y.cat).reduce((n, g) => n + g[2], 0), n = y.n - have; if (!n) continue; if (!o) { done.push([y.id, y.cat, n]); continue; } // 只看差多少
+      o.fin({ due: runDue(term(y.id), o), amount: n, cat: y.cat, project: y.project }); done.push([y.id, y.cat, n]); let rest = n; y.lines.forEach(([i, m], k) => { const x = k === y.lines.length - 1 ? rest : m; rest -= x; if (!x) return; const l = lines.get(i) || { item: st[i].rec.item, qty: 0, net: 0 }; if (y.cat === 'agent') Object.assign(l, { term: y.id, share: -x }); else if (y.cat === 'fee') l.fee = [y.id, -x]; else (l.roy ||= []).push([y.id, -x]); lines.set(i, l); });
+    } return { done, lines };
+  }
+  /** 退回来几件：从最后拿走的那批往回退，各回各的批次、各自的成本。次品不带成本，算亏掉的 */
+  function back(o, rec, { qty, already = 0, place, good = true, sales = 0 }) {
+    if (rec.direct || !qty) { if (sales) o.move({ item: rec.item, lot: null, place, qty: 0, sales: -sales, reason: 'back' }); return; }
+    const out = []; let skip = already, left = qty; for (const [lot, q, c] of (rec.lots?.length ? rec.lots : [[null, rec.qty, rec.cost || 0]]).toReversed()) { const s = Math.min(skip, q), n = Math.min(left, q - s); skip -= s; left -= n; if (n) out.push([lot, n, Math.round(c * (s + n) / q) - Math.round(c * s / q)]); if (!left) break; }
+    const nets = split(sales, out.map((x) => x[1])); out.forEach(([lot, n, c], i) => o.move({ item: rec.item, lot, place, qty: n, cost: good ? c : 0, sales: -nets[i], reason: 'back' }));
+  }
+  return { post, spread, track, step, claw, back, helper, runDue, term, TITLES };
 }

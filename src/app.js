@@ -232,6 +232,7 @@ function assemble({ dataDir, adminUser = 'admin', adminPassword, trustProxy = fa
   }
   publish(); // 关机期间到点的，现在补上
   const timers = [setInterval(beat, 30000), setInterval(() => { if (!closed) maintain(); }, 10 * MIN)];
+  const soon = setTimeout(() => { if (!closed) erp.tick(true).then((n) => n && live.erpChanged()).catch((e) => faults.add('补记没做完', e.message)); }, 20000); soon.unref(); // 刚更新上来：更正旧账、补上旧版那阵子卖的，不用等十分钟
   timers.forEach((t) => t.unref());
 
   const server = http.createServer(async (req, res) => {
@@ -260,7 +261,7 @@ function assemble({ dataDir, adminUser = 'admin', adminPassword, trustProxy = fa
   return {
     server, db, erp, maintain, beat, mailer, faults, note: (action, detail) => audit({}, action, detail),
     close: () => ending ||= new Promise((ok) => {
-      closed = true; timers.forEach(clearInterval); clearTimeout(dueTimer); live.close(); push.close(); far.close(); badIps.close(); backups.stop(); lag.disable(); pub.close(); adm.close(); limiter.close();
+      closed = true; timers.forEach(clearInterval); clearTimeout(soon); clearTimeout(dueTimer); live.close(); push.close(); far.close(); badIps.close(); backups.stop(); lag.disable(); pub.close(); adm.close(); limiter.close();
       server.close(async () => { await mailer.close(); await reader.close(); guard.close(); db.run("UPDATE meta SET v='0' WHERE k='alive'"); db.close(); ok(); });
       server.closeAllConnections();
     }),
