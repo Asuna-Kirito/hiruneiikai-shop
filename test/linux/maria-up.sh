@@ -7,7 +7,7 @@ sudo apt-get update -qq; sudo apt-get install -y -qq qemu-system-x86 qemu-utils 
 curl -fsSL --connect-timeout 20 --speed-limit 100000 --speed-time 30 --retry 5 --retry-all-errors -o "$W/d.qcow2" https://cloud.debian.org/images/cloud/trixie/latest/debian-13-genericcloud-amd64.qcow2; qemu-img resize -q "$W/d.qcow2" 24G
 ssh-keygen -q -t ed25519 -N '' -f "$W/key"; printf '#cloud-config\nusers:\n  - name: me\n    sudo: ALL=(ALL) NOPASSWD:ALL\n    shell: /bin/bash\n    ssh_authorized_keys: ["%s"]\n' "$(cat "$W/key.pub")" > "$W/user"; cloud-localds "$W/seed.img" "$W/user"
 sudo qemu-system-x86_64 -enable-kvm -cpu host -m 2G -smp 2 -drive "file=$W/d.qcow2,if=virtio" -drive "file=$W/seed.img,if=virtio,format=raw" -nic user,model=virtio-net-pci,hostfwd=tcp:127.0.0.1:2222-:22 -display none -serial "file:$W/serial" -daemonize
-o=(-i "$W/key" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=5 -o ServerAliveInterval=15); for _ in $(seq 60); do ssh "${o[@]}" -p 2222 me@127.0.0.1 true 2>/dev/null && break; sleep 3; done
+o=(-i "$W/key" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=5 -o ServerAliveInterval=15 -o ServerAliveCountMax=20); for _ in $(seq 60); do ssh "${o[@]}" -p 2222 me@127.0.0.1 true 2>/dev/null && break; sleep 3; done
 cat > "$W/in.sh" <<'I'
 set -Eeuo pipefail; trap 'echo "✗ 虚拟机里第 $LINENO 行：$BASH_COMMAND"; tail -25 last.txt 2>/dev/null || true' ERR; sudo cloud-init status --wait >/dev/null || true
 HOW="$1" OLD="$2" B=http://127.0.0.1 J=$HOME/jar; V1="${OLD#v}"
@@ -42,7 +42,7 @@ echo "### 打开经营功能、开账、卖货、对账"; req PUT /api/admin/erp
 for i in 1 2 3; do req POST /api/admin/booth "{\"eventId\":$E1,\"idempotencyKey\":\"new-booth-00000$i\",\"pay\":\"cash\",\"items\":[{\"skuId\":$K,\"qty\":1,\"price\":1000}]}" | grep >/dev/null orderNo; done; req POST /api/admin/erp/check '{}' | tee last.txt | grep >/dev/null '"ok":true'; [ "$(sql "SELECT COUNT(*) FROM ops WHERE kind='sale'")" = 3 ]; req GET /api/admin/erp/home | grep -o '"show":{[^}]*"income":[0-9]*' ; curl -fsS $B/api/catalog | grep >/dev/null -v cost; echo "✓ 卖 3 件都记上了，对账全对"
 req POST /api/admin/backup '{}' | grep >/dev/null '"ok":true'; all > was
 echo "### 自己装回旧版：照常用；再更新上来，那阵子卖的补上"; sudo shop-update --file old.tar.gz >last.txt 2>&1; [ "$(cat /opt/shop/VERSION)" = "$V1" ]; login; req GET '/api/admin/orders?shelf=0' | grep >/dev/null '"total":'; req POST /api/admin/booth "{\"eventId\":$E1,\"idempotencyKey\":\"back-booth-000001\",\"pay\":\"cash\",\"items\":[{\"skuId\":$K,\"qty\":1,\"price\":1000}]}" | grep >/dev/null orderNo
-sudo shop-update --file new.tar.gz >last.txt 2>&1; [ "$(cat /opt/shop/VERSION)" = "$V2" ]; login; for _ in $(seq 20); do [ "$(sql "SELECT COUNT(*) FROM ops WHERE kind='sale'")" = 4 ] && break; sleep 3; done; [ "$(sql "SELECT COUNT(*) FROM ops WHERE kind='sale'")" = 4 ]; req POST /api/admin/erp/check '{}' | grep >/dev/null '"ok":true'
+sudo shop-update --file new.tar.gz >last.txt 2>&1; [ "$(cat /opt/shop/VERSION)" = "$V2" ]; login; echo '等它自己补，十分钟一次'; for _ in $(seq 240); do [ "$(sql "SELECT COUNT(*) FROM ops WHERE kind='sale'")" = 4 ] && break; sleep 3; done; [ "$(sql "SELECT COUNT(*) FROM ops WHERE kind='sale'")" = 4 ]; req POST /api/admin/erp/check '{}' | grep >/dev/null '"ok":true'
 free -m | sed -n 2p; echo "✓ $HOW + MariaDB：从 $V1 更新到 $V2 全部通过"
 I
 scp "${o[@]}" -q -P 2222 dist/shop.tar.gz me@127.0.0.1:new.tar.gz; scp "${o[@]}" -q -P 2222 "$W/in.sh" me@127.0.0.1:; ssh "${o[@]}" -p 2222 me@127.0.0.1 "bash in.sh $HOW $OLD"
