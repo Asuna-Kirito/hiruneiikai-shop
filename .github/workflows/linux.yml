@@ -95,6 +95,18 @@ jobs:
           STORM=${{ matrix.db == 'mariadb' && '2500' || '6000' }} node --test --test-force-exit test/erp-storm.test.js
           CRASH_ROUNDS=12 node --test --test-force-exit test/erp-crash.test.js
           node test/linux/erp-bench.mjs ../old
+  maria-up: # 线上已经用着 MariaDB：两种装法都从上一版更新上来，失败能退回
+    if: ${{ inputs.only == '' || inputs.only == 'maria-up' }}
+    runs-on: ubuntu-24.04
+    continue-on-error: true # 没过也不发失败邮件，看每一项自己的结果
+    timeout-minutes: 40
+    strategy: { fail-fast: false, matrix: { how: [host, docker] } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 26.15.1 }
+      - run: npm ci && npm run pack
+      - run: bash test/linux/maria-up.sh ${{ matrix.how }} v2027.01.01-f50766d
   debian13:
     if: ${{ inputs.only == '' || inputs.only == 'debian13' }}
     runs-on: ubuntu-24.04
