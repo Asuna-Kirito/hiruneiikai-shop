@@ -149,7 +149,7 @@ input::placeholder, textarea::placeholder { color: #747ca6; }
 .nums b { font: 700 30px/1.2 var(--num); }
 .duo { display: grid; gap: 14px; margin-bottom: 14px; }
 @media (min-width: 1000px) { .duo { grid-template-columns: 1fr 1fr; } }
-.duo > section { min-width: 0; padding: 16px 18px; background: #fff; border: 2px solid var(--line); }
+.duo > section { display: flex; flex-direction: column; min-width: 0; padding: 16px 18px; background: #fff; border: 2px solid var(--line); }
 .duo h2 { margin-bottom: 12px; }
 .plot { position: relative; }
 .plot svg { display: block; width: 100%; height: 190px; overflow: visible; }
@@ -159,7 +159,7 @@ input::placeholder, textarea::placeholder { color: #747ca6; }
 .plot text { font: 11px/1 'PingFang SC', 'Microsoft YaHei', sans-serif; fill: var(--mute); }
 .plot line { stroke: #e3edf8; }
 .tip { position: absolute; z-index: 2; padding: 6px 10px; background: var(--night); color: #fff; font-size: 13px; white-space: nowrap; pointer-events: none; translate: -50% -110%; }
-.rank li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 12px; padding: 6px 0; font-size: 14px; }
+.duo .rank { flex: 1; display: flex; flex-direction: column; } .duo .rank li { flex: 1 1 auto; max-height: 68px; } /* 旁边那栏更高时行距跟着松开，不在底下空一截 */ .rank li { display: grid; align-content: center; grid-template-columns: minmax(0, 1fr) auto; gap: 0 12px; padding: 6px 0; font-size: 14px; }
 .rank i { grid-column: 1 / -1; height: 6px; margin-top: 3px; background: linear-gradient(90deg, #3b8fe0 var(--w), #e8f1fb var(--w)); }
 .kvs li { display: flex; justify-content: space-between; gap: 14px; padding: 7px 0; font-size: 14px; border-bottom: 1px solid #e8f1fb; }
 .kvs li:last-child { border: 0; }
@@ -277,7 +277,7 @@ dd { margin: 0; } .f select { display: block; width: 100%; min-height: 46px; pad
 .stand-l { display: grid; gap: 10px; margin-top: 14px; } .stand-l .btn { width: 100%; min-height: 52px; white-space: normal; }
 .row.sh { grid-template-columns: 34px 56px minmax(0, 1fr) auto auto; } @media (max-width: 560px) { .row.sh { grid-template-columns: 30px 48px minmax(0, 1fr) auto; } .row.sh > img { width: 48px; height: 48px; } .row.sh select { grid-column: 3 / -1; } }
 /* 会越来越长的列表：高度封顶，里面自己滑 */
-.kvs.tall { max-height: min(460px, 60vh); overflow-y: auto; overscroll-behavior: auto; scrollbar-width: thin; padding-right: 8px; } .kvs.tall:focus-visible { outline: 2px solid var(--blue); }
+/* 至少这么高，旁边那栏更高就一直撑到栏底，里面滑 */ .kvs.tall { flex: 1 1 0; min-height: min(460px, 60vh); overflow-y: auto; overscroll-behavior: auto; scrollbar-width: thin; padding-right: 8px; } .kvs.tall:focus-visible { outline: 2px solid var(--blue); }
 .soon-t { margin-right: 8px; padding: 1px 8px; background: var(--gold); color: var(--ink); font-style: normal; font-size: 12px; }
 @media (max-width: 560px) { .two:has([type=datetime-local]) { grid-template-columns: minmax(0, 1fr); } }
 [data-held] { overflow-anchor: none; } .lift { transition: none !important; will-change: transform; } /* 拖着的时候浏览器别自作主张调滚动位置 */
