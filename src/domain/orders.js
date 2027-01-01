@@ -190,7 +190,7 @@ export function createOrders(db, events, { pickCode = () => pad4(randomInt(10000
     for (const l of itemsOf(o.id)) if (l.held) back.set(l.skuId, (back.get(l.skuId) || 0) - l.qty);
     moveStock(o.event_id, back); deals?.use(o.id, null);
     const now = Date.now();
-    db.run("UPDATE orders SET status='cancelled', cancelled_at=?, cancel_by=?, note=?, updated_at=?, version=version+1 WHERE id=?", now, by, note, now, o.id);
+    db.run("UPDATE orders SET status='cancelled', cancelled_at=?, cancel_by=?, note=?, updated_at=?, version=version+1 WHERE id=?", now, by, note, now, o.id); erp?.cap(o.event_id, back);
     log(o.id, who || (by === 'customer' ? '顾客' : '系统'), by === 'expired' ? '超时取消' : '取消', note);
     return view(byId(o.id));
   }
@@ -211,8 +211,8 @@ export function createOrders(db, events, { pickCode = () => pad4(randomInt(10000
     if (!gone.length) throw new HttpError(404, 'SKU_NOT_FOUND', '订单里没有这件商品');
     const told = `${gone[0].name} ${gone[0].spec} ×${gone.reduce((n, l) => n + l.qty, 0)}${why ? `：${why}` : ''}`;
     if (soldOut) events.markOut(o.event_id, skuId, true);
-    else moveStock(o.event_id, new Map([[skuId, -gone.filter((l) => l.held).reduce((n, l) => n + l.qty, 0)]]));
-    db.run('DELETE FROM order_items WHERE order_id=? AND sku_id=?', o.id, skuId);
+    const back = new Map(soldOut ? [] : [[skuId, -gone.filter((l) => l.held).reduce((n, l) => n + l.qty, 0)]]); moveStock(o.event_id, back);
+    db.run('DELETE FROM order_items WHERE order_id=? AND sku_id=?', o.id, skuId); erp?.cap(o.event_id, back);
     log(o.id, who, '拿掉缺货', told);
     if (!left.length) return cancelRow(o, 'admin', told, who);
     const worth = (l) => l.reduce((n, x) => n + x.price * x.qty, 0), cut = worth(all) ? Math.round(cutOf(o, all) * worth(left) / worth(all) / 10) * 10 : 0; // 是我们没货，不是顾客不要：优惠按剩下的比例留着
@@ -237,7 +237,7 @@ export function createOrders(db, events, { pickCode = () => pad4(randomInt(10000
       if (!late) { q = price(db, { items, eventId: e.id, free: true, deals, coupon: c.deal }); assertOk(q); if (b.total === undefined && Number.isSafeInteger(b.seen) && b.seen !== q.total) throw new HttpError(409, 'PRICE_CHANGED', '价格刚刚变了，看一眼新的总价再收', { changes: [], total: q.total }); } else {
         const lines = [], deltas = new Map();
         for (const it of items) {
-          const k = db.get('SELECT s.id, s.product_id, s.spec_name, s.price, s.image, p.name, p.images, x.stock, x.event_id IS NOT NULL AS here FROM skus s JOIN products p ON p.id=s.product_id LEFT JOIN event_skus x ON x.sku_id=s.id AND x.event_id=? WHERE s.id=?', e.id, it.skuId);
+          const k = db.get('SELECT s.id, s.product_id, s.spec_name, s.price, s.image, p.name, p.images, CASE WHEN x.out_at>0 THEN x.was ELSE x.stock END AS stock, x.event_id IS NOT NULL AS here FROM skus s JOIN products p ON p.id=s.product_id LEFT JOIN event_skus x ON x.sku_id=s.id AND x.event_id=? WHERE s.id=?', e.id, it.skuId);
           if (!k) throw new HttpError(404, 'SKU_NOT_FOUND', '有商品规格已经不存在', { skuId: it.skuId });
           const base = { skuId: k.id, productId: k.product_id, name: k.name, spec: k.spec_name, image: k.image || JSON.parse(k.images)[0] || '', price: it.price }, held = k.here && k.stock !== null ? Math.min(it.qty, k.stock) : 0, short = k.here && k.stock !== null ? it.qty - held : 0;
           if (held) { lines.push({ ...base, qty: held, held: 1 }); deltas.set(k.id, held); } if (it.qty > held) lines.push({ ...base, qty: it.qty - held, held: 0 });
@@ -273,7 +273,7 @@ export function createOrders(db, events, { pickCode = () => pad4(randomInt(10000
     if (o.via === 'booth' && !boss && Date.now() - o.updated_at > VOID_FOR) throw bad('开了超过半小时的，要场次负责人来作废'); // 钱已经收了，不能事后随便抹掉一笔
     if (o.via === 'booth') { // 现场开的单没有“待取”这回事：撤回就是作废，库存退回
       const back = new Map(), now = Date.now(); for (const l of itemsOf(o.id)) if (l.held) back.set(l.skuId, (back.get(l.skuId) || 0) - l.qty); moveStock(o.event_id, back); deals?.use(o.id, null);
-      db.run("UPDATE orders SET status='cancelled', picked_up_at=NULL, cancelled_at=?, cancel_by='admin', updated_at=?, version=version+1 WHERE id=?", now, now, id); erp?.unsold(id, { who }); log(id, who, '撤销开单', `${yuan(o.total_amount)}，件数已退回`);
+      db.run("UPDATE orders SET status='cancelled', picked_up_at=NULL, cancelled_at=?, cancel_by='admin', updated_at=?, version=version+1 WHERE id=?", now, now, id); erp?.unsold(id, { who }); erp?.cap(o.event_id, back); log(id, who, '撤销开单', `${yuan(o.total_amount)}，件数已退回`);
       return { order: view(byId(id)), codeChanged: false, voided: true };
     }
     const less = db.get('SELECT amount FROM round_offs WHERE order_id=?', id)?.amount; if (less) { db.run('UPDATE orders SET total_amount=total_amount+? WHERE id=?', less, id); db.run('DELETE FROM round_offs WHERE order_id=?', id); }

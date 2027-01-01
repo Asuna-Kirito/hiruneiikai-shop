@@ -33,7 +33,7 @@ export function createErp({ db, dataDir, orders, deals, catalog, posts, reader, 
       for (const x of db.all(`SELECT DISTINCT m.account_id AS id FROM fin_moves m JOIN ops o ON o.id=m.op_id WHERE m.account_id IS NOT NULL${empty ? " AND o.kind='adjust'" : ''}`)) stock.mark('account', x.id, ''); conf.set({ step: 2 });
     });
   }
-  renew(); orders.link(book); ops.link((event, item, n) => stock.online(event, stock.itemBy(item), n), start);
+  renew(); orders.link(book); ops.link((event, item, n) => stock.online(event, stock.itemBy(item), n), start, stock.keep);
   const ask = (job, arg) => reader.call('erp', { job, arg });
   /* ---------- 对账 ---------- */
   let checking = null;

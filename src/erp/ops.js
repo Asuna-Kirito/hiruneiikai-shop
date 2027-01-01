@@ -10,7 +10,7 @@ export const HELD = (op) => Array.isArray(JSON.parse(op?.data || '{}').online);
 export class Unbalanced extends Error { constructor(m) { super(m); this.name = 'Unbalanced'; } }
 
 export function createOps(db, conf) {
-  let online = () => {}, begin = () => {};
+  let online = () => {}, begin = () => {}, keep = () => () => {};
   const byId = (id) => db.get('SELECT * FROM ops WHERE id=?', id), byKey = (k) => db.get('SELECT * FROM ops WHERE k=?', k);
   const keyOf = (k) => { if (k === undefined || k === null || k === '') return randomUUID(); if (typeof k !== 'string' || !/^[\w:-]{6,90}$/.test(k)) throw bad('防重号不正确'); return k; };
   const undone = (id) => !!db.get('SELECT 1 FROM ops WHERE undo_of=?', id);
@@ -86,12 +86,13 @@ export function createOps(db, conf) {
       }
       const locked = conf.dayOf(old.at) !== old.day; // 锁了账的月份不动，更正记在今天
       return run({ k: k || `undo:${id}`, kind: 'undo', ref: [old.ref_kind, old.ref_id], event: old.event_id, project: old.project_id, channel: old.channel, day: conf.dayFor(old.day), who, note, undoOf: id, calm, data: { kind: old.kind, ...(locked && { from: old.day }) } }, (o) => {
-        const day = (d) => conf.dayFor(d);
+        const day = (d) => conf.dayFor(d), tidy = keep(old, moves);
         for (const m of moves) o.move({ item: m.item_id, lot: m.lot_id, place: m.place_id, qty: -m.qty, cost: -m.cost, sales: -m.sales, reason: m.reason, event: m.event_id, channel: m.channel, day: day(m.day) });
         for (const f of fins) o.fin({ account: f.account_id, due: f.due_id, amount: -f.amount, cat: f.cat, event: f.event_id, project: f.project_id, channel: f.channel, day: day(f.day), note: f.note });
         for (const [event, item, n] of JSON.parse(old.data).online || []) online(event, item, -n); // 网上能下的件数，当时动了几件就还几件
+        tidy(); // 中间又多卖了的，只还到现场能卖的为止
       });
     });
   }
-  return { run, undo, byId, byKey, live, undone, level, link(f, g) { online = f; begin = g; } };
+  return { run, undo, byId, byKey, live, undone, level, link(f, g, h) { online = f; begin = g; keep = h; } };
 }

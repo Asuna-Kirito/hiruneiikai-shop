@@ -138,8 +138,21 @@ export function createStock(db, conf) {
       能订的最多 = 现场有 − 订了没取。加：先在网站上填过数、这次才头一回装箱的，那个数就是要带去的，不再加一遍；少：只把超出现场的压下来，主人特意少放的不动 */
   function shelf(o, event, item, diff, add = false) {
     o.data.online ||= []; if (!event || !item.sku_id || !diff) return; const x = db.get('SELECT * FROM event_skus WHERE event_id=? AND sku_id=?', event, item.sku_id), place = eventPlace(event); let n = diff;
-    if (x && counted(item.id, place)) { const now = x.out_at > 0 ? x.was : x.stock; if (now === null) return; const have = qtyAt(item.id, place), free = Math.max(0, have - held(event, item.sku_id)); if (diff > 0) n = have - diff <= 0 && now > 0 ? 0 : Math.max(0, Math.min(diff, free - now)); else n = Math.min(0, free - now); }
+    if (x && counted(item.id, place)) { const now = x.out_at > 0 ? x.was : x.stock; if (now === null) return; const have = qtyAt(item.id, place), free = Math.max(0, have - held(event, item.sku_id)); if (diff > 0) n = have - diff <= 0 && now > 0 ? 0 : Math.max(0, Math.min(diff, free - now)); else n = Math.min(0, free - now); if (diff > 0 && have - diff <= 0 && now > 0) (o.data.first ||= []).push([event, item.id]); }
     n = online(event, item, n, add); if (n) o.data.online.push([event, item.id, n]);
+  }
+  /** 这场这款现在：网上还能订几件、最多该有几件。不限的、没认真记过带了几件的，没有上限 */
+  function room(event, item) {
+    const x = item?.sku_id && event && conf.active() && db.get('SELECT stock, was, out_at FROM event_skus WHERE event_id=? AND sku_id=?', event, item.sku_id), place = x && db.get('SELECT id FROM wh_places WHERE event_id=?', event)?.id; if (!place || !counted(item.id, place)) return null;
+    const now = x.out_at > 0 ? x.was : x.stock; return now === null ? null : { now, free: Math.max(0, qtyAt(item.id, place) - held(event, item.sku_id)) };
+  }
+  /** 取消、作废、撤销时件数要还回网上。中间又多卖了的话，还回去就会比现场有的多，顾客会订到没有的货：只还到现场能卖的为止。
+      back 是刚还了几件；主人本来就填得比现场多的，不动 */
+  function cap(event, sku, back) { const item = db.get('SELECT * FROM wh_items WHERE sku_id=?', sku), r = room(event, item); if (r && back > 0 && r.now > r.free && r.now - back <= r.free) online(event, item, r.free - r.now); }
+  /** 撤销一次操作以前先看一眼，撤完再比：原来没超、撤完超了的，压回来。头一回装箱前就填好数的，撤了装箱还是那个数 */
+  function keep(old, moves) {
+    const d = JSON.parse(old.data), first = new Set((d.first || []).map((x) => x.join('|'))), at = new Map(); for (const [e, i] of d.online || []) at.set(`${e}|${i}`, [e, i]); for (const m of moves) { const e = db.get('SELECT event_id FROM wh_places WHERE id=?', m.place_id)?.event_id; if (e) at.set(`${e}|${m.item_id}`, [e, m.item_id]); }
+    const was = [...at].filter(([key]) => !first.has(key)).map(([, [e, i]]) => [e, itemBy(i)]).filter(([e, it]) => { const r = room(e, it); return r && r.now <= r.free; }); return () => { for (const [e, it] of was) { const r = room(e, it); if (r && r.now > r.free) online(e, it, r.free - r.now); } };
   }
   /** 一件货在每一场：带去、卖了、送出、现场有、订了没取、网上还能订 */
   function shows(item) {
@@ -152,5 +165,5 @@ export function createStock(db, conf) {
   function hand(o, { item, place, qty, reason }) { const ev = placeBy(place).event_id || 0, parts = expand({ item, qty, net: 0 }); for (const p of parts) { out(o, { item: p.item, place, qty: p.qty, reason }); shelf(o, ev, p.item, -p.qty); } if (parts[0].kit) shelf(o, ev, item, -qty); }
   /** 这款货是网站上的哪件商品，没有就是 0 */
   const productOf = (it) => (it.sku_id && db.get("SELECT p.id FROM skus s JOIN products p ON p.id=s.product_id AND p.status<>'deleted' WHERE s.id=?", it.sku_id)?.id) || 0;
-  return { productOf, placeBy, places, savePlace, main, defect, direct, eventPlace, itemBy, ofSku, adopt, follow, saveItem, kitOf, pricesOf, expand, lots, qtyAt, onHand, guess, take, out, bring, shift, gain, cover, marked, mark, unmark, blanks, filled, recost, online, shelf, hand, held, counted, shows, full, newCode };
+  return { productOf, placeBy, places, savePlace, main, defect, direct, eventPlace, itemBy, ofSku, adopt, follow, saveItem, kitOf, pricesOf, expand, lots, qtyAt, onHand, guess, take, out, bring, shift, gain, cover, marked, mark, unmark, blanks, filled, recost, online, shelf, cap, keep, hand, held, counted, shows, full, newCode };
 }

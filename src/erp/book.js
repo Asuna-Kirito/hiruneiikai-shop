@@ -31,5 +31,7 @@ export function createBook(db, { conf, ops, stock, sale }) {
     const over = db.all("SELECT s.ref_id AS id FROM ops s JOIN orders o ON o.id=s.ref_id WHERE o.updated_at>=? AND s.ref_kind='order' AND s.kind='sale' AND o.status<>'picked_up' AND NOT EXISTS (SELECT 1 FROM ops u WHERE u.undo_of=s.id) LIMIT 200", from); for (const { id } of over) unsold(id, { who: '系统补记' });
     if (!miss.length && !over.length) seen = t0; return miss.length + over.length;
   }
-  return { sold, unsold, catchUp, active: conf.active };
+  /** 顾客取消、作废开单，件数还回网上以后看一眼有没有超过现场能卖的。back：规格 → 还了几件（负数） */
+  const cap = (event, back) => { if (conf.active()) for (const [sku, n] of back) stock.cap(event, sku, -n); };
+  return { sold, unsold, cap, catchUp, active: conf.active };
 }
