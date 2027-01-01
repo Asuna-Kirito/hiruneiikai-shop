@@ -90,6 +90,6 @@ export function createDeals(db) {
     },
     drop(id) { const s = read(), d = s.list.find((x) => x.id === id); if (!d) throw bad('这条优惠已经被删掉了'); s.list = s.list.filter((x) => x !== d); write(s); return d; },
     /** 最近一个开始或到期的时间，没有返回 0。到了要让顾客页面换回原价 */
-    nextEnd() { const s = read(), now = Date.now(), l = [...Object.values(s.sale), ...s.list.filter((d) => d.on)].flatMap((x) => [x.from, x.until]).filter((t) => t > now); return l.length ? Math.min(...l) : 0; },
+    nextEnd(now = Date.now()) { const s = read(), l = [...Object.values(s.sale), ...s.list.filter((d) => d.on)].flatMap((x) => [x.from, x.until]).filter((t) => t > now); return l.length ? Math.min(...l) : 0; },
   };
 }

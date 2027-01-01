@@ -45,3 +45,11 @@ test('服务器自检正好卡在到点那一下：照样通知顾客换回原�
   const s = await boot(t), { admin, guest, app } = s, a = await s.product({ name: '甲', skus: [{ specName: 'A', price: 2000 }] }), price = async () => (await guest('GET', '/api/catalog')).json.products[0].skus[0].price;
   await admin('PUT', '/api/admin/deals/sale', { ids: [a.id], off: 50, until: Date.now() + 600 }); assert.equal(await price(), 1000); const until = Date.now() + 640; while (Date.now() < until); /* 占着线程过了点 */ await admin('PUT', '/api/admin/shelf', {}); await new Promise((r) => setTimeout(r, 400)); assert.equal(await price(), 2000); assert.ok(app);
 });
+test('计时器早醒一两毫秒、算到一半正好跨过那一刻：开始和结束都不会漏', async (t) => {
+  const s = await boot(t), { admin, guest } = s, a = await s.product({ name: '甲', skus: [{ specName: 'A', price: 2000 }] }), price = async () => (await guest('GET', '/api/catalog')).json.products[0].skus[0].price, real = Date.now; t.after(() => { Date.now = real; });
+  for (let early = 1; early <= 10; early++) {
+    const at = real() + 120; await admin('PUT', '/api/admin/deals/sale', { ids: [a.id], off: 50, from: at, until: at + 60000 }); assert.equal(await price(), 2000);
+    let n = 0; Date.now = () => { const r = real(); return r < at - 2 ? r : Math.max(r - 40, at - early + n++); }; // 到那一刻附近，每问一次时间走一毫秒
+    await new Promise((r) => setTimeout(r, 260)); Date.now = real; assert.equal(await price(), 1000, `早醒 ${early} 毫秒`); await admin('PUT', '/api/admin/deals/sale', { ids: [a.id], off: 0 });
+  }
+});
