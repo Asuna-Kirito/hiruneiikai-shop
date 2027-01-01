@@ -7,6 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { brotliCompressSync, constants as Z, gzipSync } from 'node:zlib';
 import { ENTRIES, LIBS, sheets, sourceHash } from '../src/lib/assets.js';
+import { icons, vue } from './manage/vue.js';
 
 const root = fileURLToPath(new URL('..', import.meta.url)), out = path.join(root, 'build');
 const read = (f) => readFileSync(path.join(root, f), 'utf8'), hash = (s) => createHash('sha256').update(s).digest('hex').slice(0, 10);
@@ -34,11 +35,20 @@ for (const [dir, base, entries] of [['pub', '/a/', ENTRIES.public], ['adm', '/ad
     manifest.preload[src] = [...need].map((n) => base + n);
   }
 }
+/** 经营后台：Vue 写的，一页一个文件，打开才下载。Element Plus 的样式单独一份，用到组件的页面才取 */
+{
+  const r = await build({ entryPoints: [{ in: path.join(root, 'private/vue/main.js'), out: 'm-main' }], bundle: true, splitting: true, format: 'esm', minify: true, charset: 'utf8', target: ['es2022', 'safari16'], entryNames: '[name]-[hash]', chunkNames: 'm-[hash]', outdir: out, write: false, metafile: true, plugins: [resolve, vue, icons(root)], legalComments: 'none', define: { __VUE_OPTIONS_API__: 'true', __VUE_PROD_DEVTOOLS__: 'false', __VUE_PROD_HYDRATION_MISMATCH_DETAILS__: 'false', 'process.env.NODE_ENV': '"production"' } });
+  const by = Object.fromEntries(Object.entries(r.metafile.outputs).map(([k, v]) => [path.basename(k), v])), names = Object.keys(by), main = names.find((n) => by[n].entryPoint?.endsWith('private/vue/main.js')); for (const f of r.outputFiles) save('adm', path.basename(f.path), f.text);
+  const need = new Set(); (function walk(n) { for (const i of by[n].imports) if (i.kind === 'import-statement') { const x = path.basename(i.path); if (!need.has(x)) { need.add(x); walk(x); } } })(main);
+  const css = (await transform(readFileSync(path.join(root, 'private/vue/style.css'), 'utf8').replace(/url\((\/(?:fonts|img)\/[^)?]+)\)/g, (_, u) => `url(${u}?v=${hash(readFileSync(file(u)))})`), { loader: 'css', minify: true, charset: 'utf8', legalComments: 'none' })).code, name = `manage-${hash(css)}.css`; save('adm', name, css);
+  const ep = read('private/vue/el.css').replace(/@import '([^']+)';/g, (_, f) => readFileSync(path.join(root, 'node_modules', f), 'utf8').replace(/@charset "[^"]*";/, '')), el = (await transform(ep, { loader: 'css', minify: true, charset: 'utf8', legalComments: 'none' })).code, elName = `el-${hash(el)}.css`; save('adm', elName, el);
+  manifest.manage = { js: '/admin/a/' + main, preload: [...need].map((n) => '/admin/a/' + n), css: '/admin/a/' + name, el: '/admin/a/' + elName };
+}
 /** 样式里引用的字体、图片加上指纹，换了文件网址就变 */
 const stamp = (css) => css.replace(/url\((\/(?:fonts|img)\/[^)?]+)\)/g, (_, u) => `url(${u}?v=${hash(readFileSync(file(u)))})`);
 const min = async (css) => (await transform(stamp(css), { loader: 'css', minify: true, charset: 'utf8', legalComments: 'none' })).code;
-for (const page of ['public/home.html', 'public/shop.html', 'public/news.html', 'public/lost.html', 'private/admin.html', 'private/manage.html', 'private/login.html', 'private/reset.html']) {
-  const adm = /^private\/(admin|manage)/.test(page), css = await min(sheets(read(page)).map((u) => readFileSync(file(u), 'utf8')).join('\n')), name = path.basename(page, '.html') + '-' + hash(css) + '.css';
+for (const page of ['public/home.html', 'public/shop.html', 'public/news.html', 'public/lost.html', 'private/admin.html', 'private/field.html', 'private/login.html', 'private/reset.html']) {
+  const adm = /^private\/(admin|field)/.test(page), css = await min(sheets(read(page)).map((u) => readFileSync(file(u), 'utf8')).join('\n')), name = path.basename(page, '.html') + '-' + hash(css) + '.css';
   save(adm ? 'adm' : 'pub', name, css); manifest.css[page] = (adm ? '/admin/a/' : '/a/') + name;
 }
 // 后面的优先：分片 → 界面字 → 首屏字，这样首屏已经有的字不会再下一遍

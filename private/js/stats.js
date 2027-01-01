@@ -3,16 +3,15 @@ import { $, $$, html, icon, put, raw, when, yuan } from '/js/lib/dom.js';
 import { ask, toast } from '/js/lib/ui.js';
 import { api, opts, sw, can, ctx, DAY, dayText, eventBox, fail, loadEvents, rangeBox, span, stand, view, route } from '/admin/js/core.js';
 import { oneDay } from '/js/lib/goods.js';
-import { chart } from '/admin/js/chart.js';
 import { PAY } from '/admin/js/booth.js';
 
 const f = { range: 'week', from: '', to: '', event: '' };
-const deep = location.pathname === '/manage'; let seq = 0;
+let seq = 0;
 export async function pageStats(quiet) {
   if (quiet !== true) {
     if (!ctx.events.length) await loadEvents().catch(() => {});
     if (route().a !== 'stats') return; // 等的时候已经切到别的页了，别盖上去
-    put(view, html`<div class="head"><h1>数据</h1>${!deep && !stand() && html`<a class="btn soft sm" href="/manage">${icon('chart')}${can('super') ? '详细数据、账本' : '详细数据'}</a>`}<div class="filters" id="sf"></div></div><div id="sb"></div>`);
+    put(view, html`<div class="head"><h1>数据</h1>${!stand() && html`<a class="btn soft sm" href="/manage">${icon('chart')}${can('super') ? '详细数据、账本' : '详细数据'}</a>`}<div class="filters" id="sf"></div></div><div id="sb"></div>`);
     const bar = () => put($('#sf'), html`${ctx.events.length > 1 && eventBox(f.event)}${rangeBox(f, ['today', 'yest', 'week', 'month', 'all', 'pick'])}`);
     bar();
     $('#sf').onchange = (e) => { const k = e.target.dataset.r; if (k) { f[k] = e.target.value; if (k === 'range') bar(); pageStats(true); } };
@@ -20,39 +19,30 @@ export async function pageStats(quiet) {
   if (stand()) f.event = String(stand().event);
   const my = ++seq, now = Date.now(), [from, to] = span(f);
   let d, sys;
-  try { [d, sys] = await Promise.all([api('GET', `/api/admin/stats?from=${from || now - 1095 * DAY}&to=${to || now}&event=${f.event}`), can('admin') && !deep ? api('GET', '/api/admin/system') : null]); } catch (e) { return fail(e); }
+  try { [d, sys] = await Promise.all([api('GET', `/api/admin/stats?from=${from || now - 1095 * DAY}&to=${to || now}&event=${f.event}`), can('admin') ? api('GET', '/api/admin/system') : null]); } catch (e) { return fail(e); }
   if (my !== seq || !$('#sb')) return;
   const logOn = $('#logs')?.open, faultOn = $('#faults')?.open, banOn = $('#bans')?.open, at = $('.showrow .showgrid')?.scrollLeft || 0, lowAt = $('#lows')?.scrollTop || 0;
-  const num = (n, v) => html`<div><span>${n}</span><b>${v}</b></div>`, rank = (l, key) => { const max = l[0]?.[key] || 1; return html`<ul class="rank">${l.map((x) => html`<li><span>${x.name || '–'}</span><span class="num">${x[key]} ${key === 'qty' ? '件' : '笔'}　${yuan(x.amount)}</span><i style="--w:${(x[key] / max * 100).toFixed(1)}%"></i></li>`)}</ul>`; };
+  const num = (n, v) => html`<div><span>${n}</span><b>${v}</b></div>`;
   const mb = (n) => (n > 1e9 ? (n / 1e9).toFixed(1) + ' GB' : Math.round(n / 1e6) + ' MB'), hrs = (s) => (s > 86400 ? Math.floor(s / 86400) + ' 天' : Math.floor(s / 3600) + ' 小时');
   const line = (k, v, bad) => html`<li><span>${k}</span><span class="${bad ? 'bad' : ''}">${v}</span></li>`, nil = html`<p class="mute">暂无</p>`;
   put($('#sb'), html`<div class="nums">${num('订单', d.orders)}${num('金额', yuan(d.amount))}${num('客单价', yuan(d.average))}${num('已取', d.picked)}${num('待取', d.pending)}${num('取消', d.cancelled)}${num('平均取货', d.waitMs ? (d.waitMs < 36e5 ? Math.round(d.waitMs / 6e4) + ' 分' : d.waitMs < DAY ? (d.waitMs / 36e5).toFixed(1) + ' 时' : (d.waitMs / DAY).toFixed(1) + ' 天') : '–')}</div>
-    ${till(d.till)}${shows(d.shows, d.archiveDays)}${deep && html`${days(d.byDay)}
-    <div class="duo"><section><h2>订单数</h2><div class="plot" id="p1"></div></section><section><h2>金额</h2><div class="plot" id="p2"></div></section></div>`}
-    <div class="duo">${deep && html`<section><h2>卖得最好</h2>${d.top.length ? rank(d.top, 'qty') : nil}</section>`}
+    ${till(d.till)}${shows(d.shows, d.archiveDays)}
+    <div class="duo">
       <section><h2>快没货了${d.low.length > 0 && html`<small class="mute">　${d.low.length} 种</small>`}</h2>${d.low.length ? html`<ul class="kvs ${d.low.length > 7 ? 'tall' : ''}" id="lows" tabindex="0" aria-label="快没货了">${d.low.map((x) => html`<li><a href="#/products/${x.id}">${x.name} ${x.spec}<small>${x.event}</small></a><span class="${x.stock ? '' : 'bad'}">${x.stock ? '剩 ' + x.stock : '售罄'}</span></li>`)}</ul>` : html`<p class="mute">库存充足</p>`}</section>
       ${sys && html`<section><h2>服务器</h2><ul class="kvs">${line('版本', [sys.version || '本地开发', { docker: 'Docker', host: '直接安装' }[sys.mode], 'Node ' + sys.node].filter(Boolean).join(' · '))}${line('状态', sys.healthy ? '正常' : '数据库写入失败', !sys.healthy)}${line('已运行', hrs(sys.uptime))}${line('在线访客', sys.online)}${line('响应延迟', sys.lagMs + ' ms', sys.lagMs > 200)}${line('内存', mb(sys.memory))}${line('处理器', sys.cpu + '%', sys.cpu > 80)}${line('数据库', `${sys.db === 'mariadb' ? 'MariaDB' : 'SQLite'} ${mb(sys.dbSize)}，${sys.orders} 笔，结构 v${sys.schema}`)}${sys.checked > 0 && line('数据库体检', sys.check === 'ok' ? `${when(sys.checked).slice(5, 10)} 正常` : sys.check.startsWith('没做完') ? '没做完，一小时后再查' : '有损坏，看下面的异常', sys.check !== 'ok')}${line('磁盘剩余', sys.diskFree == null ? '–' : mb(sys.diskFree), sys.diskFree < 1e9)}${line('最近备份', sys.backup ? sys.backup.slice(0, 10) : '还没有', !sys.backup)}${line('近 7 天异常', sys.faults ? sys.faults + ' 次，见下面' : '没有', sys.faults > 0)}${sys.mail && line('待发邮件', sys.mail.waiting + (sys.mail.lastError ? '，' + sys.mail.lastError : ''), !!sys.mail.lastError)}</ul>${sys.trend.length > 2 && trend(sys.trend)}</section>`}</div>
-    ${can('super') && !deep && html`<details class="box logs" id="logs"><summary><h2>操作记录</h2><span class="mute">谁在什么时候做了什么，保存 3 个月</span></summary><div></div></details>`}
+    ${can('super') && html`<details class="box logs" id="logs"><summary><h2>操作记录</h2><span class="mute">谁在什么时候做了什么，保存 3 个月</span></summary><div></div></details>`}
     ${sys && html`<details class="box logs" id="faults"><summary><h2>异常</h2><span class="mute">报错、写库失败、有人猜密码，保存 3 个月</span></summary><div></div></details>
-    <details class="box logs" id="bans"><summary><h2>封禁</h2><span class="mute">猜密码、刷单、乱扫的 IP 会自动临时封掉，记录保存 30 天</span></summary><div></div></details>`}
-    ${deep && html`<details class="tablebox"><summary>查看明细表</summary><table><tr><th>时间</th><th>订单</th><th>金额</th></tr>${d.series.map((x) => html`<tr><td>${d.hourly ? when(x.at) : dayText(x.at)}</td><td>${x.orders}</td><td>${yuan(x.amount)}</td></tr>`)}</table></details>`}`);
+    <details class="box logs" id="bans"><summary><h2>封禁</h2><span class="mute">猜密码、刷单、乱扫的 IP 会自动临时封掉，记录保存 30 天</span></summary><div></div></details>`}`);
   if (lowAt && $('#lows')) $('#lows').scrollTop = lowAt; // 来了新订单会重画，别把正在看的地方弹回去
   if (logOn) $('#logs').open = true;
   if (faultOn && $('#faults')) $('#faults').open = true;
   if (banOn && $('#bans')) $('#bans').open = true;
   const row = $('.showrow .showgrid'); if (row) { row.scrollLeft = at; arrows(row); }
-  if (deep) { chart($('#p1'), d, 'orders', (v) => v + ' 笔'); chart($('#p2'), d, 'amount', yuan); }
 }
 /** 点某一场只看这一场，再点一次看全部 */
 const showCard = (x) => { const web = x.picked - (x.booth || 0), all = web + x.pending, pc = all ? Math.round(web / all * 100) : 0; /* 现场开的单当场就拿走，不算进提货率 */ return html`<button data-act="st-ev" data-id="${x.id}" aria-pressed="${String(String(x.id) === f.event)}"><b>${x.name || '–'}</b><small>${[x.city, x.startsOn && x.startsOn.slice(5) + (x.endsOn > x.startsOn ? ' 到 ' + x.endsOn.slice(5) : '')].filter(Boolean).join('　')}</small>
       <span class="pc"><strong class="num">${all ? pc + '%' : '–'}</strong>提货率</span><i class="bar" style="--p:${pc}%"></i><dl><div><dt>已取</dt><dd>${web}</dd></div>${x.booth > 0 && html`<div><dt>现场开单</dt><dd>${x.booth}</dd></div>`}<div><dt>待取</dt><dd>${x.pending}</dd></div><div><dt>取消</dt><dd>${x.cancelled}</dd></div><div><dt>已收</dt><dd>${yuan(x.got)}</dd></div><div><dt>待收</dt><dd>${yuan(x.due)}</dd></div></dl></button>`; };
 /** 各场实时：没结束、或还有人没取的才摆出来；结束了的折起来；一场都没有就整块不显示 */
-/** 好几天的展：按真正取货的那天，一天一行，最下面合计；还没取的单独写。每天卖了什么点开看 */
-function days(x) {
-  if (!x) return ''; const now = dayText(Date.now()), sum = (k) => x.days.reduce((n, d) => n + d[k], 0), name = (d) => html`${d.no ? html`<i class="dayno">DAY ${d.no}</i>` : html`<i class="dayno">展期外</i>`} ${oneDay(d.day, true)}${d.day === now ? '　今天' : ''}`, list = (l) => html`<ul class="kvs">${l.map((p) => html`<li><span>${p.name} ${p.spec}</span><b>${p.qty}</b></li>`)}</ul>`;
-  return html`<section class="box byday-b"><h2>每一天<small>按取货那天算，看的是整场，不受上面选的时间影响</small></h2><div class="tw"><table><tr><th></th><th>取走</th><th>营业额</th><th>新下单</th></tr>${x.days.map((d) => html`<tr class="${d.day === now ? 'now' : d.day > now ? 'later' : ''}"><td>${name(d)}</td>${d.day > now ? html`<td>–</td><td>–</td><td>–</td>` : html`<td>${d.picked} 单</td><td>${yuan(d.got)}</td><td>${d.made} 单</td>`}</tr>`)}<tr class="all"><td>合计</td><td>${sum('picked')} 单</td><td>${yuan(sum('got'))}</td><td></td></tr></table></div>
-    <p class="leftover">还有 <b>${x.left.orders}</b> 单没取，<b>${yuan(x.left.due)}</b> 没收</p>${(x.days.some((d) => d.sold.length) || x.left.need.length > 0) && html`<details><summary>每天卖了什么、还要备哪些货</summary><div class="packs">${x.days.filter((d) => d.sold.length).map((d) => html`<div><h3>${name(d)}</h3>${list(d.sold)}</div>`)}${x.left.need.length > 0 && html`<div><h3>还没取的单里有</h3>${list(x.left.need)}</div>`}</div></details>`}</section>`;
-}
 /** 收摊对账：按收钱那天算，每种方式各多少，网上预订和现场开单分开 */
 function till(l) {
   if (!l?.length) return ''; const NAME = { ...PAY, '': '没记' }, of = (k, v) => l.find((x) => x.pay === k && x.via === v) || { n: 0, amount: 0 }, all = (v) => l.filter((x) => v === undefined || x.via === v).reduce((a, x) => ({ n: a.n + x.n, amount: a.amount + x.amount }), { n: 0, amount: 0 }), cell = (x) => (x.n ? html`${yuan(x.amount)}<small>${x.n} 笔</small>` : '–'), sum = (k) => ({ n: of(k, '').n + of(k, 'booth').n, amount: of(k, '').amount + of(k, 'booth').amount });

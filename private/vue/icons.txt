@@ -1,0 +1,69 @@
+# 名字 [Tabler 里的文件名]
+home
+store building-store
+box package
+bulb
+cart shopping-cart
+wallet
+chart chart-line
+gear settings
+search
+bell
+sun
+moon
+menu menu-2
+x
+plus
+check
+left chevron-left
+right chevron-right
+down chevron-down
+up trending-up
+fall trending-down
+cash
+coin coin-yuan
+stack stack-2
+clock
+bolt
+count clipboard-check
+in package-import
+out package-export
+edit
+trash
+dots
+eye
+eye-off
+drag grip-vertical
+alert alert-triangle
+ok circle-check
+server
+db database
+cloud cloud-upload
+key
+file
+upload
+download
+link external-link
+user
+users
+logout
+calendar
+pin map-pin
+truck
+receipt
+refund receipt-refund
+ring chart-donut
+list
+print printer
+lock
+undo arrow-back-up
+copy
+tag
+flag
+image photo
+refresh
+swap arrows-exchange
+scale
+target
+template
+tool tools

@@ -258,7 +258,7 @@ function assemble({ dataDir, adminUser = 'admin', adminPassword, trustProxy = fa
 
   let ending = null; // 关两次也只关一次
   return {
-    server, db, maintain, beat, mailer, faults, note: (action, detail) => audit({}, action, detail),
+    server, db, erp, maintain, beat, mailer, faults, note: (action, detail) => audit({}, action, detail),
     close: () => ending ||= new Promise((ok) => {
       closed = true; timers.forEach(clearInterval); clearTimeout(dueTimer); live.close(); push.close(); far.close(); badIps.close(); backups.stop(); lag.disable(); pub.close(); adm.close(); limiter.close();
       server.close(async () => { await mailer.close(); await reader.close(); guard.close(); db.run("UPDATE meta SET v='0' WHERE k='alive'"); db.close(); ok(); });

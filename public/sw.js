@@ -4,7 +4,7 @@
    接口、下单、后台数据一律不碰 */
 const IMG = '{{img}}'; // 图片域名，没设就是空
 const PAGE = 'page', ASSET = 'asset', SMALL = 'small', LARGE = 'large', ADMIN = 'admin';
-const CAP = { [ASSET]: 60, [SMALL]: 80, [LARGE]: 12, [ADMIN]: 30 }, PAGES = ['/', '/shop', '/shop/online', '/news'];
+const CAP = { [ASSET]: 60, [SMALL]: 80, [LARGE]: 12, [ADMIN]: 90 }, PAGES = ['/', '/shop', '/shop/online', '/news'];
 
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (e) => e.waitUntil((async () => {
@@ -49,7 +49,7 @@ self.addEventListener('fetch', (e) => {
   const { request: req } = e, url = new URL(req.url);
   if (req.method !== 'GET' || (url.origin !== location.origin && url.origin !== IMG)) return;
   if (req.mode === 'navigate') {
-    if (url.pathname === '/admin') e.respondWith(fetchPage('/admin', ADMIN).catch(async () => (await find(ADMIN, '/admin')) || Response.error()));
+    if (['/admin', '/manage/field'].includes(url.pathname)) e.respondWith(fetchPage(url.pathname, ADMIN).catch(async () => (await find(ADMIN, url.pathname)) || Response.error()));
     if (!PAGES.includes(url.pathname) || url.searchParams.has('preview')) return;
     if (url.searchParams.has('lang')) { // 换语言：旧语言的页面全部作废
       e.respondWith((async () => { const res = await fetch(req); if (res.ok) await caches.delete(PAGE); return res; })());
@@ -77,7 +77,7 @@ self.addEventListener('message', (e) => {
     for (const u of e.data.keep.slice(0, 120)) {
       const url = new URL(u, location.origin), name = bin(url.pathname); if (url.origin !== location.origin && url.origin !== IMG) continue;
       try {
-        if (PAGES.includes(url.pathname)) { if (!(await find(PAGE, url.pathname))) await fetchPage(url.pathname); } else if (url.pathname === '/admin') await fetchPage('/admin', ADMIN);
+        if (PAGES.includes(url.pathname)) { if (!(await find(PAGE, url.pathname))) await fetchPage(url.pathname); } else if (['/admin', '/manage/field'].includes(url.pathname)) await fetchPage(url.pathname, ADMIN);
         else if (name && !(await find(name, url.href))) { const r = await fetch(url.href, { cache: 'force-cache' }); if (r.status === 200) await store(name, url.href, r); } // 浏览器刚下过，这里不会再走网络
       } catch { /* 少存一个不要紧 */ }
     }

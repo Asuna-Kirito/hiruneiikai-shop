@@ -7,7 +7,7 @@ import { send, sendJson, serveFile } from '../lib/send.js';
 import { LIBS, loadBuild, sheets } from '../lib/assets.js';
 import { sniffImage } from '../domain/media.js';
 
-const ENTRY = { home: '/js/home/main.js', shop: '/js/shop/main.js', news: '/js/news/main.js', lost: '/js/lost/main.js', admin: '/admin/js/main.js', manage: '/admin/js/manage.js', login: '/admin/js/login.js', reset: '/admin/js/reset.js' };
+const ENTRY = { home: '/js/home/main.js', shop: '/js/shop/main.js', news: '/js/news/main.js', lost: '/js/lost/main.js', admin: '/admin/js/main.js', field: '/admin/js/field/main.js', login: '/admin/js/login.js', reset: '/admin/js/reset.js' };
 /** 维护中预览网站时，角上的提示 */
 const PEEK = '<a href="/closed?end" style="position:fixed;left:12px;bottom:12px;z-index:90;padding:8px 14px;background:#c92a69;color:#fff;font:600 14px/1.5 sans-serif;box-shadow:0 6px 20px rgb(20 24 60/.35)">维护中，只有你看得到。点这里结束预览</a>';
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -33,7 +33,7 @@ export const CDN_PATH = /^\/(uploads|img|fonts|a)\//;
 export function createPages({ root, users, settings, media, health, live, imgHost, peeking }) {
   const LOCALES = { 'zh-CN': {}, ...Object.fromEntries(['zh-TW', 'en', 'ja'].map((l) => [l, JSON.parse(readFileSync(path.join(root, 'src/locales', l + '.json'), 'utf8'))])) };
   const PUBLIC = path.join(root, 'public'), PRIVATE = path.join(root, 'private');
-  const built = loadBuild(root), man = built?.manifest;
+  const all = loadBuild(root), built = all?.stale ? null : all, man = built?.manifest; // 源码改过没重新打包：别的页直接用源码，经营后台要编译才能跑，用上次打包的
   live.build = man?.id || 'src';
   if (man) for (const l of [ENTRY.login, ENTRY.reset]) for (const f of [man.js[l], ...man.preload[l]]) OPEN_FILES.add(f.slice(7)); // 登录页用到的打包文件，不登录也要能拿
   /** 模板：打包过的，把一串样式换成一个，入口脚本换成带指纹的 */
@@ -51,7 +51,9 @@ export function createPages({ root, users, settings, media, health, live, imgHos
     return () => done;
   }
   const stamp = (u) => createHash('sha256').update(readFileSync(path.join(PUBLIC, u))).digest('hex').slice(0, 10); // 和 tools/build.js 里算法一致，否则预加载的字体会下两遍
-  const pages = { home: template(PUBLIC, 'home.html'), shop: template(PUBLIC, 'shop.html'), news: template(PUBLIC, 'news.html'), lost: template(PUBLIC, 'lost.html'), admin: template(PRIVATE, 'admin.html'), manage: template(PRIVATE, 'manage.html'), login: template(PRIVATE, 'login.html'), reset: template(PRIVATE, 'reset.html') };
+  const pages = { home: template(PUBLIC, 'home.html'), shop: template(PUBLIC, 'shop.html'), news: template(PUBLIC, 'news.html'), lost: template(PUBLIC, 'lost.html'), admin: template(PRIVATE, 'admin.html'), field: template(PRIVATE, 'field.html'), login: template(PRIVATE, 'login.html'), reset: template(PRIVATE, 'reset.html') };
+  /** 经营后台：一个空壳，菜单和数字由脚本画。预先取好要用的脚本 */
+  const shell = () => { const m = all?.manifest.manage, raw = readFileSync(path.join(PRIVATE, 'manage.html'), 'utf8'); if (!m) return '<!doctype html><meta charset="utf-8"><title>经营后台</title><p style="font:16px sans-serif;padding:40px">经营后台要先打包：运行 npm run build，再重启</p>'; return raw.replace('{{head}}', `<link rel="stylesheet" href="${m.css}"><link rel="modulepreload" href="${m.js}">${m.preload.map((f) => `<link rel="modulepreload" href="${f}">`).join('')}`).replace('{{el}}', m.el).replace('{{js}}', m.js); }, manage = shell();
   const inner = (req, res, name) => send(req, res, 200, 'text/html; charset=utf-8', pages[name]().replace('{{boot}}', JSON.stringify({ sw: !!man, fonts: ['/fonts/smiley.css'] })), { 'Cache-Control': 'no-cache', 'X-Page': name });
   /** 离线脚本：版本号写进去，发新版时浏览器才知道要更新 */
   const sw = () => readFileSync(path.join(PUBLIC, 'sw.js'), 'utf8').replace('{{build}}', live.build).replace('{{img}}', imgHost);
@@ -104,7 +106,7 @@ export function createPages({ root, users, settings, media, health, live, imgHos
     if (p === '/') return page(req, res, 'home.html', url, peek && !url.searchParams.has('preview'));
     if (p === '/news') return page(req, res, 'news.html', url, peek);
     if (p === '/shop' || p === '/shop/online') return page(req, res, 'shop.html', url, peek);
-    const f = built?.files.get(p);
+    const f = built?.files.get(p) || (p.startsWith('/admin/a/') && all?.files.get(p));
     if (f && (!p.startsWith('/admin/') || OPEN_FILES.has(p.slice(7)) || users.check(req))) {
       const accept = req.headers['accept-encoding'] || '', enc = /\bbr\b/.test(accept) ? 'br' : /\bgzip\b/.test(accept) ? 'gzip' : '', body = f[enc] || f.raw;
       res.writeHead(200, { 'Content-Type': f.type, 'Cache-Control': p.startsWith('/admin/') ? 'private, max-age=31536000, immutable' : FOREVER, Vary: 'Accept-Encoding', 'Content-Length': body.length, ...(enc && { 'Content-Encoding': enc }) });
@@ -115,7 +117,8 @@ export function createPages({ root, users, settings, media, health, live, imgHos
     if (p === '/admin.webmanifest') { const n = settings.getSite().name || '后台'; return send(req, res, 200, 'application/manifest+json; charset=utf-8', JSON.stringify({ id: '/admin', name: n + '后台', short_name: n, lang: 'zh-CN', start_url: '/admin', scope: '/', display: 'standalone', background_color: '#f4f9ff', theme_color: '#f4f9ff', icons: [{ src: '/img/icon-180.png', sizes: '180x180', type: 'image/png' }, { src: '/img/logo.svg', sizes: 'any', type: 'image/svg+xml' }] }), { 'Cache-Control': 'no-cache' }); } // 苹果手机要「添加到主屏幕」才给推送
     if (p === '/robots.txt') return send(req, res, 200, 'text/plain; charset=utf-8', 'User-agent: *\nDisallow: /admin\nDisallow: /manage\nDisallow: /api/\n', { 'Cache-Control': 'public, max-age=86400' });
     if (p === '/admin') return inner(req, res, users.check(req) ? 'admin' : 'login');
-    if (p === '/manage') return inner(req, res, users.check(req) ? 'manage' : 'login'); // 经营后台：数据、账本、以后的仓库。同一个账号
+    if (p === '/manage') return users.check(req) ? send(req, res, 200, 'text/html; charset=utf-8', manage, { 'Cache-Control': 'no-cache', 'X-Page': 'manage' }) : inner(req, res, 'login'); // 经营后台，同一个账号
+    if (p === '/manage/field') return inner(req, res, users.check(req) ? 'field' : 'login'); // 现场：开单、装箱、收摊。轻，断网也能用
     if (p === '/admin/reset') return inner(req, res, 'reset');
     if (p.startsWith('/admin/')) {
       const f = p.slice(7);
