@@ -143,6 +143,23 @@ CREATE INDEX IF NOT EXISTS ix_coupon_uses ON coupon_uses(coupon, visitor);
 -- 取货时抹零、少收了多少。撤回取货时靠它把原价加回来
 CREATE TABLE IF NOT EXISTS round_offs (order_id INTEGER PRIMARY KEY, amount INTEGER NOT NULL);
 
+-- 账本，只有超级管理员看得到。每款的成本：unit 空 = 没填；extras 是自己起名目的附加费用 [{name, amount}]
+CREATE TABLE IF NOT EXISTS costs (sku_id INTEGER PRIMARY KEY, unit INTEGER, ship INTEGER NOT NULL DEFAULT 0, extras TEXT NOT NULL DEFAULT '[]', updated_at INTEGER NOT NULL);
+-- 酒店、车票、摊位费……amount 是总额，平摊到 from_day 到 to_day。event_id 0 = 不分场，income 1 = 别处来的收入
+CREATE TABLE IF NOT EXISTS spends (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  name       TEXT    NOT NULL,
+  amount     INTEGER NOT NULL,
+  income     INTEGER NOT NULL DEFAULT 0,
+  event_id   INTEGER NOT NULL DEFAULT 0,
+  from_day   TEXT    NOT NULL,
+  to_day     TEXT    NOT NULL,
+  note       TEXT    NOT NULL DEFAULT '',
+  updated_at INTEGER NOT NULL
+);
+-- 每天的日报：那天下单了什么、取走了什么、收了多少。订单清掉了它还在
+CREATE TABLE IF NOT EXISTS day_books (day TEXT PRIMARY KEY, data TEXT NOT NULL, made_at INTEGER NOT NULL);
+
 CREATE TABLE IF NOT EXISTS posts (
   id         TEXT    PRIMARY KEY,
   title      TEXT    NOT NULL,

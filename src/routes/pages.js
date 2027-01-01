@@ -7,7 +7,7 @@ import { send, sendJson, serveFile } from '../lib/send.js';
 import { LIBS, loadBuild, sheets } from '../lib/assets.js';
 import { sniffImage } from '../domain/media.js';
 
-const ENTRY = { home: '/js/home/main.js', shop: '/js/shop/main.js', news: '/js/news/main.js', lost: '/js/lost/main.js', admin: '/admin/js/main.js', login: '/admin/js/login.js', reset: '/admin/js/reset.js' };
+const ENTRY = { home: '/js/home/main.js', shop: '/js/shop/main.js', news: '/js/news/main.js', lost: '/js/lost/main.js', admin: '/admin/js/main.js', manage: '/admin/js/manage.js', login: '/admin/js/login.js', reset: '/admin/js/reset.js' };
 /** 维护中预览网站时，角上的提示 */
 const PEEK = '<a href="/closed?end" style="position:fixed;left:12px;bottom:12px;z-index:90;padding:8px 14px;background:#c92a69;color:#fff;font:600 14px/1.5 sans-serif;box-shadow:0 6px 20px rgb(20 24 60/.35)">维护中，只有你看得到。点这里结束预览</a>';
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -51,7 +51,7 @@ export function createPages({ root, users, settings, media, health, live, imgHos
     return () => done;
   }
   const stamp = (u) => createHash('sha256').update(readFileSync(path.join(PUBLIC, u))).digest('hex').slice(0, 10); // 和 tools/build.js 里算法一致，否则预加载的字体会下两遍
-  const pages = { home: template(PUBLIC, 'home.html'), shop: template(PUBLIC, 'shop.html'), news: template(PUBLIC, 'news.html'), lost: template(PUBLIC, 'lost.html'), admin: template(PRIVATE, 'admin.html'), login: template(PRIVATE, 'login.html'), reset: template(PRIVATE, 'reset.html') };
+  const pages = { home: template(PUBLIC, 'home.html'), shop: template(PUBLIC, 'shop.html'), news: template(PUBLIC, 'news.html'), lost: template(PUBLIC, 'lost.html'), admin: template(PRIVATE, 'admin.html'), manage: template(PRIVATE, 'manage.html'), login: template(PRIVATE, 'login.html'), reset: template(PRIVATE, 'reset.html') };
   const inner = (req, res, name) => send(req, res, 200, 'text/html; charset=utf-8', pages[name]().replace('{{boot}}', JSON.stringify({ sw: !!man, fonts: ['/fonts/smiley.css'] })), { 'Cache-Control': 'no-cache', 'X-Page': name });
   /** 离线脚本：版本号写进去，发新版时浏览器才知道要更新 */
   const sw = () => readFileSync(path.join(PUBLIC, 'sw.js'), 'utf8').replace('{{build}}', live.build).replace('{{img}}', imgHost);
@@ -113,8 +113,9 @@ export function createPages({ root, users, settings, media, health, live, imgHos
     if (p === '/sw.js') return send(req, res, 200, 'text/javascript; charset=utf-8', sw(), { 'Cache-Control': 'no-cache' });
     if (p === '/healthz') { const h = health.report(); return sendJson(req, res, h.ok ? 200 : 503, h, { 'Cache-Control': 'no-store' }); }
     if (p === '/admin.webmanifest') { const n = settings.getSite().name || '后台'; return send(req, res, 200, 'application/manifest+json; charset=utf-8', JSON.stringify({ id: '/admin', name: n + '后台', short_name: n, lang: 'zh-CN', start_url: '/admin', scope: '/', display: 'standalone', background_color: '#f4f9ff', theme_color: '#f4f9ff', icons: [{ src: '/img/icon-180.png', sizes: '180x180', type: 'image/png' }, { src: '/img/logo.svg', sizes: 'any', type: 'image/svg+xml' }] }), { 'Cache-Control': 'no-cache' }); } // 苹果手机要「添加到主屏幕」才给推送
-    if (p === '/robots.txt') return send(req, res, 200, 'text/plain; charset=utf-8', 'User-agent: *\nDisallow: /admin\nDisallow: /api/\n', { 'Cache-Control': 'public, max-age=86400' });
+    if (p === '/robots.txt') return send(req, res, 200, 'text/plain; charset=utf-8', 'User-agent: *\nDisallow: /admin\nDisallow: /manage\nDisallow: /api/\n', { 'Cache-Control': 'public, max-age=86400' });
     if (p === '/admin') return inner(req, res, users.check(req) ? 'admin' : 'login');
+    if (p === '/manage') return inner(req, res, users.check(req) ? 'manage' : 'login'); // 经营后台：数据、账本、以后的仓库。同一个账号
     if (p === '/admin/reset') return inner(req, res, 'reset');
     if (p.startsWith('/admin/')) {
       const f = p.slice(7);

@@ -18,6 +18,7 @@ import { createEvents } from './domain/events.js';
 import { createCatalog } from './domain/catalog.js';
 import { createShelf } from './domain/shelf.js';
 import { createDeals } from './domain/deals.js';
+import { createBooks } from './domain/books.js';
 import { createOrders } from './domain/orders.js';
 import { createSettings } from './domain/settings.js';
 import { createUsers, RANK } from './domain/users.js';
@@ -39,6 +40,7 @@ import { publicRoutes } from './routes/public.js';
 import { accountRoutes, OPEN_ADMIN } from './routes/account.js';
 import { adminOrderRoutes } from './routes/admin-orders.js';
 import { adminGoodsRoutes } from './routes/admin-goods.js';
+import { adminBookRoutes } from './routes/admin-books.js';
 import { adminPostRoutes } from './routes/admin-posts.js';
 import { diagRoutes } from './routes/admin-diag.js';
 import { createTally } from './domain/diag.js';
@@ -85,6 +87,7 @@ function assemble({ dataDir, adminUser = 'admin', adminPassword, trustProxy = fa
   const badIps = createBadIps(dataDir, { fetcher, on: autoBackup }), guard = createGuard(db, { bad: badIps, dataDir, faults, trustProxy, imgHost, on: guardOn, streams: (ip) => pub.ips.get(ip) || 0 });
   placeArt(db, settings, dataDir, artFile);
   const reader = createReader(dbFile, (e) => faults.add('统计出错', e.message), dbUrl); // 后台的重查询都走独立线程
+  const books = createBooks(db, { reader, keepDays: () => settings.getRules().keepDays });
   const live = createLive({ catalog, shelf, deals, events, settings, posts, pub, adm, push, fetcher });
 
   const secure = (req) => trustProxy && req.headers['x-forwarded-proto'] === 'https';
@@ -104,8 +107,8 @@ function assemble({ dataDir, adminUser = 'admin', adminPassword, trustProxy = fa
   db.run("INSERT INTO meta(k,v) VALUES('alive','1') ON CONFLICT(k) DO UPDATE SET v='1'");
 
   const r = new Router();
-  const ctx = { r, db, dataDir, root, limiter, pub, adm, settings, events, catalog, shelf, deals, posts, orders, users, media, folders, feedback, notify, push, mailer, reader, live, secure, ipTag, audit, faults, vitals, health, about: createAbout(root, db), imgHost, peeking, backupDir, onSwap, dbUrl, guard, autoBackup };
-  for (const routes of [publicRoutes, accountRoutes, adminOrderRoutes, adminGoodsRoutes, adminPostRoutes, adminSiteRoutes]) routes(ctx);
+  const ctx = { r, db, dataDir, root, limiter, pub, adm, settings, events, catalog, shelf, deals, books, posts, orders, users, media, folders, feedback, notify, push, mailer, reader, live, secure, ipTag, audit, faults, vitals, health, about: createAbout(root, db), imgHost, peeking, backupDir, onSwap, dbUrl, guard, autoBackup };
+  for (const routes of [publicRoutes, accountRoutes, adminOrderRoutes, adminGoodsRoutes, adminBookRoutes, adminPostRoutes, adminSiteRoutes]) routes(ctx);
   const tally = createTally(); diagRoutes({ ...ctx, tally, update: adminUpdateRoutes({ ...ctx, updateDir, fetcher }) });
   const backups = adminBackupRoutes(ctx);
   const servePage = createPages(ctx);
@@ -181,6 +184,7 @@ function assemble({ dataDir, adminUser = 'admin', adminPassword, trustProxy = fa
   beat();
   async function maintain() {
     try {
+      await books.close(); // 过了零点，把前一天结成日报。要在清理旧订单之前
       for (let done; (done = orders.expire()).length;) { done.forEach((o) => live.orderChanged(o)); await new Promise(setImmediate); }
       const before = Date.now() - settings.getRules().keepDays * 864e5;
       while (orders.purge(before)) await new Promise(setImmediate); // 小批量删，中间让出，不阻塞下单

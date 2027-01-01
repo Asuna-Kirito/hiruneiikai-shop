@@ -93,6 +93,9 @@ POST /api/orders        请求头 X-Visitor-Id：浏览器生成的随机 ID（�
 | PUT | `/api/admin/image-options` `{keep}` | |
 | PATCH | `/api/admin/tr` 只改几条；GET POST `/tr/auto` 自动翻译的进度、开始 | |
 | POST | `/api/admin/users/:id/password` 重置成随机密码，只返回这一次 | |
+| GET | `/api/admin/books?day=&event=` 一天的账，不写日期是前一天；`/books/shows` 每场总账；`/books.docx?day=&event=` 详细报告，`/books.xlsx?from=&to=` 表格 | 超级管理员 |
+| GET PUT | `/api/admin/costs` 每款的成本 `{items: [{skuId, unit, ship, extras: [{name, amount}]}]}`，`unit` 为 null 是没填 | 超级管理员 |
+| GET POST | `/api/admin/spends`，DELETE `/spends/:id` 费用 `{name, amount, income, event, from, to, note}`，平摊到 from 到 to 的每天 | 超级管理员 |
 | GET POST | `/api/admin/post-templates`，PUT DELETE `/post-templates/:id` 公告模板 | |
 | POST | `/api/admin/orders/:id/forget-mail` 删掉这笔订单的邮箱 | |
 | GET | `/api/admin/audit?before=&who=` 操作记录，一次 10 条；`/audit.xlsx?who=` 导出三个月 | 超级管理员 |

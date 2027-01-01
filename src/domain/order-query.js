@@ -107,6 +107,17 @@ export function createOrderQuery(db, view) {
       cancelled: get('cancelled', 'n'), average: orders ? Math.round(amount / orders) : 0, waitMs: Math.round(wait || 0),
     };
   }
+  /** 从哪天到哪天（北京时间），每天下单了什么、取走了什么、收了多少。没动静的日子不给。账本用 */
+  function daybook({ from, to }) {
+    const a = Date.parse(from + 'T00:00:00+08:00'), z = Date.parse(to + 'T00:00:00+08:00') + 864e5, out = {}, by = (c) => `(o.${c}+28800000)/86400000`, on = (b) => (out[new Date(b * 864e5).toISOString().slice(0, 10)] ??= { made: { ev: {}, hours: {}, items: [] }, sold: { ev: {}, pay: {}, items: [] } });
+    const items = (c, ok) => db.all(`SELECT ${by(c)} b, o.event_id AS event, i.sku_id AS sku, MAX(i.product_id) AS product, MAX(i.name) AS name, MAX(i.spec) AS spec, SUM(i.qty) AS qty, COUNT(DISTINCT o.id) AS orders, SUM(i.qty*i.price) AS amount FROM orders o JOIN order_items i ON i.order_id=o.id WHERE o.${c}>=? AND o.${c}<? AND ${ok} GROUP BY b, o.event_id, i.sku_id ORDER BY qty DESC`, a, z);
+    for (const r of db.all(`SELECT ${by('created_at')} b, o.event_id AS event, SUM(o.status<>'cancelled') AS n, SUM(CASE WHEN o.status<>'cancelled' THEN o.total_amount ELSE 0 END) AS amount, SUM(o.status='cancelled') AS gone FROM orders o WHERE o.created_at>=? AND o.created_at<? GROUP BY b, o.event_id`, a, z)) on(r.b).made.ev[r.event] = { n: Number(r.n), amount: Number(r.amount), off: Number(r.gone) };
+    for (const r of db.all("SELECT (o.created_at+28800000)/3600000 h, COUNT(*) AS n FROM orders o WHERE o.created_at>=? AND o.created_at<? AND o.status<>'cancelled' GROUP BY h", a, z)) on(Math.floor(r.h / 24)).made.hours[r.h % 24] = r.n;
+    for (const { b, ...r } of items('created_at', "o.status<>'cancelled'")) on(b).made.items.push({ ...r, qty: Number(r.qty), amount: Number(r.amount) });
+    for (const r of db.all(`SELECT ${by('picked_up_at')} b, o.event_id AS event, o.pay, o.via, COUNT(*) AS n, SUM(o.total_amount) AS amount FROM orders o WHERE o.picked_up_at>=? AND o.picked_up_at<? AND o.status='picked_up' GROUP BY b, o.event_id, o.pay, o.via`, a, z)) { const s = on(r.b).sold, e = (s.ev[r.event] ??= { n: 0, booth: 0, got: 0 }); const amount = Number(r.amount); e.n += r.n; e.got += amount; if (r.via === 'booth') e.booth += r.n; s.pay[r.pay] = (s.pay[r.pay] || 0) + amount; }
+    for (const { b, ...r } of items('picked_up_at', "o.status='picked_up'")) on(b).sold.items.push({ ...r, qty: Number(r.qty), amount: Number(r.amount) });
+    return out;
+  }
   /** 操作记录的 Excel。who 是登录名，空着就是所有人；每页最多 5 万行 */
   function book({ who = '' }) {
     const time = (t) => new Date(t + 288e5).toISOString().slice(0, 19).replace('T', ' '), since = Date.now() - 90 * 864e5, MAX = 50000;
@@ -120,5 +131,5 @@ export function createOrderQuery(db, view) {
       ...(who ? [] : [{ name: '异常', widths: [20, 20, 90, 8], rows: [['最近一次', '类型', '内容', '次数'], ...odd.map((x) => [time(x.at), x.kind, x.detail, x.times])] }]),
     ]);
   }
-  return { search, stats, csv, pending, book };
+  return { search, stats, csv, pending, book, daybook };
 }

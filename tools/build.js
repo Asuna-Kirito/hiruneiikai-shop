@@ -37,8 +37,8 @@ for (const [dir, base, entries] of [['pub', '/a/', ENTRIES.public], ['adm', '/ad
 /** 样式里引用的字体、图片加上指纹，换了文件网址就变 */
 const stamp = (css) => css.replace(/url\((\/(?:fonts|img)\/[^)?]+)\)/g, (_, u) => `url(${u}?v=${hash(readFileSync(file(u)))})`);
 const min = async (css) => (await transform(stamp(css), { loader: 'css', minify: true, charset: 'utf8', legalComments: 'none' })).code;
-for (const page of ['public/home.html', 'public/shop.html', 'public/news.html', 'public/lost.html', 'private/admin.html', 'private/login.html', 'private/reset.html']) {
-  const adm = page.startsWith('private/admin'), css = await min(sheets(read(page)).map((u) => readFileSync(file(u), 'utf8')).join('\n')), name = path.basename(page, '.html') + '-' + hash(css) + '.css';
+for (const page of ['public/home.html', 'public/shop.html', 'public/news.html', 'public/lost.html', 'private/admin.html', 'private/manage.html', 'private/login.html', 'private/reset.html']) {
+  const adm = /^private\/(admin|manage)/.test(page), css = await min(sheets(read(page)).map((u) => readFileSync(file(u), 'utf8')).join('\n')), name = path.basename(page, '.html') + '-' + hash(css) + '.css';
   save(adm ? 'adm' : 'pub', name, css); manifest.css[page] = (adm ? '/admin/a/' : '/a/') + name;
 }
 // 后面的优先：分片 → 界面字 → 首屏字，这样首屏已经有的字不会再下一遍

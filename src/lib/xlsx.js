@@ -1,13 +1,13 @@
 /* 生成 Excel 文件（.xlsx），不用任何库：xlsx 就是一个装着几份 XML 的 zip */
 import { crc32, deflateRawSync } from 'node:zlib';
 
-const esc = (s) => String(s).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g, '').replace(/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g, '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+export const esc = (s) => String(s).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g, '').replace(/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g, '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 const col = (i) => (i >= 26 ? String.fromCharCode(64 + Math.floor(i / 26)) : '') + String.fromCharCode(65 + i % 26);
 /** 文字一律按文字存（inlineStr），不会被当成公式执行 */
 const cell = (v, r, i, s) => typeof v === 'number' ? `<c r="${col(i)}${r}"${s}><v>${v}</v></c>` : v === '' || v == null ? '' : `<c r="${col(i)}${r}" t="inlineStr"${s}><is><t xml:space="preserve">${esc(v).slice(0, 32000)}</t></is></c>`;
 const X = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n', NS = 'http://schemas.openxmlformats.org', MAIN = `xmlns="${NS}/spreadsheetml/2006/main"`;
 
-function zip(files) {
+export function zip(files) {
   const parts = [], dir = []; let at = 0;
   for (const [name, text] of files) {
     const raw = Buffer.from(text), data = deflateRawSync(raw), n = Buffer.from(name), h = Buffer.alloc(30), c = Buffer.alloc(46), crc = crc32(raw);

@@ -41,7 +41,7 @@ export async function boot(t, { context = PHONE, app = {}, noEvent = false, askP
   s.ctx = await s.context();
   s.page = await s.ctx.newPage();
   s.shop = async (hash = '', page = s.page) => { await page.goto(s.base + '/shop' + hash); await page.waitForSelector('.tile, .empty, .shows'); };
-  s.adminPage = async (hash = '', o = { viewport: { width: 1280, height: 850 } }) => { const c = await s.context(o), [name, value] = cookie.split(/=(.*)/s); await c.addCookies([{ name, value, url: s.base }]); const p = await c.newPage(); await p.goto(s.base + '/admin' + hash); await p.waitForSelector('#menu a'); return p; };
+  s.adminPage = async (hash = '', o = { viewport: { width: 1280, height: 850 } }, at = '/admin') => { const c = await s.context(o), [name, value] = cookie.split(/=(.*)/s); await c.addCookies([{ name, value, url: s.base }]); const p = await c.newPage(); await p.goto(s.base + at + hash); await p.waitForSelector('#menu a'); return p; };
   /** 购物车里各规格的数量，直接读存储 */
   s.cart = (page = s.page) => page.evaluate(() => Object.values(JSON.parse(localStorage.carts || '{}')).flatMap((c) => c.items.map((i) => i.qty)));
   /** 等弹层的关闭动画放完：放完之前，后面的页面点不到 */

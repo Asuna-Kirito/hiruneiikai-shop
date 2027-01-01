@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 
-export const ENTRIES = { public: ['/js/home/main.js', '/js/shop/main.js', '/js/news/main.js', '/js/lost/main.js'], admin: ['/admin/js/main.js', '/admin/js/login.js', '/admin/js/reset.js'] };
+export const ENTRIES = { public: ['/js/home/main.js', '/js/shop/main.js', '/js/news/main.js', '/js/lost/main.js'], admin: ['/admin/js/main.js', '/admin/js/manage.js', '/admin/js/login.js', '/admin/js/reset.js'] };
 /** 动画库：页面先显示出来，再在后台加载 */
 const V = (n) => `/vendor/${n}.min.js`;
 export const LIBS = { home: ['gsap', 'Draggable', 'InertiaPlugin'].map(V), shop: ['gsap', 'ScrambleTextPlugin'].map(V), news: ['gsap'].map(V) };
@@ -15,7 +15,7 @@ export function sourceHash(root) {
   for (const d of ['public/js', 'public/css', 'public/vendor', 'public/fonts', 'public/img', 'private/js', 'private/css']) {
     for (const f of readdirSync(path.join(root, d), { recursive: true }).map((x) => String(x).replaceAll('\\', '/')).filter((x) => /\.(js|css|svg|png|webp|woff2)$/.test(x)).sort()) { h.update(d + f); h.update(readFileSync(path.join(root, d, f))); }
   }
-  for (const f of ['public/sw.js', 'public/home.html', 'public/shop.html', 'public/news.html', 'public/lost.html', 'private/admin.html', 'private/login.html', 'private/reset.html']) h.update(readFileSync(path.join(root, f)));
+  for (const f of ['public/sw.js', 'public/home.html', 'public/shop.html', 'public/news.html', 'public/lost.html', 'private/admin.html', 'private/manage.html', 'private/login.html', 'private/reset.html']) h.update(readFileSync(path.join(root, f)));
   return h.digest('hex');
 }
 
