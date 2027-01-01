@@ -14,10 +14,13 @@
 |---|---|
 | [GSAP](https://gsap.com) | GSAP 标准许可（免费，含商用） |
 | [canvas-confetti](https://github.com/catdad/canvas-confetti) | ISC |
+| [Art Design Pro](https://github.com/Daymychen/art-design-pro)（经营后台的配色、卡片、菜单、图表样式，改过） | MIT，Copyright (c) 2025 SuperManTT |
+| [Vue](https://vuejs.org)、[Element Plus](https://element-plus.org)、[Tabler Icons](https://tabler.io/icons) | MIT |
+| [Apache ECharts](https://echarts.apache.org) | Apache-2.0 |
 | [Tiptap](https://tiptap.dev)、[ProseMirror](https://prosemirror.net) | MIT |
 | [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) | MIT |
 | [OpenCC](https://github.com/BYVoid/OpenCC) 数据 | Apache-2.0 |
 | [MariaDB Connector/Node.js](https://github.com/mariadb-corporation/mariadb-connector-nodejs) | LGPL-2.1-or-later |
 | 得意黑 Smiley Sans、Chakra Petch、Noto | SIL OFL 1.1 |
 
-各自的协议全文在 `public/vendor`、`public/fonts`、`src/vendor`。
+各自的协议全文在 `public/vendor`、`public/fonts`、`src/vendor`、`private/vue/LICENSES.txt`。

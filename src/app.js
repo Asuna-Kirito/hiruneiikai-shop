@@ -182,7 +182,7 @@ function assemble({ dataDir, adminUser = 'admin', adminPassword, trustProxy = fa
     if (late) { late = false; live.catalogChanged(); } else plan();
   }
   let late = false, ends = 0;
-  live.onCatalog = plan;
+  live.onCatalog = () => { plan(); try { if (erp.conf.get().on) erp.stock.follow(); } catch (e) { faults.add('货品名字没跟上', e.message); } };
 
   /* ---------- 自检与维护 ---------- */
   /** 真的写一次库：磁盘满、文件只读、数据库损坏都会在这里暴露，/healthz 随之变 503 */

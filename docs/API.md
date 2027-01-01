@@ -107,6 +107,33 @@ POST /api/orders        请求头 X-Visitor-Id：浏览器生成的随机 ID（�
 | GET PUT | `/api/admin/translator` | 超级管理员 |
 | GET PUT | `/api/admin/mail`，POST `/mail/test`；GET `/audit` | 超级管理员 |
 
+### 经营后台
+
+都在 `/api/admin/erp/` 下面。没打开开关、没开账时，要记账的接口返回 `409 ERP_OFF`。带 `k` 的是防重号，同一个 `k` 交几次只算一次。金额单位是分。
+
+| 方法 | 路径 | 谁能用 |
+|---|---|---|
+| GET | `me` 我是谁、开没开 | 取货员 |
+| GET | `field/:event` 这场每款剩几件；负责人以上多一份收款 `till` | 取货员 |
+| POST DELETE | `field/:event/gift` `{k, at?, lines: [{sku, qty}]}` 送出、撤回 | 取货员 |
+| GET PUT | `field/:event/count` 数好的件数交给负责人 | 取货员 |
+| POST | `field/:event/float` 备用零钱；`/paid` 从现金盒付；`/preview` 先算差多少；`/close` 收摊，差得多又没带 `sure` 返回 `409 NEED_CHOICE`；`field/close/:id/undo` 撤销 | 场次负责人 |
+| GET POST | `pack/:event` 装箱清单、出发；PUT `pack/:event/check/:id` 打勾 | 看和打勾取货员，出发负责人 |
+| GET | `home` 总览；`templates` 模板 | 场次负责人 |
+| GET POST DELETE | `after` 售后，GET `after/:kind/:id` 看那一单还能退多少 | 场次负责人，只有自己那场 |
+| GET | `stock?q=&place=&kind=` 库存，`items/:id` 一件货的来去，`places` `docs` `projects` `buys` `people` `calendar` `shop` `search` `status` | 管理员，成本和金额只给超级管理员 |
+| POST PUT | `items` `places` `projects` `todos`，`docs/:kind`（in move out count sale）；DELETE `docs/:id` 作废 | 管理员；带金额的只有超级管理员 |
+| POST | `buys/:id/receive` 到货 `{k, lines: [{i, good, bad, over}]}`；`projects/:id/publish` 变成商品 | 管理员 |
+| POST | `import?kind=order或bill&channel=` 传表格，返回列名；`import/:id` `{cols, dry?}` 导入；DELETE `shop/batches/:id` 整批撤回；PUT `shop/maps/:id` 对应商品；`shop/ship` 发货 | 管理员；账单只有超级管理员 |
+| GET POST DELETE | `files` 不公开的文件，`files/:id` 看 | 管理员只有设计稿、打样照 |
+| GET POST PUT | `accounts` `ledger` `transfer` `dues` `dues/:id/pay` `spends` `budgets` `bills` `payout` `terms` `terms/:id/draft` `terms/:id/sheet` `sheets/:id`，`ops/:id/undo` 撤销转账付款这类 | 超级管理员 |
+| GET | `report?from=&to=&by=day,month,year,event,project,channel`，`report/items`，`report.xlsx`；PUT `lock` `{month}` 锁账 | 超级管理员 |
+| GET PUT POST | `conf` 开关，`open` 开账，`check` 对账，`database`，`keys`，`far` 异地备份（`far/run` `far/try` `far/list` `far/code` `far/restore` `far/pull.ps1`） | 超级管理员 |
+
+现场忙时开单走原来的 `POST /api/admin/booth`，多带 `quick: true, late: true`，`pay` 可以空着。
+
+**给 AI 用的只读接口**：`GET /api/ai/stock`、`items`、`days?from=&to=`、`months`，请求头带 `Authorization: Bearer 钥匙`。钥匙在经营后台生成，只显示一次。没有写的接口，也没有顾客信息。
+
 保存展会：`days` 是和整场不一样的那几天 `[{date, booth, place, hours}]`，空着的字段和整场一样，不传表示不改。`tell` 为 `true` 时，日期、摊位、时间的变动会记进这场的公告。
 
 保存商品：规格的 `image` 是这个规格的图，不传表示不改。`status` 为 `off` 时可以带 `onAt`（毫秒），到点自动上架。`events` 是在卖的展会 ID 列表，不传表示不改；规格的 `stock` 是 `{展会ID: 数量或 null}`，没写到的展会保持原样，避免把刚卖掉的数量写回去。

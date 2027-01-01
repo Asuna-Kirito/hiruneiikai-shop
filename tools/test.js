@@ -7,6 +7,7 @@ const arg = (k) => { const i = process.argv.indexOf(k); return i < 0 ? '' : proc
 const changed = [...new Set([...git('diff', '--name-only', arg('--since') || 'HEAD'), ...git('ls-files', '-o', '--exclude-standard')])], E2E = readdirSync('test/e2e').filter((f) => f.endsWith('.test.js')).map((f) => f.slice(0, -8));
 /** 改了哪些文件 → 要跑哪几组浏览器测试。新加一块功能时在这里补一行 */
 const MAP = [
+  [/src\/erp\/|routes\/manage|private\/vue\/|js\/field\/|field\.css|field\.html|manage\.html|admin-books|domain\/books/, ['manage', 'books']],
   [/js\/(layout|fmtbox|typed|snap|widgets)|lib\/(fmt|place|apart)|js\/home\/|home\.css|library\.css/, ['adapt', 'editor', 'v6', 'home', 'fit']], [/lib\/(motion|scene|site)|chrome\.css|base\.css/, ['home', 'fit', 'overlap', 'look']],
   [/posts|news|flash|article/, ['notice', 'new', 'desk', 'home']], [/js\/(products|sortable|upload|pics|library)|catalog|admin-goods/, ['goods', 'admin', 'new', 'v6']], [/js\/events|domain\/events/, ['goods', 'notice', 'admin']],
   [/js\/shop\/|lib\/goods|shop\.css|cart\.css|ticket\.css|routes\/public|pricing/, ['shop', 'order', 'weak', 'goods']], [/js\/(orders|away|stats)|domain\/order|admin-orders/, ['order', 'desk', 'goods']], [/js\/(users|me|login|reset)|account|domain\/users/, ['admin', 'account', 'goods']],

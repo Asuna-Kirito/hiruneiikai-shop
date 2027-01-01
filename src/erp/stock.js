@@ -45,7 +45,9 @@ export function createStock(db, conf) {
     return itemBy(Number(db.run('INSERT INTO wh_items(code,name,spec,sku_id,image,created_at,updated_at) VALUES(?,?,?,?,?,?,?)', newCode(), k.name, k.spec_name === '默认' ? '' : k.spec_name, skuId, k.image || JSON.parse(k.images)[0] || '', now, now).lastInsertRowid));
   }
   /** 把还没有货品的规格都建出来。开账、打开仓库时用 */
-  const adopt = () => db.tx(() => { const l = db.all("SELECT s.id FROM skus s JOIN products p ON p.id=s.product_id WHERE s.deleted=0 AND p.status<>'deleted' AND NOT EXISTS (SELECT 1 FROM wh_items i WHERE i.sku_id=s.id) ORDER BY s.id LIMIT 2000"); for (const { id } of l) ofSku(id); return l.length; });
+  const adopt = () => db.tx(() => { const l = db.all("SELECT s.id FROM skus s JOIN products p ON p.id=s.product_id WHERE s.deleted=0 AND p.status<>'deleted' AND NOT EXISTS (SELECT 1 FROM wh_items i WHERE i.sku_id=s.id) ORDER BY s.id LIMIT 2000"); for (const { id } of l) ofSku(id); follow(); return l.length; });
+  /** 商品在网站后台改了名字、规格、图片，货品跟着变：单子、清单里看到的都是现在的名字 */
+  function follow() { for (const r of db.all("SELECT i.id, i.image AS had, p.name, s.spec_name AS spec, s.image, p.images FROM wh_items i JOIN skus s ON s.id=i.sku_id JOIN products p ON p.id=s.product_id WHERE p.status<>'deleted' AND s.deleted=0 AND (i.name<>p.name OR i.spec<>CASE WHEN s.spec_name='默认' THEN '' ELSE s.spec_name END OR i.image='' OR instr(p.images, i.image)=0)")) { const img = r.image || JSON.parse(r.images)[0] || ''; db.run('UPDATE wh_items SET name=?, spec=?, image=? WHERE id=?', r.name, r.spec === '默认' ? '' : r.spec, img, r.id); } }
   function saveItem(id, b) {
     return db.tx(() => {
       const old = id ? itemBy(id) : null, now = Date.now(); if (old && b.version !== undefined && b.version !== old.version) throw new HttpError(409, 'EDIT_CONFLICT', '有人刚刚也改了这个货品');
@@ -124,5 +126,5 @@ export function createStock(db, conf) {
     if (!x) { if (add && diff > 0 && db.get('SELECT 1 FROM skus WHERE id=? AND deleted=0', item.sku_id)) db.run('INSERT INTO event_skus(event_id,sku_id,stock) VALUES(?,?,?)', event, item.sku_id, diff); return; }
     if (x.out_at > 0) { if (x.was !== null) db.run('UPDATE event_skus SET was=? WHERE event_id=? AND sku_id=?', Math.max(0, x.was + diff), event, item.sku_id); } else if (x.stock !== null) db.run('UPDATE event_skus SET stock=? WHERE event_id=? AND sku_id=?', Math.max(0, x.stock + diff), event, item.sku_id);
   }
-  return { placeBy, places, savePlace, main, defect, direct, eventPlace, itemBy, ofSku, adopt, saveItem, kitOf, pricesOf, expand, lots, qtyAt, onHand, guess, take, out, bring, shift, settle, gain, recost, online, full, newCode };
+  return { placeBy, places, savePlace, main, defect, direct, eventPlace, itemBy, ofSku, adopt, follow, saveItem, kitOf, pricesOf, expand, lots, qtyAt, onHand, guess, take, out, bring, shift, settle, gain, recost, online, full, newCode };
 }

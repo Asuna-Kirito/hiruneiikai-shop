@@ -32,7 +32,7 @@ function Invoke-R2([string]$Key, [hashtable]$Query, [string]$OutFile) {
   $sig = Get-Hex (Get-Mac $k "AWS4-HMAC-SHA256`n$t`n$scope`n$(Get-Sha $ask)")
   $h = @{ 'x-amz-date' = $t; 'x-amz-content-sha256' = $none; 'Authorization' = "AWS4-HMAC-SHA256 Credential=$($c.id)/$scope, SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature=$sig" }
   $url = $c.endpoint + $path + $(if ($qs) { '?' + $qs } else { '' })
-  if ($OutFile) { Invoke-WebRequest -Uri $url -Headers $h -OutFile $OutFile -UseBasicParsing -TimeoutSec 3600 } else { (Invoke-WebRequest -Uri $url -Headers $h -UseBasicParsing -TimeoutSec 60).Content }
+  if ($OutFile) { Invoke-WebRequest -Uri $url -Headers $h -OutFile $OutFile -UseBasicParsing -TimeoutSec 3600 } else { $r = Invoke-WebRequest -Uri $url -Headers $h -UseBasicParsing -TimeoutSec 60; [Text.Encoding]::UTF8.GetString($r.RawContentStream.ToArray()).TrimStart([char]0xFEFF) }   # 不看它说自己是什么类型，一律按文字读
 }
 function Get-Names([string]$prefix) {
   $token = ''; do {

@@ -22,12 +22,13 @@ export function createBook(db, { conf, ops, stock, sale }) {
     return guard(() => ops.undo(op.id, { who, note: '订单撤回' }));
   }
   /** 开关关着的时候、或者退回旧版那阵子卖的，补进来；那阵子撤回的，冲掉。一次最多 200 单 */
-  function catchUp() {
-    if (!conf.active()) return 0; const { opened } = conf.get();
-    const miss = db.all("SELECT o.id FROM orders o WHERE o.status='picked_up' AND o.picked_up_at>=? AND NOT EXISTS (SELECT 1 FROM ops s WHERE s.ref_kind='order' AND s.ref_id=o.id AND s.kind='sale' AND NOT EXISTS (SELECT 1 FROM ops u WHERE u.undo_of=s.id)) ORDER BY o.picked_up_at LIMIT 200", opened);
+  let seen = 0; // 上次都补齐的时间。开机头一次、刚打开开关时从头看，以后只看新动过的
+  function catchUp(all = false) {
+    if (!conf.active()) return 0; const { opened } = conf.get(), t0 = Date.now(), from = all ? 0 : Math.max(0, seen - 36e5);
+    const miss = db.all("SELECT o.id FROM orders o WHERE o.updated_at>=? AND o.status='picked_up' AND o.picked_up_at>=? AND NOT EXISTS (SELECT 1 FROM ops s WHERE s.ref_kind='order' AND s.ref_id=o.id AND s.kind='sale' AND NOT EXISTS (SELECT 1 FROM ops u WHERE u.undo_of=s.id)) ORDER BY o.picked_up_at LIMIT 200", from, opened);
     for (const { id } of miss) db.tx(() => sold(id, { who: '系统补记' }));
-    const over = db.all("SELECT s.ref_id AS id FROM ops s JOIN orders o ON o.id=s.ref_id WHERE s.ref_kind='order' AND s.kind='sale' AND o.status<>'picked_up' AND NOT EXISTS (SELECT 1 FROM ops u WHERE u.undo_of=s.id) LIMIT 200"); for (const { id } of over) unsold(id, { who: '系统补记' });
-    return miss.length + over.length;
+    const over = db.all("SELECT s.ref_id AS id FROM ops s JOIN orders o ON o.id=s.ref_id WHERE o.updated_at>=? AND s.ref_kind='order' AND s.kind='sale' AND o.status<>'picked_up' AND NOT EXISTS (SELECT 1 FROM ops u WHERE u.undo_of=s.id) LIMIT 200", from); for (const { id } of over) unsold(id, { who: '系统补记' });
+    if (!miss.length && !over.length) seen = t0; return miss.length + over.length;
   }
   return { sold, unsold, catchUp, active: conf.active };
 }

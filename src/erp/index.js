@@ -26,8 +26,8 @@ export function createErp({ db, dataDir, orders, deals, catalog, posts, reader, 
   let checking = null;
   const check = () => (checking ??= ask('check').then((r) => { conf.set({ check: { at: r.at, ok: r.ok, n: r.wrong.length, wrong: r.wrong.slice(0, 50), count: r.count } }); if (r.ok) push.calm('check'); else faults.add('对账没对上', r.wrong[0].text + (r.wrong.length > 1 ? ` 等 ${r.wrong.length} 处` : '')); return r; }).finally(() => { checking = null; }));
   /** 定时整理时顺手做的：补记漏掉的单，每天凌晨全部对一遍账 */
-  async function tick() {
-    if (!conf.active()) return 0; let n = 0; for (let i = 0; i < 50; i++) { const k = book.catchUp() + channel.catchUp(); n += k; if (!k) break; await new Promise(setImmediate); }
+  async function tick(all = false) {
+    if (!conf.active()) return 0; let n = 0; for (let i = 0; i < 50; i++) { const k = book.catchUp(all) + channel.catchUp(); n += k; if (!k) break; await new Promise(setImmediate); }
     const last = conf.get().check?.at || 0, h = new Date(Date.now() + 288e5).getUTCHours(); if (Date.now() - last > 30 * 36e5 || (Date.now() - last > 12 * 36e5 && h >= 2 && h < 7)) await check(); return n;
   }
   /* ---------- 费用：存在原来的 spends 表，这里补上从哪个账户付的 ---------- */
