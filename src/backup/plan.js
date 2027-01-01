@@ -1,7 +1,7 @@
 /* 自动备份排在什么时候。都按北京时间。网站和 tools/backup.js 用同一套，算出来才一致。
    every：0 不备，1 每天，7 每周（dow 星期几，0 是周日），30 每月（dom 几号），别的是每几天。at 是几点 */
 const DAY = 864e5, ZONE = 288e5;
-export const DEFAULT_BACKUP = { every: 7, keep: 2, at: '04:00', dow: 1, dom: 1, from: 0 };
+export const DEFAULT_BACKUP = { every: 1, keep: 7, at: '04:00', dow: 1, dom: 1, from: 0 };
 const dayOf = (t) => Math.floor((t + ZONE) / DAY), slot = (s, d) => { const [h, m] = s.at.split(':').map(Number); return d * DAY - ZONE + h * 36e5 + m * 6e4; };
 function on(s, d) {
   if (s.every === 7) return (d + 4) % 7 === s.dow; // 1970-01-01 是周四

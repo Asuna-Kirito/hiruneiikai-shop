@@ -27,7 +27,7 @@ test('删掉很多以后，空出来的地方能还给磁盘，数据不少', as
 });
 test('文件坏了：好的都捞出来，坏的用备份补，拼好的通过检查；整个打不开就全用备份', (t) => {
   const d = tmp(t), f = path.join(d, 'shop.db'), b = path.join(d, 'backup.db'), out = path.join(d, 'new.db'), db = openSqlite(f); fill(db, 3000); db.run('VACUUM INTO ?', b); fill(db, 500, 3000); db.run('PRAGMA wal_checkpoint(TRUNCATE)'); db.close();
-  const size = statSync(f).size, fd = openSync(f, 'r+'), junk = Buffer.alloc(4096, 0xa5); for (const p of [.4, .5, .6, .7]) writeSync(fd, junk, 0, 4096, Math.floor(size * p / 4096) * 4096); closeSync(fd);
+  const size = statSync(f).size, fd = openSync(f, 'r+'), junk = Buffer.alloc(4096, 0xa5); for (const p of [.4, .43, .5, .53, .6, .63, .7]) writeSync(fd, junk, 0, 4096, Math.floor(size * p / 4096) * 4096); closeSync(fd);
   const x = new DatabaseSync(f); let broken = ''; try { broken = x.prepare('PRAGMA integrity_check').get().integrity_check; } catch (e) { broken = e.message; } x.close(); assert.notEqual(broken, 'ok');
   const r = rescue(f, b, out), n = new DatabaseSync(out, { readOnly: true }), c = (q) => n.prepare(q).get().n; assert.equal(n.prepare('PRAGMA integrity_check').get().integrity_check, 'ok'); assert.ok(c('SELECT COUNT(*) n FROM orders WHERE id<=3000') === 3000, '备份里有的一笔不少'); assert.ok(c('SELECT COUNT(*) n FROM orders') > 3300, '备份之后的也捞回大半：' + c('SELECT COUNT(*) n FROM orders')); assert.ok(r.some((y) => !y.whole)); n.close();
   const g = path.join(d, 'gone.db'), h = openSync(g, 'w'); writeSync(h, Buffer.alloc(9000, 7)); closeSync(h); rescue(g, b, out); const m = new DatabaseSync(out, { readOnly: true }); assert.equal(m.prepare('SELECT COUNT(*) n FROM orders').get().n, 3000); m.close();

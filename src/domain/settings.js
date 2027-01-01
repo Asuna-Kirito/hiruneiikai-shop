@@ -5,6 +5,7 @@ import { createHash, randomBytes, randomInt } from 'node:crypto';
 import { DEFAULT_TR } from './translate.js';
 import { parseDoc } from './doc.js';
 import { bad } from '../lib/http.js';
+import { isSealed } from '../lib/vault.js';
 import { date, email, image, int, link, list, text } from '../lib/validate.js';
 
 export const DEFAULT_SITE = {
@@ -127,6 +128,7 @@ const BLOCKS = {
 /** 下单规则。只有管理端能看到，不下发给访客 */
 export const DEFAULT_RULES = { boothOn: false, boothKey: '', expireHours: 168, maxPending: 5, maxPerIp: 500, maxQty: 20, keepDays: 1095, mailDays: 30, lowStock: 5, archiveDays: 7, askPay: true };
 const DEFAULT_FOLLOW = { taobao: { url: '', qr: '' }, pdd: { url: '', qr: '' }, qq: { no: '', url: '', qr: '', kind: 'date', question: '星野的生日是几月几号？', answers: ['1-2'] } };
+export const DEFAULT_R2 = { on: false, endpoint: '', bucket: '', id: '', secret: '', code: '', keep: 30 };
 const DEFAULT_MAINT = { on: false, text: '', since: 0 };
 export const DEFAULT_AUTO = { kind: '', url: '', model: '', key: '', auto: true };
 /** orders 下单改单时发确认信，orderMax 24 小时内最多发几封（0 不限）；notify 新反馈发到哪，replyFrom 给顾客回信用的地址 */
@@ -135,9 +137,13 @@ const newKey = () => Array.from({ length: 8 }, () => 'abcdefghjkmnpqrstuvwxyz234
 /** 答案不计较大小写、全半角、空格 */
 const plain = (s) => String(s ?? '').normalize('NFKC').toLowerCase().replace(/\s+/g, '');
 
-export function createSettings(db, posts) {
+/** 不给钥匙就按原样存，单独跑工具、测试时用 */
+const PLAIN = { seal: (v) => v, open: (v) => v || '', lost: () => false };
+/** 要加密存的：哪份配置的哪一格 */
+const SECRETS = [['mail', 'pass', '邮箱密码'], ['auto', 'key', '翻译接口的密钥'], ['r2', 'secret', 'R2 的密钥'], ['r2', 'code', '备份的恢复码']];
+export function createSettings(db, posts, vault = PLAIN) {
   const cache = new Map();
-  const read = (k, d) => { if (!cache.has(k)) { const r = db.get('SELECT data FROM config WHERE k=?', k); cache.set(k, r ? { ...d, ...JSON.parse(r.data) } : null); } return structuredClone(cache.get(k) ?? d); };
+  const read = (k, d) => { if (!cache.has(k)) { const r = db.get('SELECT data FROM config WHERE k=?', k); cache.set(k, r ? JSON.parse(r.data) : null); } const v = cache.get(k); return structuredClone(v ? { ...d, ...v } : d); }; // 存着的和默认的分开：谁先来问，都不影响后面的人拿到默认值
   const write = (k, v) => { db.run('INSERT INTO config(k,data) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET data=excluded.data', k, JSON.stringify(v)); cache.delete(k); };
   if (!db.get("SELECT 1 FROM config WHERE k='rules'")) write('rules', { ...DEFAULT_RULES, boothKey: newKey() });
 
@@ -146,13 +152,18 @@ export function createSettings(db, posts) {
   if (p0) { p0.body = PRIVACY; if (p0.title === '隐私说明') p0.title = '隐私政策'; write('site', s0); }
 
   /** 单份配置的版本：两个人同时改时，后保存的能发现 */
-  const rev = (k) => createHash('sha1').update(JSON.stringify({ ...read(k, null), acceptingOrders: 0 })).digest('hex').slice(0, 12);
+  const rev = (k) => createHash('sha1').update(JSON.stringify({ ...read(k, { site: DEFAULT_SITE, rules: DEFAULT_RULES, follow: DEFAULT_FOLLOW }[k] ?? null), acceptingOrders: 0 })).digest('hex').slice(0, 12);
   const getSite = () => { const s = read('site', DEFAULT_SITE); s.place = upPlace(s.place); return s; };
   /** 暂停接单时告诉顾客的话，和几点自己恢复（0 是手动恢复） */
   const getPause = () => read('pause', { text: '', until: 0 });
   const getRules = () => read('rules', DEFAULT_RULES);
   const getFollow = () => read('follow', DEFAULT_FOLLOW);
-  const getMail = () => read('mail', DEFAULT_MAIL);
+  const secret = (k, f, d) => { const v = read(k, d); return { ...v, [f]: vault.open(v[f], `${k}.${f}`) }; }, hide = (k, f, v) => ({ ...v, [f]: vault.seal(v[f], `${k}.${f}`) });
+  const getMail = () => secret('mail', 'pass', DEFAULT_MAIL);
+  /** 以前存成明文的，换成加密的。升级后先跑十分钟再换：更新没成功退回旧版时，旧版还读得出来 */
+  const sealOld = () => { for (const [k, f] of SECRETS) { const v = read(k, null); if (v?.[f] && !isSealed(v[f])) write(k, hide(k, f, v)); } };
+  /** 存着、但这台服务器解不开的（换过服务器）：要重新填 */
+  const lostKeys = () => SECRETS.filter(([k, f]) => vault.lost(read(k, null)?.[f], `${k}.${f}`)).map((x) => x[2]);
   /** 内容翻译：{ en: { 原文: 译文 }, ja: …, 'zh-TW': … }。繁体平时自动转换，这里只放手动改过的 */
   const getTr = () => { const t = read('tr', {}); return Object.fromEntries(['zh-TW', 'en', 'ja'].map((l) => [l, { ...DEFAULT_TR[l], ...t[l] }])); };
   function saveTr(b) {
@@ -261,7 +272,7 @@ export function createSettings(db, posts) {
     if (m.from && !/^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/.test(m.from)) throw bad('发件地址不正确');
     if (m.on && !(m.host && m.from)) throw bad('开启前要填好服务器地址和发件地址');
     if (m.on && !m.siteUrl) throw bad('开启前要填网站地址，邮件里的链接要用');
-    write('mail', m);
+    write('mail', hide('mail', 'pass', m));
     return m;
   }
   /* ---------- 维护：整站换成维护页，后台照常 ---------- */
@@ -309,16 +320,25 @@ export function createSettings(db, posts) {
     write('backup', { ...s, from: ['every', 'at', 'dow', 'dom'].some((k) => s[k] !== old[k]) || !old.from ? Date.now() : old.from }); return getBackup(); // 只改留几份的，不打乱原来的时间
   }
   /* ---------- 自动翻译的接口。密钥只写不读 ---------- */
-  const getAuto = () => read('auto', DEFAULT_AUTO);
+  const getAuto = () => secret('auto', 'key', DEFAULT_AUTO);
   function saveAuto(b) {
     const old = getAuto(), kind = ['', 'deepl', 'openai'].includes(b.kind) ? b.kind : '', url = kind === 'openai' ? link(b.url, '接口地址').replace(/\/+$/, '') : '';
     const a = { kind, url, model: kind === 'openai' ? text(b.model, '模型名', 80, { required: true }) : '', key: b.key ? text(b.key, '密钥', 300) : old.kind === kind && old.url === url ? old.key : '', auto: b.auto !== false };
     if (kind === 'openai' && !url) throw bad('填接口地址');
     if (kind && !a.key) throw bad('填密钥');
-    write('auto', a);
+    write('auto', hide('auto', 'key', a));
     return a;
   }
+  /* ---------- 异地备份：Cloudflare R2。密钥只写不读 ---------- */
+  const getR2 = () => { const v = read('r2', DEFAULT_R2); return { ...v, secret: vault.open(v.secret, 'r2.secret'), code: vault.open(v.code, 'r2.code') }; };
+  const setR2 = (v) => { write('r2', hide('r2', 'code', hide('r2', 'secret', v))); return getR2(); };
+  function parseR2(b) {
+    const old = getR2(), r = { ...old, endpoint: link(b.endpoint, 'R2 地址', '', true).replace(/\/+$/, ''), bucket: text(b.bucket, '存储桶', 63, { required: true }), id: text(b.id, '访问密钥 ID', 128, { required: true }), secret: b.secret ? text(b.secret, '密钥', 200) : old.secret, keep: int(b.keep ?? old.keep, '保留天数', 3, 3650) };
+    if (!r.endpoint) throw bad('填 R2 的地址'); const u = new URL(r.endpoint); if (u.protocol !== 'https:' && !['127.0.0.1', 'localhost'].includes(u.hostname)) throw bad('R2 地址要用 https'); if (u.pathname !== '/') throw bad('R2 地址后面不要带存储桶的名字');
+    if (!/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/.test(r.bucket)) throw bad('存储桶的名字不正确'); if (!r.secret) throw bad('填密钥'); return r;
+  }
   return {
+    sealOld, lostKeys, getR2, setR2, parseR2,
     getPoster, savePoster, getPostTpl, savePostTpl, dropPostTpl, getBackup, saveBackup,
     getMaint, setMaint, getImg, saveImg, getTpl, saveTpl, getAuto, saveAuto,
     rev, getSite, getRules, getFollow, getMail, getTr, saveTr, mergeTr, autoTr, getPublic, saveSite, saveRules, saveFollow, saveMail, openQq,

@@ -27,16 +27,16 @@ try {
   db.close();
   const plan = { ...DEFAULT_BACKUP, ...set }, { keep } = plan;
   if (process.argv.includes('--auto') && !due(plan, all().map((d) => ({ at: timeOf(d), why: whyOf(d) })))) { console.log('还没到时间'); process.exit(0); }
-  mkdirSync(path.join(tmp, 'uploads'), { recursive: true });
+  for (const d of ['uploads', 'files']) mkdirSync(path.join(tmp, d), { recursive: true });
   if (url) { const c = await connect(url, pointer(data)); try { await dump(c, path.join(tmp, 'shop.db')); } finally { await c.end(); } } // MariaDB 也存成 SQLite 文件：一份就是一个文件，哪种装法都能恢复
   else { const d = new DatabaseSync(file); d.exec('PRAGMA busy_timeout=10000'); d.prepare('VACUUM INTO ?').run(path.join(tmp, 'shop.db')); d.close(); }
   const copy = new DatabaseSync(path.join(tmp, 'shop.db'), { readOnly: true }), sound = copy.prepare('PRAGMA quick_check').get().quick_check; copy.close();
   if (sound !== 'ok') throw new Error('存出来的这份没通过检查，旧的都留着：' + sound);
-  const up = path.join(data, 'uploads');
-  if (existsSync(up)) {
+  for (const d of ['uploads', 'files']) { // files 是合同、截图这些不公开的
+    const up = path.join(data, d); if (!existsSync(up)) continue;
     for (const f of readdirSync(up)) {
       if (f.startsWith('.')) continue;
-      const from = path.join(up, f), to = path.join(tmp, 'uploads', f);
+      const from = path.join(up, f), to = path.join(tmp, d, f);
       try { linkSync(from, to); } catch { try { copyFileSync(from, to); } catch (e) { if (e.code !== 'ENOENT') throw e; } } // 不同磁盘不能硬链接；刚好被删掉的图跳过
     }
   }

@@ -59,9 +59,11 @@ export function createLive({ catalog, shelf, deals, events, settings, posts, pub
     orderChanged(o, isNew = false) {
       keys.add(o.watchKey);
       keyTimer ||= setTimeout(() => { keyTimer = 0; pub.emit('order', { keys: [...keys] }); keys.clear(); }, 300); // 合并推送，刷改单也放大不了
-      adm.emit('order', { id: o.id, event: o.event?.id, isNew }); if (isNew) push.order(o);
+      adm.emit('order', { id: o.id, event: o.event?.id, isNew }); if (isNew) push.order(o); adm.emitSoon('erp', 1500);
       stockChanged();
     },
+    /** 经营后台动了货、动了钱：开着的页面跟着刷新。goods 表示网上能下的件数也变了 */
+    erpChanged(goods = false) { adm.emitSoon('erp', 400); if (goods) stockChanged(); },
     close() { auto.close(); clearTimeout(stockTimer); clearTimeout(keyTimer); },
   };
 }

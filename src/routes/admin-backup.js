@@ -7,7 +7,7 @@ import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { createGzip } from 'node:zlib';
 import { bad, HttpError, readBody, readJson } from '../lib/http.js';
-import { isUpload, work } from '../backup/job.js';
+import { DIRS, work } from '../backup/job.js';
 import { pack } from '../backup/tar.js';
 import { olds, READY } from '../backup/swap.js';
 import { due, nextAt, say, timeOf as when } from '../backup/plan.js';
@@ -48,8 +48,8 @@ export function adminBackupRoutes({ r, root, dataDir, backupDir, users, settings
     if (name && !(await stat(path.join(from, 'shop.db')).catch(() => null))) throw new HttpError(404, 'NOT_FOUND', '没有这份备份');
     packing = true;
     try {
-      const { version, ...n } = await work('snapshot', { file: path.join(from, 'shop.db'), out: tmp, url: name ? '' : dbUrl }), at = name ? when(name) : Date.now(), up = path.join(from, 'uploads');
-      const files = [['shop.db', tmp], ...(await readdir(up).catch(() => [])).filter(isUpload).map((f) => ['uploads/' + f, path.join(up, f)])];
+      const { version, ...n } = await work('snapshot', { file: path.join(from, 'shop.db'), out: tmp, url: name ? '' : dbUrl }), at = name ? when(name) : Date.now();
+      const files = [['shop.db', tmp]]; for (const [d, ok] of DIRS) for (const f of await readdir(path.join(from, d)).catch(() => [])) if (ok(f)) files.push([`${d}/${f}`, path.join(from, d, f)]);
       audit(req, '导出全部数据', `${n.orders} 笔订单、${n.products} 个商品`);
       const day = new Date(at + 288e5).toISOString().slice(0, 16).replace(/[-:]/g, '').replace('T', '-');
       res.writeHead(200, { 'Content-Type': 'application/gzip', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no', 'Content-Disposition': `attachment; filename="shop-data-${day}.tar.gz"` });
@@ -102,5 +102,10 @@ export function adminBackupRoutes({ r, root, dataDir, backupDir, users, settings
     return { ok: true };
   }, 'super');
 
-  return { auto, stop() { ended = true; clearTimeout(clock); } };
+  /** 从异地那份恢复：下载、解密、核对，后面的步骤和导入一样 */
+  function fromFar(req, r2, key) {
+    swapping(); if (got.step === 'check') throw new HttpError(409, 'BUSY', '正在核对，等一下'); got = { step: 'check' };
+    rm(box, { recursive: true, force: true }).then(() => mkdir(box, { recursive: true })).then(() => prepare(req, 'remotePull', { dir: dataDir, r2, key, out: READY(dataDir) }));
+  }
+  return { auto, fromFar, stop() { ended = true; clearTimeout(clock); } };
 }

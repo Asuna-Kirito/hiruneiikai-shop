@@ -332,3 +332,225 @@ CREATE TABLE IF NOT EXISTS folders (
   name       TEXT    NOT NULL,
   created_at INTEGER NOT NULL
 );
+
+-- ---------- 经营后台：29 张表。只加不改，旧版程序能在新库上照常跑；开关没打开时，都是空的 ----------
+-- 经营后台的每一次操作。一次点击一条，货和钱的流水都带着它。k 是防重号；撤销是另加一条 undo_of 指着它的，原来的不改不删
+CREATE TABLE IF NOT EXISTS ops (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, k TEXT NOT NULL, kind TEXT NOT NULL, ref_kind TEXT NOT NULL DEFAULT '', ref_id INTEGER NOT NULL DEFAULT 0,
+  event_id INTEGER NOT NULL DEFAULT 0, project_id INTEGER NOT NULL DEFAULT 0, channel TEXT NOT NULL DEFAULT '', day TEXT NOT NULL, at INTEGER NOT NULL,
+  made_at INTEGER NOT NULL, who TEXT NOT NULL DEFAULT '', undo_of INTEGER REFERENCES ops(id), note TEXT NOT NULL DEFAULT '', data TEXT NOT NULL DEFAULT '{}'
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_ops_k ON ops(k);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_ops_undo ON ops(undo_of);
+CREATE INDEX IF NOT EXISTS ix_ops_ref ON ops(ref_kind, ref_id, id);
+CREATE INDEX IF NOT EXISTS ix_ops_day ON ops(day, kind);
+-- 货品。sku_id 是网站上的哪个规格，0 = 网站上没有（纸袋、展架、没上架的）。owner_id 有值 = 帮别人卖的；legacy = 开账前的老货，成本没追
+CREATE TABLE IF NOT EXISTS wh_items (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT NOT NULL, name TEXT NOT NULL, spec TEXT NOT NULL DEFAULT '', sku_id INTEGER, kind TEXT NOT NULL DEFAULT 'goods',
+  image TEXT NOT NULL DEFAULT '', owner_id INTEGER NOT NULL DEFAULT 0, term_id INTEGER NOT NULL DEFAULT 0, project_id INTEGER NOT NULL DEFAULT 0,
+  work_id INTEGER NOT NULL DEFAULT 0, low INTEGER, box TEXT NOT NULL DEFAULT '', legacy INTEGER NOT NULL DEFAULT 0, off INTEGER NOT NULL DEFAULT 0,
+  note TEXT NOT NULL DEFAULT '', version INTEGER NOT NULL DEFAULT 1, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_items_code ON wh_items(code);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_items_sku ON wh_items(sku_id);
+CREATE INDEX IF NOT EXISTS ix_items_owner ON wh_items(owner_id);
+-- 套装、福袋：卖一份，减里面这几件
+CREATE TABLE IF NOT EXISTS wh_kits (
+  kit_id INTEGER NOT NULL REFERENCES wh_items(id), item_id INTEGER NOT NULL REFERENCES wh_items(id), qty INTEGER NOT NULL, PRIMARY KEY (kit_id, item_id)
+) WITHOUT ROWID;
+-- 货在哪：main 总仓、event 展会、consign 寄售点、factory 工厂、defect 次品区、lent 借出去、person 别人手里、other
+CREATE TABLE IF NOT EXISTS wh_places (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, kind TEXT NOT NULL, event_id INTEGER, person_id INTEGER NOT NULL DEFAULT 0, term_id INTEGER NOT NULL DEFAULT 0,
+  off INTEGER NOT NULL DEFAULT 0, note TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_places_event ON wh_places(event_id);
+-- 批次：每进一批货一条，成本各算各的。total 空 = 老货，成本不知道
+CREATE TABLE IF NOT EXISTS wh_lots (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, item_id INTEGER NOT NULL REFERENCES wh_items(id), op_id INTEGER NOT NULL REFERENCES ops(id), buy_id INTEGER NOT NULL DEFAULT 0,
+  no TEXT NOT NULL DEFAULT '', qty INTEGER NOT NULL, total INTEGER, day TEXT NOT NULL, created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_lots_item ON wh_lots(item_id, id);
+CREATE INDEX IF NOT EXISTS ix_lots_buy ON wh_lots(buy_id);
+-- 单据：in 入库，pack 装箱，move 调拨，out 送出报损，count 盘点，sale 手工记的卖出，close 收摊。改单 = 冲掉旧的、按新的再记一次，op_id 指着现在算数的那次
+CREATE TABLE IF NOT EXISTS wh_docs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, no TEXT NOT NULL, kind TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'draft', from_id INTEGER NOT NULL DEFAULT 0,
+  to_id INTEGER NOT NULL DEFAULT 0, person_id INTEGER NOT NULL DEFAULT 0, event_id INTEGER NOT NULL DEFAULT 0, project_id INTEGER NOT NULL DEFAULT 0,
+  op_id INTEGER NOT NULL DEFAULT 0, day TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', data TEXT NOT NULL DEFAULT '{}', who TEXT NOT NULL DEFAULT '',
+  version INTEGER NOT NULL DEFAULT 1, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_docs_no ON wh_docs(no);
+CREATE INDEX IF NOT EXISTS ix_docs_kind ON wh_docs(kind, id);
+CREATE INDEX IF NOT EXISTS ix_docs_event ON wh_docs(event_id, kind);
+-- 单据里的每一行。盘点的 qty 存的是差几件，不是改成几件
+CREATE TABLE IF NOT EXISTS wh_doc_lines (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, doc_id INTEGER NOT NULL REFERENCES wh_docs(id), item_id INTEGER NOT NULL REFERENCES wh_items(id), qty INTEGER NOT NULL, amount INTEGER,
+  seen INTEGER, reason TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS ix_doc_lines ON wh_doc_lines(doc_id, id);
+-- 货的流水，只加不改。cost 是这几件的成本合计（分），sales 是这几件卖了多少；lot_id 空 = 现场先卖了、还没对上是哪一批
+CREATE TABLE IF NOT EXISTS wh_moves (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, op_id INTEGER NOT NULL REFERENCES ops(id), item_id INTEGER NOT NULL REFERENCES wh_items(id), lot_id INTEGER REFERENCES wh_lots(id),
+  place_id INTEGER NOT NULL REFERENCES wh_places(id), qty INTEGER NOT NULL, cost INTEGER NOT NULL DEFAULT 0, sales INTEGER NOT NULL DEFAULT 0, reason TEXT NOT NULL,
+  event_id INTEGER NOT NULL DEFAULT 0, channel TEXT NOT NULL DEFAULT '', day TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_moves_sum ON wh_moves(item_id, place_id, lot_id, qty, cost);
+CREATE INDEX IF NOT EXISTS ix_moves_op ON wh_moves(op_id);
+CREATE INDEX IF NOT EXISTS ix_moves_day ON wh_moves(day, reason);
+CREATE INDEX IF NOT EXISTS ix_moves_lot ON wh_moves(lot_id, qty, cost);
+CREATE INDEX IF NOT EXISTS ix_moves_event ON wh_moves(event_id, item_id);
+-- 不同客户的价：whole 批发，consign 寄售，friend 朋友。零售价就是商品自己的价
+CREATE TABLE IF NOT EXISTS wh_prices (
+  item_id INTEGER NOT NULL REFERENCES wh_items(id), tier TEXT NOT NULL, price INTEGER NOT NULL, PRIMARY KEY (item_id, tier)
+) WITHOUT ROWID;
+-- 往来名册：工厂、画师、代卖方、寄售店、代摆的人、批发客户。kinds 用逗号隔开，一个人能有几种身份
+CREATE TABLE IF NOT EXISTS pj_people (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, kinds TEXT NOT NULL DEFAULT '', contact TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '',
+  off INTEGER NOT NULL DEFAULT 0, version INTEGER NOT NULL DEFAULT 1, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+);
+-- 企划。state：idea 想法、draft 约稿、sample 打样、mass 大货、done 完成、stop 停了。days 是自己花了几天
+CREATE TABLE IF NOT EXISTS pj_projects (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'idea', cover TEXT NOT NULL DEFAULT '', starts_on TEXT NOT NULL DEFAULT '',
+  due_on TEXT NOT NULL DEFAULT '', event_id INTEGER NOT NULL DEFAULT 0, days INTEGER NOT NULL DEFAULT 0, note TEXT NOT NULL DEFAULT '', data TEXT NOT NULL DEFAULT '{}',
+  version INTEGER NOT NULL DEFAULT 1, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_projects_state ON pj_projects(state, id);
+-- 企划里的每样制品。上架以后记着变成了哪件商品、哪个货品
+CREATE TABLE IF NOT EXISTS pj_works (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, project_id INTEGER NOT NULL REFERENCES pj_projects(id), name TEXT NOT NULL, spec TEXT NOT NULL DEFAULT '',
+  plan INTEGER NOT NULL DEFAULT 0, price INTEGER NOT NULL DEFAULT 0, image TEXT NOT NULL DEFAULT '', item_id INTEGER NOT NULL DEFAULT 0, product_id INTEGER NOT NULL DEFAULT 0,
+  state TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '', sort INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_works_project ON pj_works(project_id, sort, id);
+-- 订货单：draft 约稿，sample 打样，mass 大货。state：quote 报价、order 定了、part 到了一部分、done 到齐、void 作废。data 里是每样几件多少钱、付款计划、授权范围
+CREATE TABLE IF NOT EXISTS pj_buys (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, no TEXT NOT NULL, kind TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'quote', project_id INTEGER NOT NULL DEFAULT 0,
+  person_id INTEGER NOT NULL DEFAULT 0, title TEXT NOT NULL DEFAULT '', total INTEGER NOT NULL DEFAULT 0, ship INTEGER NOT NULL DEFAULT 0, due_on TEXT NOT NULL DEFAULT '',
+  until_on TEXT NOT NULL DEFAULT '', op_id INTEGER NOT NULL DEFAULT 0, note TEXT NOT NULL DEFAULT '', data TEXT NOT NULL DEFAULT '{}', version INTEGER NOT NULL DEFAULT 1,
+  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_buys_no ON pj_buys(no);
+CREATE INDEX IF NOT EXISTS ix_buys_project ON pj_buys(project_id, id);
+CREATE INDEX IF NOT EXISTS ix_buys_state ON pj_buys(state, kind);
+-- 待办
+CREATE TABLE IF NOT EXISTS pj_todos (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, due_on TEXT NOT NULL DEFAULT '', done_at INTEGER NOT NULL DEFAULT 0, project_id INTEGER NOT NULL DEFAULT 0,
+  event_id INTEGER NOT NULL DEFAULT 0, who TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_todos ON pj_todos(done_at, due_on);
+-- 账户：wechat alipay cash bank platform 各有多少钱；box 是某一场的现金盒；unsorted 是还没分收款方式的
+CREATE TABLE IF NOT EXISTS fin_accounts (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, kind TEXT NOT NULL, event_id INTEGER, off INTEGER NOT NULL DEFAULT 0, sort INTEGER NOT NULL DEFAULT 0,
+  note TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_accounts_event ON fin_accounts(event_id);
+-- 应收应付。in 别人欠我们，out 我们欠别人。欠多少从钱的流水里算，这里记的是和谁、哪天、来自哪张单
+CREATE TABLE IF NOT EXISTS fin_dues (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, dir TEXT NOT NULL, kind TEXT NOT NULL, person_id INTEGER NOT NULL DEFAULT 0, title TEXT NOT NULL DEFAULT '',
+  ref_kind TEXT NOT NULL DEFAULT '', ref_id INTEGER NOT NULL DEFAULT 0, event_id INTEGER NOT NULL DEFAULT 0, project_id INTEGER NOT NULL DEFAULT 0,
+  due_on TEXT NOT NULL DEFAULT '', closed INTEGER NOT NULL DEFAULT 0, op_id INTEGER NOT NULL DEFAULT 0, note TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_dues_ref ON fin_dues(ref_kind, ref_id, closed);
+CREATE INDEX IF NOT EXISTS ix_dues_person ON fin_dues(person_id, closed);
+CREATE INDEX IF NOT EXISTS ix_dues_on ON fin_dues(closed, due_on);
+-- 钱的流水，只加不改。account_id 有值 = 账户里真的多了少了；due_id 有值 = 欠款多了少了；cat 是分类
+CREATE TABLE IF NOT EXISTS fin_moves (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, op_id INTEGER NOT NULL REFERENCES ops(id), account_id INTEGER REFERENCES fin_accounts(id), due_id INTEGER REFERENCES fin_dues(id),
+  amount INTEGER NOT NULL, cat TEXT NOT NULL, event_id INTEGER NOT NULL DEFAULT 0, project_id INTEGER NOT NULL DEFAULT 0, channel TEXT NOT NULL DEFAULT '', day TEXT NOT NULL,
+  note TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS ix_fin_account ON fin_moves(account_id, amount);
+CREATE INDEX IF NOT EXISTS ix_fin_due ON fin_moves(due_id, amount);
+CREATE INDEX IF NOT EXISTS ix_fin_op ON fin_moves(op_id);
+CREATE INDEX IF NOT EXISTS ix_fin_day ON fin_moves(day, cat, amount);
+CREATE INDEX IF NOT EXISTS ix_fin_event ON fin_moves(event_id, cat, amount);
+CREATE INDEX IF NOT EXISTS ix_fin_project ON fin_moves(project_id, cat, amount);
+-- 微信、支付宝导出来的账单，一笔一行。不存对方是谁
+CREATE TABLE IF NOT EXISTS fin_bills (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, batch_id INTEGER NOT NULL, source TEXT NOT NULL, no TEXT NOT NULL, at INTEGER NOT NULL, amount INTEGER NOT NULL,
+  kind TEXT NOT NULL DEFAULT '', state TEXT NOT NULL DEFAULT '', ref_kind TEXT NOT NULL DEFAULT '', ref_id INTEGER NOT NULL DEFAULT 0, event_id INTEGER NOT NULL DEFAULT 0,
+  note TEXT NOT NULL DEFAULT ''
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_bills ON fin_bills(source, no);
+CREATE INDEX IF NOT EXISTS ix_bills_at ON fin_bills(source, at);
+CREATE INDEX IF NOT EXISTS ix_bills_batch ON fin_bills(batch_id);
+-- 预算：打算花多少
+CREATE TABLE IF NOT EXISTS fin_budgets (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, ref_kind TEXT NOT NULL, ref_id INTEGER NOT NULL, cat TEXT NOT NULL, amount INTEGER NOT NULL, updated_at INTEGER NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_budgets ON fin_budgets(ref_kind, ref_id, cat);
+-- 网店里的商品对应我们的哪个货品，对过一次以后记住
+CREATE TABLE IF NOT EXISTS ch_maps (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, channel TEXT NOT NULL, k TEXT NOT NULL, name TEXT NOT NULL, spec TEXT NOT NULL DEFAULT '', item_id INTEGER NOT NULL DEFAULT 0,
+  qty INTEGER NOT NULL DEFAULT 1, skip INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_maps ON ch_maps(channel, k);
+-- 导入的每一张表
+CREATE TABLE IF NOT EXISTS ch_batches (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, channel TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'order', name TEXT NOT NULL DEFAULT '', rows_n INTEGER NOT NULL DEFAULT 0,
+  added INTEGER NOT NULL DEFAULT 0, changed INTEGER NOT NULL DEFAULT 0, state TEXT NOT NULL DEFAULT 'done', who TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_batches ON ch_batches(channel, id);
+-- 网店的订单。不存买家的名字、电话、地址
+CREATE TABLE IF NOT EXISTS ch_orders (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, channel TEXT NOT NULL, no TEXT NOT NULL, state TEXT NOT NULL, paid INTEGER NOT NULL DEFAULT 0, refund INTEGER NOT NULL DEFAULT 0,
+  ship INTEGER NOT NULL DEFAULT 0, fee INTEGER NOT NULL DEFAULT 0, day TEXT NOT NULL, at INTEGER NOT NULL, batch_id INTEGER NOT NULL DEFAULT 0,
+  op_id INTEGER NOT NULL DEFAULT 0, track TEXT NOT NULL DEFAULT '', sent_at INTEGER NOT NULL DEFAULT 0, hash TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '',
+  updated_at INTEGER NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_ch_orders ON ch_orders(channel, no);
+CREATE INDEX IF NOT EXISTS ix_ch_state ON ch_orders(state, sent_at, id);
+CREATE INDEX IF NOT EXISTS ix_ch_batch ON ch_orders(batch_id);
+-- 网店订单里的每一行
+CREATE TABLE IF NOT EXISTS ch_lines (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, order_id INTEGER NOT NULL REFERENCES ch_orders(id), line_no INTEGER NOT NULL, map_id INTEGER NOT NULL DEFAULT 0, name TEXT NOT NULL,
+  spec TEXT NOT NULL DEFAULT '', qty INTEGER NOT NULL, amount INTEGER NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_ch_lines ON ch_lines(order_id, line_no);
+CREATE INDEX IF NOT EXISTS ix_ch_map ON ch_lines(map_id);
+-- 约定：agent 代卖、consign 寄售、helper 代摆、direct 厂家直发、royalty 按销量分成、joint 合摊、partner 合伙。mode rate = 抽百分之几（万分比），each = 每件几分，day = 按天
+CREATE TABLE IF NOT EXISTS st_terms (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, person_id INTEGER NOT NULL REFERENCES pj_people(id), kind TEXT NOT NULL, title TEXT NOT NULL DEFAULT '',
+  mode TEXT NOT NULL DEFAULT 'rate', value INTEGER NOT NULL DEFAULT 0, base INTEGER NOT NULL DEFAULT 0, event_id INTEGER NOT NULL DEFAULT 0,
+  project_id INTEGER NOT NULL DEFAULT 0, item_id INTEGER NOT NULL DEFAULT 0, cycle INTEGER NOT NULL DEFAULT 0, data TEXT NOT NULL DEFAULT '{}', off INTEGER NOT NULL DEFAULT 0,
+  note TEXT NOT NULL DEFAULT '', version INTEGER NOT NULL DEFAULT 1, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_terms ON st_terms(kind, off);
+CREATE INDEX IF NOT EXISTS ix_terms_event ON st_terms(event_id);
+-- 结算单。total 正 = 对方该给我们，负 = 我们该给对方
+CREATE TABLE IF NOT EXISTS st_sheets (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, no TEXT NOT NULL, person_id INTEGER NOT NULL REFERENCES pj_people(id), term_id INTEGER NOT NULL DEFAULT 0, kind TEXT NOT NULL,
+  due_id INTEGER NOT NULL DEFAULT 0, event_id INTEGER NOT NULL DEFAULT 0, project_id INTEGER NOT NULL DEFAULT 0, from_day TEXT NOT NULL DEFAULT '',
+  to_day TEXT NOT NULL DEFAULT '', state TEXT NOT NULL DEFAULT 'open', total INTEGER NOT NULL DEFAULT 0, op_id INTEGER NOT NULL DEFAULT 0, data TEXT NOT NULL DEFAULT '{}',
+  who TEXT NOT NULL DEFAULT '', version INTEGER NOT NULL DEFAULT 1, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_sheets_no ON st_sheets(no);
+CREATE INDEX IF NOT EXISTS ix_sheets ON st_sheets(state, id);
+-- 结算单的每一行
+CREATE TABLE IF NOT EXISTS st_lines (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, sheet_id INTEGER NOT NULL REFERENCES st_sheets(id), item_id INTEGER NOT NULL DEFAULT 0, name TEXT NOT NULL,
+  brought INTEGER NOT NULL DEFAULT 0, sold INTEGER NOT NULL DEFAULT 0, back INTEGER NOT NULL DEFAULT 0, gross INTEGER NOT NULL DEFAULT 0, fee INTEGER NOT NULL DEFAULT 0,
+  amount INTEGER NOT NULL DEFAULT 0, note TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS ix_st_lines ON st_lines(sheet_id, id);
+-- 售后：refund 退款，back 退货，swap 换货，resend 补寄，claim 快递赔款
+CREATE TABLE IF NOT EXISTS af_refunds (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, no TEXT NOT NULL, kind TEXT NOT NULL, ref_kind TEXT NOT NULL DEFAULT '', ref_id INTEGER NOT NULL DEFAULT 0,
+  ref_no TEXT NOT NULL DEFAULT '', event_id INTEGER NOT NULL DEFAULT 0, channel TEXT NOT NULL DEFAULT '', amount INTEGER NOT NULL DEFAULT 0,
+  account_id INTEGER NOT NULL DEFAULT 0, op_id INTEGER NOT NULL DEFAULT 0, state TEXT NOT NULL DEFAULT 'done', day TEXT NOT NULL, note TEXT NOT NULL DEFAULT '',
+  who TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_refunds_no ON af_refunds(no);
+CREATE INDEX IF NOT EXISTS ix_refunds_ref ON af_refunds(ref_kind, ref_id);
+-- 售后里的每一行。qty 正 = 顾客还回来，负 = 又寄出去
+CREATE TABLE IF NOT EXISTS af_lines (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, refund_id INTEGER NOT NULL REFERENCES af_refunds(id), item_id INTEGER NOT NULL REFERENCES wh_items(id), qty INTEGER NOT NULL,
+  place_id INTEGER NOT NULL DEFAULT 0, amount INTEGER NOT NULL DEFAULT 0, note TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS ix_af_lines ON af_lines(refund_id, id);
+-- 合同、报价、付款截图挂在哪张单上。文件在 data/files，登录才能看
+CREATE TABLE IF NOT EXISTS att_files (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, ref_kind TEXT NOT NULL, ref_id INTEGER NOT NULL, file TEXT NOT NULL, original TEXT NOT NULL DEFAULT '', size INTEGER NOT NULL,
+  tag TEXT NOT NULL DEFAULT '', who TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_files_ref ON att_files(ref_kind, ref_id);
+CREATE INDEX IF NOT EXISTS ix_files_file ON att_files(file);

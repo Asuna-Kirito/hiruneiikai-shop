@@ -4,7 +4,7 @@ import path from 'node:path';
 
 // db.json：用 MariaDB 时，写着现在用哪个库
 // 先挪 wal 再挪库：库已经挪走，就说明 wal 也处理过了
-const PARTS = ['shop.db-wal', 'shop.db-shm', 'shop.db', 'db.json', 'uploads'], note = (dir) => path.join(dir, '.restore', 'swap.json');
+const PARTS = ['shop.db-wal', 'shop.db-shm', 'shop.db', 'db.json', 'uploads', 'files'], note = (dir) => path.join(dir, '.restore', 'swap.json');
 export const READY = (dir) => path.join(dir, '.restore', 'new');
 /** 恢复之前的那份数据，最多留一份 */
 export const olds = (dir) => readdirSync(dir).filter((d) => /^before-\d+$/.test(d)).sort();
@@ -26,7 +26,7 @@ export function rollback(dir) {
   const old = path.join(dir, path.basename(n.keep));
   if (existsSync(old)) {
     if (['shop.db', 'db.json'].some((p) => existsSync(path.join(old, p)))) for (const p of PARTS.slice(0, 4)) rmSync(path.join(dir, p), { force: true }); // 现在的库是新数据的，不能留着配旧库
-    for (const p of ['shop.db', 'db.json', 'shop.db-shm', 'shop.db-wal', 'uploads']) if (existsSync(path.join(old, p))) { rmSync(path.join(dir, p), { recursive: true, force: true }); renameSync(path.join(old, p), path.join(dir, p)); }
+    for (const p of ['shop.db', 'db.json', 'shop.db-shm', 'shop.db-wal', 'uploads', 'files']) if (existsSync(path.join(old, p))) { rmSync(path.join(dir, p), { recursive: true, force: true }); renameSync(path.join(old, p), path.join(dir, p)); }
     rmSync(old, { recursive: true, force: true });
   }
   rmSync(path.join(dir, '.restore'), { recursive: true, force: true });

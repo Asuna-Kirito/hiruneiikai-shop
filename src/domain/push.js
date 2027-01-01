@@ -7,7 +7,7 @@ const DAY = 864e5, GAP = 15000, LANES = 20;
 /** 登录七天就过期，提醒多留一阵，不然预售期间会不声不响地断掉 */
 export const PUSH_DAYS = 60;
 export function createPush({ db, settings, faults, fetcher = (...a) => fetch(...a), gap = GAP, retry = 5000 }) {
-  let keys = null, stamp = null; const waiting = new Map(), timers = new Set(); let closed = false;
+  let keys = null, stamp = null, from = 'https://example.com'; const waiting = new Map(), timers = new Set(); let closed = false;
   function ready() {
     if (keys) return keys;
     db.run('INSERT OR IGNORE INTO meta(k,v) VALUES(?,?)', 'push', JSON.stringify(newKeys())); keys = JSON.parse(db.get("SELECT v FROM meta WHERE k='push'").v); stamp = signer(keys); return keys;
@@ -29,7 +29,7 @@ export function createPush({ db, settings, faults, fetcher = (...a) => fetch(...
     const url = pushUrl(p.endpoint); if (!url || closed) return false;
     let status = 0;
     try {
-      const site = settings.getMail().siteUrl, host = db.get("SELECT v FROM meta WHERE k='host'")?.v, sub = /^https:/.test(site) ? new URL(site).origin : `https://${host || 'example.com'}`; // 推送服务要求写明是哪个网站发的
+      let sub = from; try { const site = settings.getMail().siteUrl, host = db.get("SELECT v FROM meta WHERE k='host'")?.v; sub = from = /^https:/.test(site) ? new URL(site).origin : `https://${host || 'example.com'}`; } catch { /* 数据库出了故障，正要推的就是这个：用上次记着的 */ } // 推送服务要求写明是哪个网站发的
       const r = await fetcher(url.href, { method: 'POST', redirect: 'error', signal: AbortSignal.timeout(10000), headers: { Authorization: stamp(url.origin, sub), 'Content-Encoding': 'aes128gcm', 'Content-Type': 'application/octet-stream', TTL: '3600', Urgency: 'high' }, body: seal(JSON.stringify(body), p) });
       status = r.status; r.body?.cancel?.().catch?.(() => {});
     } catch { /* 连不上：下面再试一次 */ }
@@ -45,7 +45,20 @@ export function createPush({ db, settings, faults, fetcher = (...a) => fetch(...
     const { n, sum, qty, name } = w; Object.assign(w, { n: 0, sum: 0, qty: 0 }); later(() => flush(event), gap);
     try { const l = whoFor(event); if (l.length) send(l, { title: n > 1 ? `${n} 笔新订单` : '新订单', body: `${name ? name + '　' : ''}${qty} 件　¥${(sum / 100).toFixed(2).replace(/\.00$/, '')}`, tag: 'order-' + event }).catch(() => {}); } catch { /* 数据库正好在重启：少一条提醒，不能影响下单 */ }
   }
+  /* ---------- 出故障：只推给超级管理员。同一件事没好之前，一天最多推一次 ---------- */
+  const told = new Map(); let bosses = []; // 数据库写不进、读不出时也要推得出去，所以平时先记下推给谁
+  const BOSS = (now) => db.all(`SELECT p.* ${LIVE} AND u.role='super'`, now, now - PUSH_DAYS * DAY);
+  const saidAt = (key) => { if (told.has(key)) return told.get(key); try { return Number(db.get('SELECT v FROM meta WHERE k=?', 'alert:' + key)?.v) || 0; } catch { return 0; } };
   return {
+    /** 每半分钟顺手更新一次名单 */
+    bosses() { bosses = BOSS(Date.now()); if (bosses.length) ready(); },
+    alert(key, title, body = '') {
+      const now = Date.now(); if (closed || now - saidAt(key) < DAY) return false; told.set(key, now);
+      try { db.run('INSERT INTO meta(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v', 'alert:' + key, String(now)); } catch { /* 写不进也要推 */ }
+      let l = bosses; try { l = BOSS(now); } catch { /* 读不出就用记着的名单 */ } if (l.length) send(l, { title, body: String(body).slice(0, 120), tag: 'alert-' + key }).catch(() => {}); return true;
+    },
+    /** 好了：下次再坏，马上推 */
+    calm(key) { if (!saidAt(key)) return; told.set(key, 0); try { db.run('DELETE FROM meta WHERE k=?', 'alert:' + key); } catch { /* 下次再清 */ } },
     key: () => ready().pub, has, save, drop,
     /** 第一笔马上推；接着 15 秒里的合成一条，抢购时手机不会响个不停。不带取件码、邮箱：锁屏上谁都看得见 */
     order(o) {

@@ -9,7 +9,8 @@ import { openSqlite, SCHEMA } from './sqlite.js';
 
 const DDL = readFileSync(new URL('./schema.maria.sql', import.meta.url), 'utf8');
 /** 先搬被引用的表 */
-export const TABLES = ['products', 'skus', 'events', 'event_skus', 'orders', 'order_items', 'order_log', 'coupon_uses', 'round_offs', 'costs', 'spends', 'day_books', 'posts', 'config', 'meta', 'users', 'user_events', 'sessions', 'pushes', 'tokens', 'outbox', 'feedback', 'replies', 'audit', 'faults', 'bans', 'vitals', 'media', 'folders'];
+export const TABLES = ['products', 'skus', 'events', 'event_skus', 'orders', 'order_items', 'order_log', 'coupon_uses', 'round_offs', 'costs', 'spends', 'day_books', 'posts', 'config', 'meta', 'users', 'user_events', 'sessions', 'pushes', 'tokens', 'outbox', 'feedback', 'replies', 'audit', 'faults', 'bans', 'vitals', 'media', 'folders',
+  'ops', 'wh_items', 'wh_kits', 'wh_places', 'wh_lots', 'wh_docs', 'wh_doc_lines', 'wh_moves', 'wh_prices', 'pj_people', 'pj_projects', 'pj_works', 'pj_buys', 'pj_todos', 'fin_accounts', 'fin_dues', 'fin_moves', 'fin_bills', 'fin_budgets', 'ch_maps', 'ch_batches', 'ch_orders', 'ch_lines', 'st_terms', 'st_sheets', 'st_lines', 'af_refunds', 'af_lines', 'att_files'];
 const MODE = "SET SESSION sql_mode='STRICT_ALL_TABLES,NO_BACKSLASH_ESCAPES,PIPES_AS_CONCAT,SIMULTANEOUS_ASSIGNMENT,NO_ENGINE_SUBSTITUTION,ERROR_FOR_DIVISION_BY_ZERO', time_zone='+00:00', wait_timeout=31536000, net_read_timeout=600, net_write_timeout=600";
 export async function connect(url, database) {
   const { createConnection } = await import('../vendor/mariadb.js'), u = new URL(url);

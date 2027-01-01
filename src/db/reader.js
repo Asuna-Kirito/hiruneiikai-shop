@@ -5,12 +5,13 @@ import { fileURLToPath } from 'node:url';
 import { openReader } from './index.js';
 import { createOrders } from '../domain/orders.js';
 import { createOrderQuery } from '../domain/order-query.js';
+import { createReport } from '../erp/report.js';
 import { HttpError } from '../lib/http.js';
 
 if (!isMainThread && workerData?.reader) {
   const db = openReader(workerData.reader, workerData.url);
   const rules = () => ({ expireHours: 168, ...JSON.parse(db.get("SELECT data FROM config WHERE k='rules'")?.data || '{}') });
-  const jobs = createOrderQuery(db, createOrders(db, null, { rules }).view);
+  const jobs = createOrderQuery(db, createOrders(db, null, { rules }).view), erp = createReport(db); jobs.erp = ({ job, arg }) => erp[job](arg || {});
   parentPort.on('message', ({ id, job, arg }) => {
     try { parentPort.postMessage({ id, out: jobs[job](arg) }); } catch (e) { parentPort.postMessage({ id, err: String(e?.stack || e) }); }
   });
@@ -42,8 +43,8 @@ export function createReader(file, onFault = () => {}, url = '') {
       if (!worker) start();
       return new Promise((ok, no) => {
         const id = ++seq;
-        // 单个查询最多 20 秒，超时就换一个新线程，不会一直占着
-        const timer = setTimeout(() => { wait.delete(id); no(new HttpError(503, 'BUSY', '查询超时，缩小范围再试')); onFault(new Error('查询超时 ' + job)); worker?.terminate(); }, 20000);
+        /* 大表格、全套对账给一分钟 */ // 单个查询最多 20 秒，超时就换一个新线程，不会一直占着
+        const timer = setTimeout(() => { wait.delete(id); no(new HttpError(503, 'BUSY', '查询超时，缩小范围再试')); onFault(new Error('查询超时 ' + job)); worker?.terminate(); }, job === 'erp' && ['check', 'sheet', 'book'].includes(arg?.job) ? 60000 : 20000);
         wait.set(id, { ok, no, timer });
         worker.postMessage({ id, job, arg });
       });

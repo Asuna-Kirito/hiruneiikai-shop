@@ -15,6 +15,7 @@ export function sniffImage(b) {
 }
 
 export function createMedia(db, dir, settings, posts, folders) {
+  let erpUses = () => ''; // 经营后台的货品、企划有没有在用，由 app.js 接上
   mkdirSync(dir, { recursive: true });
   const exists = (name) => !!db.get('SELECT 1 FROM media WHERE name=?', name);
   /** 先写临时文件再改名：写到一半断电或磁盘满，不会留下半张图 */
@@ -23,7 +24,7 @@ export function createMedia(db, dir, settings, posts, folders) {
     try { await writeFile(tmp, buf); await rename(tmp, path.join(dir, name)); } catch (e) { await rm(tmp, { force: true }); throw e; }
   }
   return {
-    dir,
+    dir, link(fn) { erpUses = fn; },
     async add(buf, original, folder = 0) {
       if (folder) folders.must(folder);
       const ext = sniffImage(buf);
@@ -67,6 +68,7 @@ export function createMedia(db, dir, settings, posts, folders) {
         const p = db.get("SELECT p.name FROM products p WHERE p.status<>'deleted' AND (instr(p.images, ?) OR EXISTS (SELECT 1 FROM skus k WHERE k.product_id=p.id AND k.deleted=0 AND k.image=?)) LIMIT 1", url, url);
         throw new HttpError(409, 'IN_USE', p ? `商品「${p.name}」正在用` : posts.uses(url) ? '有公告正在用' : '主页或设置里正在用');
       }
+      const mine = erpUses(url); if (mine) throw new HttpError(409, 'IN_USE', mine);
       db.run('DELETE FROM media WHERE name=?', name);
       await Promise.all([name, name + '.thumb', name + '.xs', name + '.mid'].map((f) => rm(path.join(dir, f), { force: true })));
     },

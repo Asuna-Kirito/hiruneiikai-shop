@@ -47,6 +47,13 @@ import { createTally } from './domain/diag.js';
 import { adminSiteRoutes } from './routes/admin-site.js';
 import { adminBackupRoutes } from './routes/admin-backup.js';
 import { adminUpdateRoutes } from './routes/admin-update.js';
+import { manageFieldRoutes } from './routes/manage-field.js';
+import { manageStockRoutes } from './routes/manage-stock.js';
+import { manageMoneyRoutes } from './routes/manage-money.js';
+import { manageSystemRoutes } from './routes/manage-system.js';
+import { createErp } from './erp/index.js';
+import { createVault } from './lib/vault.js';
+import { createFar } from './backup/far.js';
 import { olds } from './backup/swap.js';
 import { work } from './backup/job.js';
 import { CDN_PATH, createPages } from './routes/pages.js';
@@ -72,12 +79,12 @@ export function createApp(opts) {
   const dbFile = path.join(dataDir, 'shop.db'), db = openDb(dbFile, opts.dbUrl); // 给了 dbUrl 就用 MariaDB，没给用这个 SQLite 文件
   try { return assemble(opts, db, dbFile); } catch (e) { db.close(); throw e; }
 }
-function assemble({ dataDir, adminUser = 'admin', adminPassword, trustProxy = false, withSeed = true, orderOptions, mailOptions, imgHost = '', fetcher, forceChange = true, backupDir = path.join(root, 'backups'), autoBackup = false, onSwap = null, pushOptions, dbUrl = '', artFile = '', guard: guardOn = true, updateDir = '/var/lib/shop-update' }, db, dbFile) {
+function assemble({ dataDir, adminUser = 'admin', adminPassword, trustProxy = false, withSeed = true, orderOptions, mailOptions, imgHost = '', fetcher, forceChange = true, backupDir = path.join(root, 'backups'), autoBackup = false, onSwap = null, pushOptions, dbUrl = '', artFile = '', guard: guardOn = true, updateDir = '/var/lib/shop-update', farRate }, db, dbFile) {
   db.run('INSERT OR IGNORE INTO meta(k,v) VALUES(?,?)', 'salt', randomBytes(16).toString('hex'));
   const salt = db.get("SELECT v FROM meta WHERE k='salt'").v; // 盐只在本机数据库里
 
   const limiter = new Limiter(), pub = new Hub(), adm = new Hub(100);
-  const posts = createPosts(db), settings = createSettings(db, posts), events = createEvents(db), shelf = createShelf(db), deals = createDeals(db), catalog = createCatalog(db, events, shelf, deals);
+  const posts = createPosts(db), vault = createVault(dataDir), settings = createSettings(db, posts, vault), events = createEvents(db), shelf = createShelf(db), deals = createDeals(db), catalog = createCatalog(db, events, shelf, deals);
   const orders = createOrders(db, events, { rules: settings.getRules, deals, ...orderOptions });
   const users = createUsers(db, { envUser: adminUser, envPassword: adminPassword, limiter, salt, forceChange });
   const folders = createFolders(db), media = createMedia(db, path.join(dataDir, 'uploads'), settings, posts, folders), feedback = createFeedback(db), faults = createFaults(db), mailer = createMailer(db, settings, { ...mailOptions, onFault: (m) => faults.add('邮件发不出去', m) });
@@ -88,6 +95,10 @@ function assemble({ dataDir, adminUser = 'admin', adminPassword, trustProxy = fa
   placeArt(db, settings, dataDir, artFile);
   const reader = createReader(dbFile, (e) => faults.add('统计出错', e.message), dbUrl); // 后台的重查询都走独立线程
   const books = createBooks(db, { reader, keepDays: () => settings.getRules().keepDays });
+  const erp = createErp({ db, dataDir, orders, deals, catalog, posts, reader, faults, push }), far = createFar({ db, settings, dataDir, dbUrl, push, faults, rate: farRate }); media.link(erp.uses);
+  // 出故障推给超级管理员。同一件事没好之前一天最多推一次
+  const ALERTS = { 自动备份失败: 'backup', 备份失败: 'backup', 异地备份失败: 'r2', 异地备份试恢复没通过: 'r2try', 磁盘快满了: 'disk', 数据库写不进去: 'db', 数据库体检没通过: 'verify', 对账没对上: 'check' };
+  faults.on((kind, detail) => { if (Object.hasOwn(ALERTS, kind)) push.alert(ALERTS[kind], kind, detail); });
   const live = createLive({ catalog, shelf, deals, events, settings, posts, pub, adm, push, fetcher });
 
   const secure = (req) => trustProxy && req.headers['x-forwarded-proto'] === 'https';
@@ -107,10 +118,11 @@ function assemble({ dataDir, adminUser = 'admin', adminPassword, trustProxy = fa
   db.run("INSERT INTO meta(k,v) VALUES('alive','1') ON CONFLICT(k) DO UPDATE SET v='1'");
 
   const r = new Router();
-  const ctx = { r, db, dataDir, root, limiter, pub, adm, settings, events, catalog, shelf, deals, books, posts, orders, users, media, folders, feedback, notify, push, mailer, reader, live, secure, ipTag, audit, faults, vitals, health, about: createAbout(root, db), imgHost, peeking, backupDir, onSwap, dbUrl, guard, autoBackup };
+  const ctx = { r, db, dataDir, root, limiter, pub, adm, settings, events, catalog, shelf, deals, books, posts, orders, users, media, folders, feedback, notify, push, mailer, reader, live, secure, ipTag, audit, faults, vitals, health, about: createAbout(root, db), imgHost, peeking, backupDir, onSwap, dbUrl, guard, autoBackup, erp, far, costs: books.costs };
   for (const routes of [publicRoutes, accountRoutes, adminOrderRoutes, adminGoodsRoutes, adminBookRoutes, adminPostRoutes, adminSiteRoutes]) routes(ctx);
   const tally = createTally(); diagRoutes({ ...ctx, tally, update: adminUpdateRoutes({ ...ctx, updateDir, fetcher }) });
-  const backups = adminBackupRoutes(ctx);
+  const backups = adminBackupRoutes(ctx); for (const routes of [manageFieldRoutes, manageStockRoutes, manageMoneyRoutes, manageSystemRoutes]) routes({ ...ctx, backups });
+  for (const n of settings.lostKeys()) faults.add('换了服务器，密钥要重新填', n);
   const servePage = createPages(ctx);
 
   const clientIp = (req) => ipKey((trustProxy && String(req.headers['x-forwarded-for'] || '').split(',').pop().trim()) || req.socket.remoteAddress);
@@ -176,7 +188,7 @@ function assemble({ dataDir, adminUser = 'admin', adminPassword, trustProxy = fa
   /** 真的写一次库：磁盘满、文件只读、数据库损坏都会在这里暴露，/healthz 随之变 503 */
   const beat = () => {
     try { const d = freeSpace(dataDir); health.low = d < LOW; } catch { /* 看不到剩多少，不当成故障 */ }
-    try { db.run("INSERT INTO meta(k,v) VALUES('beat',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", String(Date.now())); health.ok = true; if (settings.resumeDue()) { live.siteChanged(); audit({}, '开始接单', '到点自动恢复'); } faults.flush(); guard.flush(); plan(); /* 服务器校过时间，定时上架也跟着重新算 */ } catch (e) {
+    try { db.run("INSERT INTO meta(k,v) VALUES('beat',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", String(Date.now())); health.ok = true; if (settings.resumeDue()) { live.siteChanged(); audit({}, '开始接单', '到点自动恢复'); } faults.flush(); guard.flush(); push.bosses(); push.calm('db'); if (!health.low) push.calm('disk'); plan(); /* 服务器校过时间，定时上架也跟着重新算 */ } catch (e) {
       if (health.ok) { console.error('自检失败', e); faults.add('数据库写不进去', e.message); }
       health.ok = false;
     }
@@ -184,6 +196,8 @@ function assemble({ dataDir, adminUser = 'admin', adminPassword, trustProxy = fa
   beat();
   async function maintain() {
     try {
+      settings.sealOld(); // 以前存成明文的密码、密钥，换成加密的
+      await erp.tick(); if (closed) return;
       await books.close(); // 过了零点，把前一天结成日报。要在清理旧订单之前
       for (let done; (done = orders.expire()).length;) { done.forEach((o) => live.orderChanged(o)); await new Promise(setImmediate); }
       const before = Date.now() - settings.getRules().keepDays * 864e5;
@@ -199,7 +213,7 @@ function assemble({ dataDir, adminUser = 'admin', adminPassword, trustProxy = fa
       feedback.purge(before);
       users.sweep();
       vitals.sample();
-      if (autoBackup && !closed) await backups.auto();
+      if (autoBackup && !closed) await backups.auto(); if (!closed) await far.tick();
       const seen = Number(db.get("SELECT v FROM meta WHERE k='checked'")?.v || 0);
       if (!closed && Date.now() - seen > (health.check === 'ok' ? 7 * 864e5 : 36e5)) { // 每周一次；上次没通过、没做完的，每小时再查，修好了 /healthz 才能跟着恢复
         const r = await work('verify', { file: dbFile, url: dbUrl }).catch((e) => ({ result: (BROKEN.test(e.message) ? '' : UNDONE) + e.message }));
@@ -246,7 +260,7 @@ function assemble({ dataDir, adminUser = 'admin', adminPassword, trustProxy = fa
   return {
     server, db, maintain, beat, mailer, faults, note: (action, detail) => audit({}, action, detail),
     close: () => ending ||= new Promise((ok) => {
-      closed = true; timers.forEach(clearInterval); clearTimeout(dueTimer); live.close(); push.close(); badIps.close(); backups.stop(); lag.disable(); pub.close(); adm.close(); limiter.close();
+      closed = true; timers.forEach(clearInterval); clearTimeout(dueTimer); live.close(); push.close(); far.close(); badIps.close(); backups.stop(); lag.disable(); pub.close(); adm.close(); limiter.close();
       server.close(async () => { await mailer.close(); await reader.close(); guard.close(); db.run("UPDATE meta SET v='0' WHERE k='alive'"); db.close(); ok(); });
       server.closeAllConnections();
     }),

@@ -34,8 +34,8 @@ export function createBooks(db, { reader, keepDays = () => 1095 }) {
     if (typeof b.income !== 'boolean') throw bad('选一下是支出还是收入'); if (!s.from || !s.to) throw bad('填一下算在哪天'); if (s.to < s.from) throw bad('结束日期要晚于开始日期'); if (at(s.to) - at(s.from) > 365 * DAY) throw bad('最多摊一年');
     if (s.event && !db.get('SELECT 1 FROM events WHERE id=?', s.event)) throw bad('这场展会已经不存在'); const v = [s.name, s.amount, b.income ? 1 : 0, s.event, s.from, s.to, s.note, Date.now()];
     if (b.id) { if (!isId(b.id) || !db.run('UPDATE spends SET name=?,amount=?,income=?,event_id=?,from_day=?,to_day=?,note=?,updated_at=? WHERE id=?', ...v, b.id).changes) throw bad('这一笔已经被删掉了'); }
-    else { if (db.get('SELECT COUNT(*) n FROM spends').n >= 5000) throw bad('记得太多了，先删掉一些旧的'); db.run('INSERT INTO spends(name,amount,income,event_id,from_day,to_day,note,updated_at) VALUES(?,?,?,?,?,?,?,?)', ...v); }
-    return s;
+    else { if (db.get('SELECT COUNT(*) n FROM spends').n >= 5000) throw bad('记得太多了，先删掉一些旧的'); b.id = Number(db.run('INSERT INTO spends(name,amount,income,event_id,from_day,to_day,note,updated_at) VALUES(?,?,?,?,?,?,?,?)', ...v).lastInsertRowid); }
+    return { ...s, id: b.id, income: !!b.income };
   }
   function dropSpend(id) { const s = isId(id) && db.get('SELECT * FROM spends WHERE id=?', id); if (!s) throw bad('这一笔已经被删掉了'); db.run('DELETE FROM spends WHERE id=?', id); return seen(s); }
   /* ---------- 每天的日报 ---------- */
@@ -56,21 +56,28 @@ export function createBooks(db, { reader, keepDays = () => 1095 }) {
   async function facts(from, to) {
     await close(); const line = freshFrom(), old = new Map(db.all('SELECT day, data FROM day_books WHERE day>=? AND day<=? AND day<?', from, to, line).map((r) => [r.day, JSON.parse(r.data)]));
     if (to >= line) for (const [d, x] of Object.entries(await reader.call('daybook', { from: from > line ? from : line, to }))) old.set(d, x);
-    return old;
+    return real(old, from, to);
+  }
+  /** 开了账以后：成本用仓库里那一批真实的，别处的收支也带上；开账以前的照旧按填的成本算 */
+  async function real(days, from, to) {
+    const f = await reader.call('erp', { job: 'flow', arg: { from, to } }); if (!f) return days; const more = new Map(Object.entries(f.more));
+    for (const [d, x] of days) { if (d < f.since) continue; const y = structuredClone(x); for (const i of y.sold.items) { const k = `${d}|${i.event}|${i.sku}`; if (f.costs[k]) { i.real = f.costs[k]; delete f.costs[k]; } } days.set(d, y); }
+    for (const [k, c] of Object.entries(f.costs)) if (c.cost) { const [d, e] = k.split('|'); if (!more.has(d)) more.set(d, []); more.get(d).push({ event: Number(e), name: '成本补差', amount: -c.cost }); } // 套装拆开来减的、记在别的日子的
+    for (const [d, l] of more) { const x = days.get(d) || structuredClone(NONE); days.set(d, { ...x, more: l }); } return days;
   }
   const nameOf = () => { const m = new Map(db.all('SELECT id, name FROM events').map((e) => [e.id, e.name])); return (id) => m.get(id) || '没写场次'; };
   /** 一组卖出去的东西花了多少成本。同一款合成一行 */
   function goodsOf(items, cost) {
-    const by = new Map(); for (const i of items) { const g = by.get(i.sku); if (g) { g.qty += i.qty; g.amount += i.amount; g.orders += i.orders; } else by.set(i.sku, { ...i }); }
-    return [...by.values()].map(({ event, ...g }) => { const c = cost.get(g.sku), extra = sum(c?.extras || [], 'amount'), each = (c?.unit || 0) + (c?.ship || 0) + extra; return { ...g, unit: c?.unit ?? null, ship: c?.ship || 0, extra, cost: each * g.qty, gross: g.amount - each * g.qty }; }).sort((a, b) => b.qty - a.qty || b.amount - a.amount);
+    const by = new Map(); for (const i of items) { const g = by.get(i.sku); if (g) { g.qty += i.qty; g.amount += i.amount; g.orders += i.orders; if (i.real) { g.true = (g.true || 0) + i.real.cost; g.trueQty = (g.trueQty || 0) + i.qty; g.old ||= i.real.old; } } else by.set(i.sku, { ...i, ...(i.real && { true: i.real.cost, trueQty: i.qty, old: i.real.old }) }); }
+    return [...by.values()].map(({ event, real: _, true: known, trueQty, old, ...g }) => { if (known !== undefined) { const c = cost.get(g.sku), rest = g.qty - trueQty, all = known + rest * ((c?.unit || 0) + (c?.ship || 0) + sum(c?.extras || [], 'amount')); return { ...g, real: true, unit: old ? null : Math.round(all / g.qty), ship: 0, extra: 0, cost: all, gross: g.amount - all }; } const c = cost.get(g.sku), extra = sum(c?.extras || [], 'amount'), each = (c?.unit || 0) + (c?.ship || 0) + extra; return { ...g, unit: c?.unit ?? null, ship: c?.ship || 0, extra, cost: each * g.qty, gross: g.amount - each * g.qty }; }).sort((a, b) => b.qty - a.qty || b.amount - a.amount);
   }
   const mine = (l, event) => (event ? l.filter((x) => x.event === event) : l), add = (ev, event) => Object.entries(ev).filter(([e]) => !event || Number(e) === event).map(([, v]) => v);
   /** 一天的账。event 为 0 是全部展会 */
   function reckon(day, x, { event = 0, cost = costs(), all = spends() } = {}) {
     const sold = add(x.sold.ev, event), made = add(x.made.ev, event), goods = goodsOf(mine(x.sold.items, event), cost), got = sum(sold, 'got'), extras = new Map();
-    for (const g of goods) for (const e of cost.get(g.sku)?.extras || []) extras.set(e.name, (extras.get(e.name) || 0) + e.amount * g.qty);
-    const own = mine(all, event).map((s) => ({ ...s, full: s.amount, days: (at(s.to) - at(s.from)) / DAY + 1, amount: share(s, day) })).filter((s) => s.amount), out = own.filter((s) => !s.income), more = own.filter((s) => s.income), costAll = sum(goods, 'cost'), spent = sum(out, 'amount'), other = sum(more, 'amount');
-    return { day, made: sum(made, 'n'), madeAmount: sum(made, 'amount'), off: sum(made, 'off'), sold: sum(sold, 'n'), booth: sum(sold, 'booth'), got, cut: sum(goods, 'amount') - got, other, cost: costAll, unit: goods.reduce((n, g) => n + (g.unit || 0) * g.qty, 0), ship: goods.reduce((n, g) => n + g.ship * g.qty, 0), extras: [...extras], spent, net: got + other - costAll - spent, blank: goods.filter((g) => g.unit === null).length, goods, out, more };
+    for (const g of goods) if (!g.real) for (const e of cost.get(g.sku)?.extras || []) extras.set(e.name, (extras.get(e.name) || 0) + e.amount * g.qty);
+    const own = mine(all, event).map((s) => ({ ...s, full: s.amount, days: (at(s.to) - at(s.from)) / DAY + 1, amount: share(s, day) })).filter((s) => s.amount).concat(mine(x.more || [], event).filter((m) => m.amount).map((m) => ({ id: 0, name: m.name, amount: Math.abs(m.amount), full: Math.abs(m.amount), days: 1, income: m.amount > 0, event: m.event, from: day, to: day, note: '', auto: true }))), out = own.filter((s) => !s.income), more = own.filter((s) => s.income), costAll = sum(goods, 'cost'), spent = sum(out, 'amount'), other = sum(more, 'amount');
+    return { day, made: sum(made, 'n'), madeAmount: sum(made, 'amount'), off: sum(made, 'off'), sold: sum(sold, 'n'), booth: sum(sold, 'booth'), got, cut: sum(goods, 'amount') - got, other, cost: costAll, unit: goods.reduce((n, g) => n + (g.real ? g.cost : (g.unit || 0) * g.qty), 0), ship: goods.reduce((n, g) => n + g.ship * g.qty, 0), extras: [...extras], spent, net: got + other - costAll - spent, blank: goods.filter((g) => g.unit === null).length, goods, out, more };
   }
   const brief = ({ goods, out, more, extras, ...r }) => r;
   async function report(day, event = 0) {
@@ -82,7 +89,7 @@ export function createBooks(db, { reader, keepDays = () => 1095 }) {
   /** 每场从头到尾：收了多少、花了多少。费用按全额算，不管摊到了哪天 */
   async function shows() {
     const got = await facts('2000-01-01', today()), cost = costs(), all = spends(), list = db.all("SELECT id, name, starts_on AS startsOn, ends_on AS endsOn, status FROM events ORDER BY starts_on DESC, id DESC"), due = new Map(db.all("SELECT event_id AS e, COUNT(*) n, SUM(total_amount) amount FROM orders WHERE status='pending' GROUP BY event_id").map((r) => [r.e, r]));
-    const total = (event) => { const ev = [], items = []; for (const x of got.values()) { if (x.sold.ev[event]) ev.push(x.sold.ev[event]); items.push(...x.sold.items.filter((i) => i.event === event)); } const goods = goodsOf(items, cost), s = all.filter((y) => y.event === event), spent = sum(s.filter((y) => !y.income), 'amount'), other = sum(s.filter((y) => y.income), 'amount'), money = sum(ev, 'got'), c = sum(goods, 'cost'); return { sold: sum(ev, 'n'), got: money, other, cost: c, spent, net: money + other - c - spent, blank: goods.filter((g) => g.unit === null).length, best: goods.slice(0, 3).map(({ name, spec, qty }) => ({ name, spec, qty })) }; };
+    const total = (event) => { const ev = [], items = []; let plusMore = 0, minusMore = 0; for (const x of got.values()) { for (const m of x.more || []) if (m.event === event) { if (m.amount > 0) plusMore += m.amount; else minusMore -= m.amount; } if (x.sold.ev[event]) ev.push(x.sold.ev[event]); items.push(...x.sold.items.filter((i) => i.event === event)); } const goods = goodsOf(items, cost), s = all.filter((y) => y.event === event), spent = sum(s.filter((y) => !y.income), 'amount') + minusMore, other = sum(s.filter((y) => y.income), 'amount') + plusMore, money = sum(ev, 'got'), c = sum(goods, 'cost'); return { sold: sum(ev, 'n'), got: money, other, cost: c, spent, net: money + other - c - spent, blank: goods.filter((g) => g.unit === null).length, best: goods.slice(0, 3).map(({ name, spec, qty }) => ({ name, spec, qty })) }; };
     const out = list.map(({ status, ...e }) => ({ ...e, ...total(e.id), left: due.get(e.id)?.n || 0, due: due.get(e.id)?.amount || 0 })).filter((e) => e.sold || e.spent || e.other || e.left), shared = all.filter((s) => !s.event), no = total(0);
     return { shows: out, shared: { spent: sum(shared.filter((s) => !s.income), 'amount'), other: sum(shared.filter((s) => s.income), 'amount') }, net: sum(out, 'net') + no.net };
   }
@@ -113,5 +120,5 @@ export function createBooks(db, { reader, keepDays = () => 1095 }) {
     if (r.days.length) { const all = (f) => r.days.reduce((n, d) => n + f(d), 0); b.push({ h: '近一个月' }, { widths: [4, 2, 3, 3, 3], last: true, rows: [['日期', '下单', '收到', '成本和费用', '净赚'], ...r.days.map((d) => [full(d.day), d.made, y(d.got + d.other), y(d.cost + d.spent), y(d.net)]), ['合计', all((d) => d.made), y(all((d) => d.got + d.other)), y(all((d) => d.cost + d.spent)), y(all((d) => d.net))]] }); }
     return docx(b);
   }
-  return { paper, costView, saveCosts, spends, saveSpend, dropSpend, close, report, shows, book };
+  return { costs, paper, costView, saveCosts, spends, saveSpend, dropSpend, close, report, shows, book };
 }
