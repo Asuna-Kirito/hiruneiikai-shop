@@ -31,7 +31,7 @@ async function load(given) {
     const next = given?.products ? given : await api('GET', '/api/catalog'), key = JSON.stringify(next), first = !S.products;
     S.failed = null;
     if (key === shown) { if (route().a === 'p' && !product(Number(route().b))) { forget(); show(); } return; } // 正在看一件列表里没有的，它可能又变了
-    const id = route().a === 'p' ? Number(route().b) : 0, pick = (l) => JSON.stringify((l || []).find((x) => x.id === id)), same = !first && id > 0 && pick(S.products) === pick(next.products);
+    const id = route().a === 'p' ? Number(route().b) : 0, pick = (o) => JSON.stringify([o.deals, (o.products || []).find((x) => x.id === id)]), same = !first && id > 0 && pick(S) === pick(next);
     shown = key; Object.assign(S, next); forget();
     const edit = getEditing();
     if (edit) setEvent(edit.eventId); else if (S.events.length === 1 && !event() && (S.sure || !S.event)) { setEvent(S.events[0].id); auto = S.sure ? 0 : S.event; } // 只有一场就不用选

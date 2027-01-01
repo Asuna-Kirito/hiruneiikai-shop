@@ -27,7 +27,7 @@ export function price(db, { items, eventId, old = [], maxQty = 99, free = false,
     const sku = db.get(`SELECT s.id, s.product_id, s.spec_name, s.price, s.image, s.deleted, p.name, p.images, p.status, p.buy_limit, p.listed, x.stock, x.event_id IS NOT NULL AS here
       FROM skus s JOIN products p ON p.id=s.product_id LEFT JOIN event_skus x ON x.sku_id=s.id AND x.event_id=? WHERE s.id=?`, eventId, it.skuId);
     if (!sku || !sku.listed) throw new HttpError(404, 'SKU_NOT_FOUND', '有商品规格不存在，请移出购物车后重试', { skuId: it.skuId });
-    if (deals) sku.price = deals.price(sku.product_id, sku.price); // 正在打折的，按折后价
+    if (deals) sku.price = deals.price(sku.product_id, sku.price, sku.id); // 正在打折的，按折后价
     return sku;
   });
   // 限购按商品合计，先算总数再逐行判断，换规格、换顺序都绕不过去

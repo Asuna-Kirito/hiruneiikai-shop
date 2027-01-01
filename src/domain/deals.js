@@ -14,8 +14,9 @@ export function createDeals(db) {
   /** 几点开始、几点结束。已经开始了的，开始时间留着没关系 */
   const span = (b) => { const t = until(b.until), f = int(b.from ?? 0, '开始时间', 0, Number.MAX_SAFE_INTEGER); if (f > Date.now() + 730 * 864e5) throw bad('开始时间最远两年'); if (t && f >= t) throw bad('开始时间要早于结束时间'); return { until: t, ...(f && { from: f }) }; };
   const gone = (x) => !!x.until && x.until <= Date.now();
-  const pidsOf = (v, most) => { if (!Array.isArray(v) || v.length > most || !v.every(isId)) throw bad('选一下商品'); return [...new Set(v)]; };
-  const saleOf = (id, now = Date.now()) => { const x = (kept || read()).sale[id]; return x && alive(x, now) ? x : null; };
+  const pidsOf = (v, most) => { if (!Array.isArray(v) || v.length > most || !v.every((id) => Number.isInteger(id) && isId(Math.abs(id)))) throw bad('选一下商品'); const l = [...new Set(v)]; return l.filter((id) => id > 0 || !l.includes(db.get('SELECT product_id AS p FROM skus WHERE id=?', -id)?.p)); }; // 负数是其中一个规格；整件都选了，就不用再记里面的规格
+  /** 这一款正在打的折：单独给它设过就用它的，没有再看整件商品的 */
+  const saleOf = (id, sku = 0, now = Date.now()) => { if (!kept) read(); const { sale } = kept; return [sale[-sku], sale[id]].find((x) => x && alive(x, now)) || null; };
   /** 一条优惠的内容，自动的和优惠码通用 */
   function rule(b) {
     if (!['all', 'count', 'amount', 'set'].includes(b.kind)) throw bad('优惠方式不正确'); if (!['off', 'minus'].includes(b.by)) throw bad('便宜的方式不正确'); if (typeof b.on !== 'boolean') throw bad('开关不正确');
@@ -38,9 +39,9 @@ export function createDeals(db) {
   return {
     get: view, saleOf, shown,
     /** 这件商品现在卖多少 */
-    price: (id, base) => { const x = saleOf(id); return x ? salePrice(base, x.off) : base; },
+    price: (id, base, sku) => { const x = saleOf(id, sku); return x ? salePrice(base, x.off) : base; },
     /** 这几行一共便宜多少 */
-    best: (rows, eventId, coupon = null, alone = false) => bestDeal(rows.map((r) => ({ ...r, sale: !!saleOf(r.productId) })), alone ? [] : read().list.filter((d) => d.on), eventId, Date.now(), coupon),
+    best: (rows, eventId, coupon = null, alone = false) => bestDeal(rows.map((r) => ({ ...r, sale: !!saleOf(r.productId, r.skuId) })), alone ? [] : read().list.filter((d) => d.on), eventId, Date.now(), coupon),
     /** 这个码现在能不能用。能用给 deal，不能用给 why：none 没有、late 过期、event 别的场次、full 用完、used 这个人用过了 */
     check(v, { eventId = 0, visitor = '' } = {}) {
       const code = tidyCode(v), c = code && read().codes.find((x) => x.code === code); if (!code) return { code: '', deal: null, why: '' };
@@ -73,9 +74,11 @@ export function createDeals(db) {
     /** 现场开单用：全部 */
     till: (event) => live().filter((d) => !d.event || d.event === event).map(({ on, ...d }) => d),
     strings: () => { const s = read(); return [...Object.values(s.sale).map((x) => x.text), ...s.list.filter((d) => !d.quiet).map((d) => d.name)].filter(Boolean); },
-    /** 给这几件打折；off 为 0 是取消 */
+    /** 给这几样打折；off 为 0 是取消。drop：顺便取消的。整件重新设了，里面单独设过的跟着换成新的 */
     setSale(b) {
       const ids = pidsOf(b.ids, 1000), off = int(b.off, '便宜百分之几', 0, 95); if (!ids.length) throw bad('先选商品'); const s = read(), end = off ? span(b) : {}, said = text(b.text, '斜条上的字', 12);
+      for (const id of b.drop === undefined ? [] : pidsOf(b.drop, 1000)) delete s.sale[id];
+      if (off) for (const id of ids) if (id > 0) for (const k of db.all('SELECT id FROM skus WHERE product_id=?', id)) delete s.sale[-k.id];
       for (const id of ids) if (off) s.sale[id] = { off, ...end, text: said }; else delete s.sale[id];
       write(s); return view();
     },

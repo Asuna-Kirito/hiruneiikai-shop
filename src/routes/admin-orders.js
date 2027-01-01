@@ -25,7 +25,7 @@ export function adminOrderRoutes({ r, orders, events, reader, live, settings, ca
   r.add('GET', '/api/admin/booth/:event', ({ req, params }) => {
     const id = Number(params.event), e = events.get(id); if (req.user.events && !req.user.events.includes(id)) throw new HttpError(404, 'EVENT_NOT_FOUND', '展会不存在或已被删除');
     const all = catalog.list({ admin: true }).filter((p) => p.status === 'on'), tags = shelf.tags(all); // 排法和顾客看到的商店一样
-    return { event: { id, name: e.name, ended: e.ended }, shelf: shelf.open(all, [{ id }]), deals: deals.till(id), goods: all.flatMap((p) => p.skus.filter((k) => p.at[id] && k.id in p.at[id]).map((k) => ({ skuId: k.id, productId: p.id, ...(tags.get(p.id).hot && { hot: true }), ...(tags.get(p.id).fresh && { fresh: true }), name: p.name, spec: k.specName, category: p.category, price: deals.price(p.id, k.price), ...(deals.saleOf(p.id) && { sale: true }), image: k.image || p.images[0] || '', stock: p.at[id][k.id] }))) };
+    return { event: { id, name: e.name, ended: e.ended }, shelf: shelf.open(all, [{ id }]), deals: deals.till(id), goods: all.flatMap((p) => p.skus.filter((k) => p.at[id] && k.id in p.at[id]).map((k) => ({ skuId: k.id, productId: p.id, ...(tags.get(p.id).hot && { hot: true }), ...(tags.get(p.id).fresh && { fresh: true }), name: p.name, spec: k.specName, category: p.category, price: deals.price(p.id, k.price, k.id), ...(deals.saleOf(p.id, k.id) && { sale: true }), image: k.image || p.images[0] || '', stock: p.at[id][k.id] }))) };
   }, 'staff');
   /** 开单时顾客报了优惠码：看能不能用 */
   r.add('POST', '/api/admin/booth/:event/code', async ({ req, params }) => {

@@ -3,7 +3,7 @@ import { $, $$, html, icon, put, raw } from '/js/lib/dom.js';
 import { copy, toast } from '/js/lib/ui.js';
 import { store } from '/js/lib/store.js';
 import { artQr, isWide, poster, toPdf } from '/js/lib/qr.js';
-import { atDay, dealText, eachDay, eventDays, oneDay } from '/js/lib/goods.js';
+import { atDay, dealText, eachDay, eventDays, oneDay, partName } from '/js/lib/goods.js';
 import { api, can, ctx, fail, field, input, opts, save, sw } from '/admin/js/core.js';
 import { openPoster } from '/admin/js/poster.js';
 import { goods, loadProducts } from '/admin/js/products.js';
@@ -17,7 +17,7 @@ const paper = () => ({ kind: 'a5', wide: false, w: 100, h: 150, ...store.get('po
 const sizeOf = (p) => { if (p.kind === 'own') return [p.w, p.h]; const [, a, b] = PAPER[p.kind] || PAPER.a5; return p.wide ? [b, a] : [a, b]; };
 /** 海报上写的：扫码送的优惠在最前，再是这场的优惠；只有一件商品的写上名字 */
 function extras() {
-  const c = set.codes.find((x) => x.code === coupon), say = (d) => { const p = d.pids.length === 1 && goods.list.find((x) => x.id === d.pids[0])?.name, s = dealText(d); return p && [...p].length <= 8 ? s.replace('指定商品', p) : s; };
+  const c = set.codes.find((x) => x.code === coupon), say = (d) => { const p = d.pids.length === 1 && partName(goods.list, d.pids[0]), s = dealText(d); return p && [...p].length <= 8 ? s.replace('指定商品', p) : s; };
   const rank = { all: 0, amount: 1, count: 2, set: 3 }; return { deals: [c && `扫码 ${say(c.deal)}`, ...[...set.deals].sort((a, b) => rank[a.kind] - rank[b.kind]).map(say)].filter(Boolean), stars: set.stars };
 }
 function stand(el) {

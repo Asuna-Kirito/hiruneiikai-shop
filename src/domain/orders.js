@@ -239,7 +239,7 @@ export function createOrders(db, events, { pickCode = () => pad4(randomInt(10000
           if (!k) throw new HttpError(404, 'SKU_NOT_FOUND', '有商品规格已经不存在', { skuId: it.skuId });
           const base = { skuId: k.id, productId: k.product_id, name: k.name, spec: k.spec_name, image: k.image || JSON.parse(k.images)[0] || '', price: it.price }, held = k.here && k.stock !== null ? Math.min(it.qty, k.stock) : 0, short = k.here && k.stock !== null ? it.qty - held : 0;
           if (held) { lines.push({ ...base, qty: held, held: 1 }); deltas.set(k.id, held); } if (it.qty > held) lines.push({ ...base, qty: it.qty - held, held: 0 });
-          if (short) over.push({ name: k.name, spec: k.spec_name, qty: short }); const cur = deals ? deals.price(k.product_id, k.price) : k.price; if (it.price !== cur) notes.push(`${k.name} ${k.spec_name} 按当时的价 ${yuan(it.price)}，现在是 ${yuan(cur)}`);
+          if (short) over.push({ name: k.name, spec: k.spec_name, qty: short }); const cur = deals ? deals.price(k.product_id, k.price, k.id) : k.price; if (it.price !== cur) notes.push(`${k.name} ${k.spec_name} 按当时的价 ${yuan(it.price)}，现在是 ${yuan(cur)}`);
         }
         const sum = lines.reduce((n, l) => n + l.price * l.qty, 0), cut = Number.isSafeInteger(b.cut) && b.cut > 0 ? Math.min(b.cut, sum) : 0; q = { lines, deltas, cut, coded: c.coupon ? Math.min(cut, Number.isSafeInteger(b.coded) && b.coded > 0 ? b.coded : cut) : 0, total: sum - cut }; // 断网时已经按优惠收了钱，照实记
       }

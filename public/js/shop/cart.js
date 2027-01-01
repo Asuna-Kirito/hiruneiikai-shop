@@ -1,5 +1,5 @@
 /* 购物车。电脑上是商品右边的一张卡片，和第一排商品对齐，可以收起；手机上是底部一条，点开往上展开。空的时候也在 */
-import { dealText, soldAt, soldOut, specOf } from '/js/lib/goods.js';
+import { dealText, partHere, partName, specOf } from '/js/lib/goods.js';
 import { alive, bestDeal } from '/js/lib/deals.js';
 import { $, html, icon, patch, put, raw, yuan } from '/js/lib/dom.js';
 import { store } from '/js/lib/store.js';
@@ -36,10 +36,10 @@ export function saving(full = false) {
   const cp = coupon(), mine = cp?.deal && cp.state !== 'bad' ? cp.deal : null;
   if (same && (full || !quote.here || getEditing()) && (quote.coupon?.code || '') === codeNow()) return { cut: quote.cut, auto: quote.auto, coded: quote.coded, code: quote.coupon?.deal, deal: find(quote.deal), near: quote.near && find(quote.near.deal) && { ...quote.near, deal: find(quote.near.deal) } };
   if (getEditing()) return { cut: 0, auto: 0, coded: 0 }; // 改单时可能还留着原来的优惠，等服务器算
-  return { ...bestDeal(lines().filter((l) => !l.bad).map((l) => ({ productId: l.productId, price: l.now, qty: l.qty, sale: !!product(l.productId)?.sale })), full ? all : S.deals, S.event, Date.now(), mine), code: mine };
+  return { ...bestDeal(lines().filter((l) => !l.bad).map((l) => ({ productId: l.productId, skuId: l.skuId, price: l.now, qty: l.qty, sale: !!product(l.productId)?.skus.find((s) => s.id === l.skuId)?.was })), full ? all : S.deals, S.event, Date.now(), mine), code: mine };
 }
 /** 还差一点的提醒 */
-export const nearText = (x) => { const d = dealText(x.deal), more = (x.ids || []).map(product), names = more.every((p) => p && soldAt(p, S.event) && !soldOut(p, S.event)) ? more.map((p) => tx(p.name)).join('、') : ''; /* 缺的那样这场没卖、卖完了，就不提 */ return x.n ? t('再加 {n} 件，{d}', { n: x.n, d }) : x.money ? t('再买 {m}，{d}', { m: yuan(x.money), d }) : names ? t('加上{names}，{d}', { names, d }) : ''; };
+export const nearText = (x) => { const d = dealText(x.deal), more = x.ids || [], names = more.every((id) => partHere(S.products, id, S.event, true)) ? more.map((id) => partName(S.products, id)).join('、') : ''; /* 缺的那样这场没卖、卖完了，就不提 */ return x.n ? t('再加 {n} 件，{d}', { n: x.n, d }) : x.money ? t('再买 {m}，{d}', { m: yuan(x.money), d }) : names ? t('加上{names}，{d}', { names, d }) : ''; };
 export const total = (full = false) => sum() - Math.min(sum(), saving(full).cut);
 /** 这场的全部优惠，结算页列出来 */
 export const dealsAtPay = () => [...(S.deals || []).filter((d) => alive(d)), ...(quote?.here || [])].filter((d) => !d.event || d.event === S.event);

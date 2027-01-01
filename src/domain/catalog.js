@@ -16,7 +16,7 @@ export function createCatalog(db, events, shelf, deals = null) {
   });
 
   /** 给顾客看的：正在打折、现场有卖的，价格换成折后的，原价放在 was；只在网店卖的不动 */
-  function onSale(p) { const x = deals?.saleOf(p.id); if (!x || !Object.keys(p.at).length) return p; for (const k of p.skus) { const now = deals.price(p.id, k.price); if (now < k.price) { k.was = k.price; k.price = now; } } if (p.skus.some((k) => k.was)) p.sale = { off: x.off, ...(x.text && { text: x.text }) }; return p; }
+  function onSale(p) { if (!deals || !Object.keys(p.at).length) return p; let top = null; const offs = []; for (const k of p.skus) { const now = deals.price(p.id, k.price, k.id), x = deals.saleOf(p.id, k.id); if (k.price) offs.push(x?.off || 0); if (now < k.price) { k.was = k.price; k.price = now; if (!top || x.off > top.off) top = x; } } if (top) p.sale = { off: top.off, ...(top.text && { text: top.text }), ...(offs.some((n) => n !== top.off) && { part: true }) }; return p; } // 各款折扣不一样的，标上写最大的；part：不是每款都便宜这么多
   /** 一次取回再在内存里归组，不逐个商品查 */
   function list({ admin = false } = {}) {
     const products = db.all(`SELECT * FROM products WHERE ${admin ? "status<>'deleted'" : "status='on'"} ORDER BY sort DESC, id DESC`);

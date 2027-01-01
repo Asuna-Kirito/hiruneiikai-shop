@@ -15,11 +15,13 @@ export const forget = () => { gone = null; };
 
 /** 规格一行：有配图的先放小图，点它（或这一行的名字）上面的大图就换成它 */
 const specRow = (p, s, note = '', end = '') => { const some = p.skus.some((x) => x.image), u = s.image || (some ? p.images[0] : ''), i = u ? gallery(p).indexOf(u) : -1; return html`<li class="${some ? 'has-pic' : ''}">${some && html`<button class="sku-pic" data-act="sku" data-i="${i}" aria-label="${t('看图')} ${tx(s.specName)}">${pic(u, '')}</button>`}<span ${raw(s.image ? `data-act="sku" data-i="${i}"` : '')}>${(p.skus.length > 1 ? s.specName : specOf(p.name, s.specName)) ? tx(s.specName) : t('数量')}${note}</span><b class="num">${priceTag(s, S.mode === 'online')}</b>${end}</li>`; };
+/** 只有这一款便宜的，写在这一款后面 */
+const only = (p, s) => { const x = !s.was && offTag({ ...p, sale: null, skus: [s] }, (S.deals || []).filter((d) => d.pids.includes(-s.id)), S.event); return x && html`<em class="cut-t">${x.text && x.text + ' '}${x.off}</em>`; };
 function pickup(p, off) {
   const here = event();
   if (off) return html`<p class="off-t">${t('已下架')}</p>`;
   if (here && soldAt(p, S.event)) {
-    return html`<section class="way"><h2>${icon('pin')}${t('现场取货')}<small>${tx(here.name)}</small></h2><ul class="rows">${p.skus.filter((s) => stockAt(p, S.event, s.id) !== undefined).map((s) => { const n = stockAt(p, S.event, s.id); return specRow(p, s, n > 0 && n <= (S.shelf?.low ?? 10) && html`<small class="few-t">${t('剩 {n}', { n })}</small>`, step(s.id, `${tx(p.name)} ${tx(s.specName)}`)); })}</ul>${p.limit > 0 && html`<p class="mute">${t('每单最多 {n} 件', { n: p.limit })}</p>`}</section>`;
+    return html`<section class="way"><h2>${icon('pin')}${t('现场取货')}<small>${tx(here.name)}</small></h2><ul class="rows">${p.skus.filter((s) => stockAt(p, S.event, s.id) !== undefined).map((s) => { const n = stockAt(p, S.event, s.id); return specRow(p, s, html`${only(p, s)}${n > 0 && n <= (S.shelf?.low ?? 10) && html`<small class="few-t">${t('剩 {n}', { n })}</small>`}`, step(s.id, `${tx(p.name)} ${tx(s.specName)}`)); })}</ul>${p.limit > 0 && html`<p class="mute">${t('每单最多 {n} 件', { n: p.limit })}</p>`}</section>`;
   }
   const at = S.events.filter((e) => soldAt(p, e.id));
   if (!at.length || getEditing()) return '';
@@ -51,12 +53,12 @@ page('p', 'mid', async (idText) => {
     if (isAt('p', idText)) show();
     return;
   }
-  const all = gallery(p), imgs = all.length ? all : [''], web = S.mode === 'online', prices = p.skus.map((s) => (web ? s.was ?? s.price : s.price)), olds = p.skus.map((s) => s.was ?? s.price), lo = Math.min(...prices), hi = Math.max(...prices);
+  const all = gallery(p), imgs = all.length ? all : [''], web = S.mode === 'online', prices = p.skus.map((s) => (web ? s.was ?? s.price : s.price)), olds = p.skus.map((s) => s.was ?? s.price), span = (l) => { const a = Math.min(...l), b = Math.max(...l); return `${cost(a)}${b > a ? ` – ${cost(b)}` : ''}`; }, now = span(prices), was = span(olds);
   const old = $('.shots'), left = old?.dataset.id === idText ? old.scrollLeft : 0, links = linksOf(p), way = pickup(p, p.off), stand = web && !p.off ? '' : way, gone1 = S.event && soldOut(p, S.event), listed = String(stand).includes('class="step"') || p.off || (p.skus.length < 2 && !p.skus.some((s) => s.image));
   title('');
   fill(html`<div class="duo"><div><div class="shots" data-id="${id}">${imgs.map((s, i) => html`<button data-act="zoom" data-i="${i}" aria-label="${t('放大图片')}">${sharp(s, tx(p.name), i > 0)}</button>`)}</div>
       ${imgs.length > 1 && html`<div class="thumbs">${imgs.map((s, i) => html`<button data-act="shot" data-i="${i}" aria-label="${t('第 {n} 张图', { n: i + 1 })}">${pic(s, '')}</button>`)}</div>`}</div>
-    <div class="info"><h1>${isStar(p.id) && html`<em class="pick-t">${t('主推')}</em>`}${tx(p.name)}</h1><span class="num">${cost(lo)}${hi > lo && ` – ${cost(hi)}`}${!web && p.sale && html`<s>${cost(Math.min(...olds))}${hi > lo && ` – ${cost(Math.max(...olds))}`}</s><em class="cut-t">${p.sale.off}% OFF</em>`}</span>${dealsHere(id).length > 0 && html`<ul class="deals in">${dealsHere(id).map((d) => html`<li>${dealLine(d)}</li>`)}</ul>`}${!listed && html`<section class="way"><h2>${icon('grid')}${t('规格')}</h2><ul class="rows">${p.skus.map((s) => specRow(p, s))}</ul></section>`}
+    <div class="info"><h1>${isStar(p.id) && html`<em class="pick-t">${t('主推')}</em>`}${tx(p.name)}</h1><span class="num">${now}${!web && p.sale && html`${was !== now && html`<s>${was}</s>`}<em class="cut-t">${p.sale.part && t('部分规格') + ' '}${p.sale.off}% OFF</em>`}</span>${dealsHere(id).length > 0 && html`<ul class="deals in">${dealsHere(id).map((d) => html`<li>${dealLine(d)}</li>`)}</ul>`}${!listed && html`<section class="way"><h2>${icon('grid')}${t('规格')}</h2><ul class="rows">${p.skus.map((s) => specRow(p, s))}</ul></section>`}
       ${stand}${links.length > 0 && !p.off && !web && way && !getEditing() && cross('online', gone1 ? t('这场卖完了，去网购看看') : t('不去现场？网购也有'))}${links.length > 0 && !p.off && (web || !way) && html`<section class="way"><h2>${icon('bag')}${t('网购')}<small>${t('在店铺里付款发货')}</small></h2>${shops(p)}</section>`}${p.online && !links.length && !p.off && (web || !way) && html`<section class="way"><h2>${icon('bag')}${t('网购')}</h2><p class="mute">${t('链接准备中，过几天再来看')}</p></section>`}${web && !p.off && way && cross('pickup', t('也能现场取货'))}
       ${!way && !p.online && html`<p class="off-t">${t('还没开卖')}</p>`}${p.description && html`<p class="pre">${tx(p.description)}</p>`}</div></div>${also(p)}`);
   drawSteps($('#sbody')); footer();

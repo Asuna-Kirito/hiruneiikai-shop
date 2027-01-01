@@ -3,10 +3,10 @@ import { $, html, icon, patch, put, raw, yuan } from '/js/lib/dom.js';
 import { store, uid } from '/js/lib/store.js';
 import { api } from '/js/lib/api.js';
 import { ask, pic, toast } from '/js/lib/ui.js';
-import { dealText, eventDays, soldAt, specOf, whenWhere } from '/js/lib/goods.js';
+import { dealText, eventDays, partHere, specOf, whenWhere } from '/js/lib/goods.js';
 import { lang, t, tx } from '/js/lib/i18n.js';
 import { conf } from '/js/lib/site.js';
-import { active, changed, event, getCart, getEditing, product, putCart, S, saveActive } from '/js/shop/state.js';
+import { active, changed, event, getCart, getEditing, putCart, S, saveActive } from '/js/shop/state.js';
 import { empty, fill, go, lock, page, route, show, title } from '/js/shop/sheet.js';
 import { blocked, dealsAtPay, dropQuote, lines, loadQuote, nearText, onQuote, saving, total, wire } from '/js/shop/cart.js';
 import { dealLine } from '/js/shop/list.js';
@@ -29,7 +29,7 @@ const setField = (k, v) => { const e = getEditing(); if (e) store.set('editing',
 
 /** 本场优惠：有哪几条、这单用上了哪条、还差多少。顾客不用填，自动减 */
 function here(sv) {
-  const l = dealsAtPay().filter((d) => !d.pids.length || d.pids.some((id) => product(id) && soldAt(product(id), S.event))); if (!l.length) return '';
+  const l = dealsAtPay().filter((d) => !d.pids.length || d.pids.some((id) => partHere(S.products, id, S.event))); if (!l.length) return '';
   return html`<section class="here"><h3>${t('本场优惠')}</h3><ul>${l.map((d) => { const on = sv.auto > 0 && sv.deal?.id === d.id, more = !on && sv.near?.deal?.id === d.id && nearText(sv.near); return html`<li class="${on ? 'on' : ''}">${dealLine(d)}${on ? html`<em>${icon('check')}${t('已减 {m}', { m: yuan(sv.auto) })}</em>` : more ? html`<small>${more}</small>` : ''}</li>`; })}</ul></section>`;
 }
 function goods() {
