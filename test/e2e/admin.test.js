@@ -40,7 +40,7 @@ test('账号：新建取货员、复制链接设密码、登录后只看得到�
   const s = await boot(t), x = await s.product(); await buy(s, x.skus[0].id); const p = await s.adminPage('#/users/new'); await p.waitForSelector('dialog.panel .roles');
   await p.click('.roles label:has-text("取货员")'); await p.fill('[name=username]', 'xiaomei'); await p.click('[data-k=save]'); await p.waitForSelector('.give-pop'); const link = (await p.locator('.give-pop .give').allTextContents()).find((x) => x.includes('/admin/reset#')); await p.click('.pop-x');
   const q = await (await s.context()).newPage(); await q.goto(link); await q.waitForSelector('text=xiaomei'); await q.fill('[name=password]', 'strong-pass-1'); await q.fill('[name=again]', 'other-pass-1'); await q.click('.btn'); await q.waitForSelector('.err:has-text("不一样")'); await q.fill('[name=again]', 'strong-pass-1'); await q.click('.btn');
-  await q.waitForSelector('#f [name=password]'); await q.fill('[name=user]', 'xiaomei'); await q.fill('[name=password]', 'strong-pass-1'); await q.click('#f .btn'); await q.waitForSelector('.card'); assert.deepEqual(await q.locator('#menu a').allTextContents().then((l) => l.map((y) => y.replace(/\d+/, ''))), ['订单', '我的']);
+  await q.waitForSelector('#f [name=password]'); await q.fill('[name=user]', 'xiaomei'); await q.fill('[name=password]', 'strong-pass-1'); await q.click('#f .btn'); await q.waitForSelector('.card'); assert.deepEqual(await q.locator('#menu a').allTextContents().then((l) => l.map((y) => y.replace(/\d+/, ''))), ['订单', '我的', '现场']);
   assert.equal(await q.locator('[data-act=o-cancel]').count(), 0); await q.goto(s.base + '/admin#/users'); await q.waitForSelector('.codebox'); await q.goto(link); await q.waitForSelector('text=过期'); await p.waitForSelector('.people .box:has-text("xiaomei")');
 });
 
@@ -87,7 +87,7 @@ test('平板上的订单：滑动的底板平时不露出，每一行都看得�
   const s = await boot(t); await s.product(); await s.shop(); for (let i = 0; i < 4; i++) { await s.buy(s.page, ''); await s.page.keyboard.press('Escape'); await s.closed(); }
   for (const viewport of [{ width: 820, height: 1180 }, { width: 1180, height: 820 }]) {
     const p = await s.adminPage('', { viewport, isMobile: true, hasTouch: true }); await p.waitForSelector('.card'); await nap(500);
-    const r = await p.evaluate(() => { const l = [...document.querySelectorAll('.card')]; return { cols: new Set(l.map((c) => Math.round(c.getBoundingClientRect().left))).size, bad: l.filter((c) => { const b = c.querySelector('.c').getBoundingClientRect(), h = document.elementFromPoint(b.left + 20, b.top + 10); return !c.contains(h) || h === c; }).length, wide: document.documentElement.scrollWidth > innerWidth }; });
+    const r = await p.evaluate(() => { const l = [...document.querySelectorAll('.card')]; return { cols: new Set(l.map((c) => Math.round(c.getBoundingClientRect().left))).size, bad: l.filter((c) => { c.scrollIntoView({ block: 'center' }); const b = c.querySelector('.c').getBoundingClientRect(), h = document.elementFromPoint(b.left + 20, b.top + 10); return !c.contains(h) || h === c; }).length, wide: document.documentElement.scrollWidth > innerWidth }; });
     assert.equal(r.cols, 1); assert.equal(r.bad, 0); assert.equal(r.wide, false);
   }
 });

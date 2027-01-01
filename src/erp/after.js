@@ -6,7 +6,7 @@ import { NO } from './docs.js';
 
 export const AFTER = { refund: '退款', back: '退货', swap: '换货', resend: '补寄', claim: '快递赔款' };
 export function createAfter(db, { conf, ops, stock, money, sale }) {
-  const need = () => { if (!conf.active()) throw new HttpError(409, 'ERP_OFF', '经营功能还没打开，或者还没开账'); };
+  const need = () => conf.need();
   const row = (id) => (isId(id) && db.get('SELECT * FROM af_refunds WHERE id=?', id)) || (() => { throw new HttpError(404, 'NOT_FOUND', '没有这笔售后'); })();
   /** 找到原来那一单：实收多少、每行怎么分的、退过多少。scope 是这个账号能管的展会 */
   function source(kind, id, scope = null) {
@@ -22,7 +22,7 @@ export function createAfter(db, { conf, ops, stock, money, sale }) {
     const rows = Map.groupBy(db.all("SELECT r.id, l.item_id AS item, l.qty FROM af_lines l JOIN af_refunds r ON r.id=l.refund_id WHERE r.ref_kind=? AND r.ref_id=? AND r.state='done' AND l.qty>0 ORDER BY l.id", kind, id), (x) => x.id); for (const a of db.all("SELECT id, amount FROM af_refunds WHERE ref_kind=? AND ref_id=? AND state='done' AND kind<>'claim' ORDER BY id", kind, id)) sale.step(s.st, { amount: a.amount, back: rows.get(a.id) || [] });
     const by = new Map(); for (const { rec, qty } of s.st) { const y = by.get(rec.item) || { item: rec.item, qty: 0, net: 0, backed: 0 }; y.qty += rec.qty; y.net += rec.net; y.backed += qty; by.set(rec.item, y); } s.lines = [...by.values()]; s.ref = [kind, id]; s.got = s.op ? JSON.parse(s.op.data).shared || [] : []; return s;
   }
-  const look = (kind, id, scope) => { need(); const s = source(kind, id, scope); return { no: s.no, event: s.event, total: s.total, refunded: s.refunded, lines: s.lines.map((l) => { const it = stock.itemBy(l.item); return { item: l.item, name: it.name, spec: it.spec, image: it.image, qty: l.qty, paid: l.net, backed: l.backed }; }), list: db.all('SELECT * FROM af_refunds WHERE ref_kind=? AND ref_id=? ORDER BY id DESC', kind, id).map(view) }; };
+  const look = (kind, id, scope) => { const s = source(kind, id, scope); return { no: s.no, event: s.event, total: s.total, refunded: s.refunded, lines: s.lines.map((l) => { const it = stock.itemBy(l.item); return { item: l.item, name: it.name, spec: it.spec, image: it.image, qty: l.qty, paid: l.net, backed: l.backed }; }), list: db.all('SELECT * FROM af_refunds WHERE ref_kind=? AND ref_id=? ORDER BY id DESC', kind, id).map(view) }; };
   const view = (r) => ({ id: r.id, no: r.no, kind: r.kind, ref: [r.ref_kind, r.ref_id], refNo: r.ref_no, event: r.event_id, channel: r.channel, amount: r.amount, state: r.state, day: r.day, note: r.note, who: r.who, at: r.created_at });
   function make(b, who = '', scope = null) {
     need(); if (!Object.hasOwn(AFTER, b.kind)) throw bad('售后类型不正确'); if (typeof b.k !== 'string' || b.k.length < 8) throw bad('缺少防重号');

@@ -3,7 +3,7 @@ import { $, $$, cost, html, icon, patch, raw } from '/js/lib/dom.js';
 import { api } from '/js/lib/api.js';
 import { pic, sharp } from '/js/lib/ui.js';
 import { lightbox } from '/js/lib/lightbox.js';
-import { arrange, eventDays, eventPlace, gallery, linksOf, priceTag, soldAt, soldOut, specOf, stockAt, tile, offTag } from '/js/lib/goods.js';
+import { arrange, eventDays, eventPlace, gallery, linksOf, oneDay, priceTag, soldAt, soldOut, specOf, stockAt, tile, offTag } from '/js/lib/goods.js';
 import { t, tx } from '/js/lib/i18n.js';
 import { count, easy, event, getEditing, inMode, onCart, product, S, setEvent } from '/js/shop/state.js';
 import { empty, fill, isAt, page, route, show, title } from '/js/shop/sheet.js';
@@ -58,7 +58,7 @@ page('p', 'mid', async (idText) => {
   title('');
   fill(html`<div class="duo"><div><div class="shots" data-id="${id}">${imgs.map((s, i) => html`<button data-act="zoom" data-i="${i}" aria-label="${t('放大图片')}">${sharp(s, tx(p.name), i > 0)}</button>`)}</div>
       ${imgs.length > 1 && html`<div class="thumbs">${imgs.map((s, i) => html`<button data-act="shot" data-i="${i}" aria-label="${t('第 {n} 张图', { n: i + 1 })}">${pic(s, '')}</button>`)}</div>`}</div>
-    <div class="info"><h1>${isStar(p.id) && html`<em class="pick-t">${t('主推')}</em>`}${tx(p.name)}</h1><span class="num">${now}${!web && p.sale && html`${was !== now && html`<s>${was}</s>`}<em class="cut-t">${p.sale.part && t('部分规格') + ' '}${p.sale.off}% OFF</em>`}</span>${dealsHere(id).length > 0 && html`<ul class="deals in">${dealsHere(id).map((d) => html`<li>${dealLine(d)}</li>`)}</ul>`}${!listed && html`<section class="way"><h2>${icon('grid')}${t('规格')}</h2><ul class="rows">${p.skus.map((s) => specRow(p, s))}</ul></section>`}
+    <div class="info"><h1>${isStar(p.id) && html`<em class="pick-t">${t('主推')}</em>`}${tx(p.name)}</h1><span class="num">${now}${!web && p.sale && html`${was !== now && html`<s>${was}</s>`}<em class="cut-t">${p.sale.part && t('部分规格') + ' '}${p.sale.off}% OFF</em>`}</span>${dealsHere(id).length > 0 && html`<ul class="deals in">${dealsHere(id).map((d) => html`<li>${dealLine(d)}</li>`)}</ul>`}${!listed && html`<section class="way"><h2>${icon('grid')}${t('规格')}</h2><ul class="rows">${p.skus.map((s) => specRow(p, s))}</ul></section>`}${p.till && html`<small>${t('预计{n}下架', { n: oneDay(p.till) })}</small>`}
       ${stand}${links.length > 0 && !p.off && !web && way && !getEditing() && cross('online', gone1 ? t('这场卖完了，去网购看看') : t('不去现场？网购也有'))}${links.length > 0 && !p.off && (web || !way) && html`<section class="way"><h2>${icon('bag')}${t('网购')}<small>${t('在店铺里付款发货')}</small></h2>${shops(p)}</section>`}${p.online && !links.length && !p.off && (web || !way) && html`<section class="way"><h2>${icon('bag')}${t('网购')}</h2><p class="mute">${t('链接准备中，过几天再来看')}</p></section>`}${web && !p.off && way && cross('pickup', t('也能现场取货'))}
       ${!way && !p.online && html`<p class="off-t">${t('还没开卖')}</p>`}${p.description && html`<p class="pre">${tx(p.description)}</p>`}</div></div>${also(p)}`);
   drawSteps($('#sbody')); footer();

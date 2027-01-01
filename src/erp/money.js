@@ -21,7 +21,9 @@ export function createMoney(db, conf) {
   /** 收款方式 → 进哪个账户 */
   const forPay = (pay, event) => (pay === 'wechat' || pay === 'alipay' ? of(pay) : pay === 'cash' ? (event ? box(event) : of('cash')) : of('unsorted'));
   const balance = (id) => db.get('SELECT COALESCE(SUM(amount),0) AS n FROM fin_moves WHERE account_id=?', id).n;
-  const accounts = () => { const sum = new Map(db.all('SELECT account_id AS id, SUM(amount) AS n FROM fin_moves WHERE account_id IS NOT NULL GROUP BY account_id').map((x) => [x.id, x.n])); return db.all('SELECT * FROM fin_accounts ORDER BY off, sort, id').map((a) => ({ id: a.id, name: a.name, kind: a.kind, event: a.event_id || 0, off: !!a.off, note: a.note, balance: sum.get(a.id) || 0 })); };
+  /** 余额填过没有。一次填完期初的老库都算填过；现金盒、还没分方式的从 0 开始，不用填 */
+  const blankOf = () => { const c = conf.get(); if (c.opened && c.step !== 2) return () => false; const done = new Set(db.all("SELECT ref_id AS id FROM erp_marks WHERE kind='account'").map((x) => x.id)); return (a) => !done.has(a.id) && !['box', 'unsorted'].includes(a.kind); };
+  const accounts = () => { const blank = blankOf(), sum = new Map(db.all('SELECT account_id AS id, SUM(amount) AS n FROM fin_moves WHERE account_id IS NOT NULL GROUP BY account_id').map((x) => [x.id, x.n])); return db.all('SELECT * FROM fin_accounts ORDER BY off, sort, id').map((a) => ({ id: a.id, name: a.name, kind: a.kind, event: a.event_id || 0, off: !!a.off, note: a.note, balance: sum.get(a.id) || 0, ...(blank(a) && { blank: true }) })); };
   function saveAccount(id, b) {
     const name = text(b.name, '名字', 30, { required: true }), note = text(b.note, '备注', 100);
     if (id) { const a = must(id); if (b.off === true && balance(id)) throw bad('里面还有钱，先转走再停用'); db.run('UPDATE fin_accounts SET name=?, note=?, off=? WHERE id=?', name, note, b.off === true ? 1 : 0, a.id); return must(id); }

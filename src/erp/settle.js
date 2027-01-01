@@ -42,7 +42,7 @@ export function createSettle(db, { conf, ops, stock, money, sale }) {
   const sheets = () => db.all('SELECT * FROM st_sheets ORDER BY id DESC LIMIT 300').map(view);
   /** 出单：这笔欠款封口，以后卖的算下一张 */
   function make(id, b, who = '') {
-    if (!conf.active()) throw new HttpError(409, 'ERP_OFF', '经营功能还没打开，或者还没开账'); if (typeof b.k !== 'string' || b.k.length < 8) throw bad('缺少防重号');
+    conf.need(); if (typeof b.k !== 'string' || b.k.length < 8) throw bad('缺少防重号');
     return db.tx(() => {
       const again = ops.byKey('sheet:' + b.k); if (again) return get(again.ref_id); const t = term(id), x = draft(id, b); if (!x.lines.length && !x.adds.length && !x.total) throw bad('这段时间没有要结的'); const now = Date.now(), sid = Number(db.run('INSERT INTO st_sheets(no,person_id,term_id,kind,event_id,project_id,from_day,to_day,total,data,who,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)', NO(db, 'sheet', 'st_sheets'), t.person_id, id, t.kind, t.event_id, t.project_id, x.due ? today(openDue(id).created_at) : today(), today(), x.total, JSON.stringify({ adds: x.adds, note: text(b.note, '备注', 200) }), who, now, now).lastInsertRowid);
       const r = ops.run({ k: 'sheet:' + b.k, kind: 'sheet', ref: ['sheet', sid], event: t.event_id, project: t.project_id, who }, (o) => { const due = sale.runDue(t, o); for (const a of x.adds) o.fin({ due, amount: a.amount, cat: a.cat, note: a.name }); db.run("UPDATE fin_dues SET closed=1, due_on=?, title=? WHERE id=?", date(b.on, '结算日期') || today(), `${TERMS[t.kind]}结算单`, due); db.run('UPDATE st_sheets SET due_id=?, op_id=? WHERE id=?', due, o.id, sid); });

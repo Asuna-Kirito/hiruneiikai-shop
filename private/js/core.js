@@ -22,6 +22,10 @@ export const RANK = { staff: 1, lead: 2, admin: 3, super: 4 };
 export const stand = () => { const s = store.get('stand'); return s && RANK[ctx.me?.role] >= RANK.admin && s.who === ctx.me.id ? s : null; };
 export const can = (role) => (stand() ? RANK.lead : RANK[ctx.me?.role]) >= RANK[role];
 export const view = $('#view');
+/** 筛选条件：去经营后台、去现场再回来，或者刷新，都还在。只在这个标签页里记，隔了半小时就不算 */
+const kept = (() => { try { const x = JSON.parse(sessionStorage.getItem('stay')); return x && Date.now() - x.at < 18e5 ? x : {}; } catch { return {}; } })(), holds = [];
+export const stay = (k, get, set) => { if (kept[k]) set(kept[k]); holds.push([k, get]); }, unstay = () => { holds.length = 0; }; // 退出登录：换个人来不该看到上一个人的筛选
+addEventListener('pagehide', () => { try { sessionStorage.setItem('stay', JSON.stringify({ at: Date.now(), ...Object.fromEntries(holds.map(([k, get]) => [k, get()])) })); } catch { /* 存不了就算了 */ } });
 export const route = () => { const [, a = 'orders', b = ''] = location.hash.replace(/^#/, '').split('/'); return { a, b }; };
 export async function loadEvents() {
   const l = (await api('GET', '/api/admin/events')).events, s = stand(); ctx.events = s ? l.filter((e) => e.id === s.event) : l;

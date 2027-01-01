@@ -1,8 +1,10 @@
 /* 经营后台公共件：请求、当前账号、实时刷新、格式、提示、确认 */
-import { onBeforeUnmount, reactive, ref, shallowReactive } from 'vue';
+import { onBeforeUnmount, reactive, ref, shallowReactive, watch } from 'vue';
 
 export const E = '/api/admin/erp';
-export const app = reactive({ me: null, on: false, opened: 0, active: false, locked: '', status: null, route: { page: '', id: '' }, online: true });
+/** 哪些编辑框里填了东西还没存 */
+export const filling = new Set();
+export const app = reactive({ me: null, on: false, opened: 0, active: false, started: false, paused: false, locked: '', status: null, route: { page: '', id: '' }, online: true });
 const RANK = { staff: 1, lead: 2, admin: 3, super: 4 };
 export const can = (role) => RANK[app.me?.role] >= RANK[role];
 /** 防重号：一次填表一个，网慢重发、连点两下都只算一次 */
@@ -62,8 +64,16 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && wa
 export function useLive(fn, { on = ['erp', 'order', 'catalog', 'back'] } = {}) {
   const data = ref(null), loading1 = ref(true); let seq = 0, gone = false; const load = async () => { const my = ++seq; try { const r = await fn(); if (my === seq && !gone) data.value = r; } catch (e) { if (my === seq && !gone) fail(e); } finally { if (my === seq) loading1.value = false; } }, hear = (k) => on.includes(k) && load(); hears.add(hear); onBeforeUnmount(() => { gone = true; hears.delete(hear); }); load(); return { data, loading: loading1, load };
 }
+/* ---------- 发票：有票、没票、不用票 ---------- */
+export function usePaper(kind) { const p = ref(null), take = (r) => { p.value = { have: new Set(r.have[kind]), no: new Set(r.no[kind]) }; }, load = () => (can('super') ? get('/paper').then(take).catch(() => {}) : null); load(); const of = (id) => (!p.value ? '' : p.value.have.has(id) ? 'have' : p.value.no.has(id) ? 'no' : 'miss'); return { of, load, async flip(id) { const s = of(id); if (s === 'have') return toast('发票在这一笔的附件里'); try { take(await put('/paper', { kind, id, no: s !== 'no' })); } catch (e) { fail(e); } } }; }
+export const PAPER = { have: ['有票', 'ok'], miss: ['没票', 'warn'], no: ['不用票', ''] };
 /* ---------- 地址 ---------- */
 export const go = (p) => { location.hash = '#/' + p; };
+/** 筛选条件、滚到哪：切去别的页、去网站后台再回来、刷新，都还在。只在这个标签页里记，隔了半小时就不算 */
+const held = (() => { try { const x = JSON.parse(sessionStorage.getItem('erp:stay')); return x && Date.now() - x.at < 18e5 ? x : {}; } catch { return {}; } })(), memo = new Map(held.memo); export const places = new Map(held.places);
+export const stay = (k, d) => { const r = ref(memo.has(k) ? memo.get(k) : d); watch(r, (v) => memo.set(k, v), { deep: true }); return r; };
+export const unstay = () => { memo.clear(); places.clear(); app.route.page = ''; };
+addEventListener('pagehide', () => { if (app.route.page) places.set(app.route.page, scrollY); try { sessionStorage.setItem('erp:stay', JSON.stringify({ at: Date.now(), memo: [...memo], places: [...places] })); } catch { /* 存不了就算了 */ } });
 export const param = () => new URLSearchParams(location.hash.split('?')[1] || '');
 /** Element Plus 的样式：第一次用到时取 */
 let styled = null; export const elCss = () => (styled ??= new Promise((ok) => { const l = Object.assign(document.createElement('link'), { rel: 'stylesheet', href: document.getElementById('app').dataset.el }); l.onload = l.onerror = ok; document.head.prepend(l); }));

@@ -64,7 +64,7 @@ export async function flush() {
   dispatchEvent(new Event('flushed'));
   if (ok) toast(`断网时记下的 ${ok} 笔已同步`);
   if (bad.length) ask({ title: `有 ${bad.length} 笔对不上`, body: `断网时已经把东西给了顾客，但订单状态变了，请手动核对：\n\n${bad.join('\n')}`, ok: '知道了', cancel: '' });
-  if (over.length) ask({ title: '有商品卖超了', body: `断网时摊位和网上各卖各的，下面这些比库存多卖了。看看要不要给没取的顾客换货或退单：\n\n${over.join('\n')}`, ok: '知道了', cancel: '' });
+  if (over.length) ask({ title: '有商品卖超了', body: `断网时摊位和网上各卖各的，下面这些比网上还能订的多卖了。看看要不要给没取的顾客换货或退单：\n\n${over.join('\n')}`, ok: '知道了', cancel: '' });
   return ok + bad.length;
 }
 

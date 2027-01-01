@@ -82,12 +82,12 @@ export function createStock(db, conf) {
   function onHand({ item = 0, place = 0 } = {}) { return db.all(`SELECT item_id AS item, place_id AS place, SUM(qty) AS qty, SUM(cost) AS cost FROM wh_moves WHERE 1=1${item ? ' AND item_id=' + Number(item) : ''}${place ? ' AND place_id=' + Number(place) : ''} GROUP BY item_id, place_id`); }
   /** 估一件多少钱：最近一批的。现场先卖了、货还没入库时先用它 */
   const last = (item) => db.get('SELECT id, qty, total FROM wh_lots WHERE item_id=? AND total>0 AND qty>0 ORDER BY id DESC LIMIT 1', item); // 次品那批记的是 0 元，不能拿来估
-  function guess(item, qty) { const l = last(item); return l ? Math.round(l.total * qty / l.qty) : 0; }
+  function guess(item, qty) { const l = last(item); if (l) return Math.round(l.total * qty / l.qty); if (db.get('SELECT 1 FROM wh_lots WHERE item_id=? LIMIT 1', item)) return 0; const c = db.get('SELECT c.unit, c.ship, c.extras FROM wh_items i JOIN costs c ON c.sku_id=i.sku_id WHERE i.id=? AND i.owner_id=0', item); return c ? qty * ((c.unit || 0) + (c.ship || 0) + JSON.parse(c.extras).reduce((n, x) => n + x.amount, 0)) : 0; } // 还没数过、没进过货：先用「商品成本」里填过的，数了以后对上真的
   /** 拿走 n 件：老批次先走。不够的先欠着（lot 空），标成负数，等货到了再对上。strict 时不够就不让拿 */
   function take(item, place, n, { strict = false, name = '' } = {}) {
     const out = []; let left = n;
     for (const l of lots(item, place)) { if (!left) break; if (l.qty <= 0) continue; const q = Math.min(left, l.qty), cost = q === l.qty ? l.cost : Math.round(l.cost * q / l.qty); out.push({ lot: l.lot, qty: q, cost }); left -= q; }
-    if (left && strict) throw new HttpError(409, 'NOT_ENOUGH', `「${name}」只有 ${n - left} 件，不够 ${n} 件`);
+    if (left && strict) throw filled(item) ? new HttpError(409, 'NOT_ENOUGH', `「${name}」只有 ${n - left} 件，不够 ${n} 件`) : new HttpError(409, 'NOT_FILLED', `「${name}」还没填过有几件，先到「期初数」或「盘点」填一下`);
     if (left) out.push({ lot: null, qty: left, cost: guess(item, left) }); return out;
   }
   const full = (it) => it.name + (it.spec ? ' ' + it.spec : '');
@@ -106,8 +106,14 @@ export function createStock(db, conf) {
   function shift(o, { item, from, to, qty, strict = true }) {
     if (from === to) throw bad('两个地点是同一个'); for (const x of take(item.id, from, qty, { strict, name: full(item) })) { o.move({ item: item.id, lot: x.lot, place: from, qty: -x.qty, cost: -x.cost, reason: 'move' }); o.move({ item: item.id, lot: x.lot, place: to, qty: x.qty, cost: x.cost, reason: 'move' }); }
   }
-  /** 多出来的：并进最近一批有成本的，成本按那一批算 */
-  function gain(o, { item, place, qty, reason = 'count' }) { const l = last(item.id) || db.get('SELECT id FROM wh_lots WHERE item_id=? ORDER BY id DESC LIMIT 1', item.id); o.move({ item: item.id, lot: l?.id ?? null, place, qty, cost: guess(item.id, qty), reason }); }
+  const marked = (kind, id) => !!db.get('SELECT 1 FROM erp_marks WHERE kind=? AND ref_id=?', kind, id), mark = (kind, id, who = '', v = '') => { db.run('DELETE FROM erp_marks WHERE kind=? AND ref_id=?', kind, id); db.run('INSERT INTO erp_marks(kind,ref_id,v,who,at) VALUES(?,?,?,?,?)', kind, id, v, String(who).slice(0, 60), Date.now()); }, unmark = (kind, id) => db.run('DELETE FROM erp_marks WHERE kind=? AND ref_id=?', kind, id);
+  const BLANK = "i.kind='goods' AND i.off=0 AND NOT EXISTS (SELECT 1 FROM erp_marks k WHERE k.kind='item' AND k.ref_id=i.id) AND NOT EXISTS (SELECT 1 FROM wh_moves m JOIN ops o ON o.id=m.op_id WHERE m.item_id=i.id AND m.reason IN ('in','open','count') AND COALESCE(o.undo_of,0)=0 AND NOT EXISTS (SELECT 1 FROM ops u WHERE u.undo_of=o.id)) AND NOT EXISTS (SELECT 1 FROM wh_kits t WHERE t.kit_id=i.id) AND NOT EXISTS (SELECT 1 FROM st_terms t WHERE t.id=i.term_id AND t.kind='direct')";
+  /** 还没数过有几件的货。一次填完期初的老库（step 不是 2）没有这一说 */
+  const blanks = () => (conf.get().opened && conf.get().step !== 2 ? [] : db.all(`SELECT i.id FROM wh_items i WHERE ${BLANK}`).map((x) => x.id)), filled = (id) => (conf.get().opened && conf.get().step !== 2) || !db.get(`SELECT 1 FROM wh_items i WHERE i.id=? AND ${BLANK}`, id);
+  /** 第一次数这款：以前没数就先卖掉、送掉的那几件，也是从老货里出去的，一起补成期初，别处不留负数 */
+  function cover(o, item, { total = null, per = null, except = 0 } = {}) { for (const r of db.all("SELECT m.place_id AS p, SUM(m.qty) AS q FROM wh_moves m JOIN wh_places x ON x.id=m.place_id WHERE m.item_id=? AND x.kind<>'direct' GROUP BY m.place_id HAVING SUM(m.qty)<0", item.id)) if (r.p !== except) bring(o, { item, place: r.p, qty: -Number(r.q), total: per === null ? total : per * -Number(r.q), no: '期初', reason: 'open' }); }
+  /** 多出来的：并进最近一批有成本的，成本按那一批算。一批都没有的，当成没追成本的老货 */
+  function gain(o, { item, place, qty, reason = 'count' }) { if (!db.get('SELECT 1 FROM wh_lots WHERE item_id=? LIMIT 1', item.id)) { const first = !filled(item.id); bring(o, { item, place, qty, total: item.owner_id ? 0 : null, no: '盘点', reason: 'open' }); if (first) cover(o, item, { except: place, total: item.owner_id ? 0 : null }); if (!item.owner_id) db.run('UPDATE wh_items SET legacy=1 WHERE id=?', item.id); return; } const l = last(item.id) || db.get('SELECT id FROM wh_lots WHERE item_id=? ORDER BY id DESC LIMIT 1', item.id); o.move({ item: item.id, lot: l?.id ?? null, place, qty, cost: guess(item.id, qty), reason }); }
   /** 运费账单晚到，只重算这一批：还在手上的改成本，已经卖掉的把差额补进去 */
   function recost(o, lotId, total) {
     const l = db.get('SELECT * FROM wh_lots WHERE id=?', lotId), diff = total - (l.total || 0); if (l.total === null) throw bad('老货没有成本，不用重算'); if (!diff) return;
@@ -124,9 +130,27 @@ export function createStock(db, conf) {
     if (!x) { if (!add || diff < 0 || !db.get('SELECT 1 FROM skus WHERE id=? AND deleted=0', item.sku_id)) return 0; db.run('INSERT INTO event_skus(event_id,sku_id,stock) VALUES(?,?,?)', event, item.sku_id, diff); return diff; }
     const col = x.out_at > 0 ? 'was' : 'stock'; if (x[col] === null) return 0; const now = Math.max(0, x[col] + diff); db.run(`UPDATE event_skus SET ${col}=? WHERE event_id=? AND sku_id=?`, now, event, item.sku_id); return now - x[col];
   }
-  /** 在一次操作里动网上能下的件数，记在操作上，撤销时原样还回去 */
-  function shelf(o, event, item, diff, add = false) { o.data.online ||= []; const n = online(event, item, diff, add); if (n) o.data.online.push([event, item.id, n]); }
+  /** 网上订了还没来取的几件：已经从“还能订”里减过，货还在现场 */
+  const held = (event, sku) => Number(db.get("SELECT COALESCE(SUM(i.qty),0) AS n FROM orders o JOIN order_items i ON i.order_id=o.id WHERE o.event_id=? AND o.status='pending' AND i.sku_id=?", event, sku).n);
+  /** 这场有没有认真记过这款带了几件（装箱、盘点、入库过）。没记过的，现场件数不可信，只按加减走 */
+  const counted = (item, place) => !!db.get("SELECT 1 FROM wh_moves WHERE item_id=? AND place_id=? AND qty>0 AND reason IN ('move','in','open','count') LIMIT 1", item, place);
+  /** 现场的货多了、少了，网上还能订的跟着变。记在操作上，撤销时原样还回去。
+      能订的最多 = 现场有 − 订了没取。加：先在网站上填过数、这次才头一回装箱的，那个数就是要带去的，不再加一遍；少：只把超出现场的压下来，主人特意少放的不动 */
+  function shelf(o, event, item, diff, add = false) {
+    o.data.online ||= []; if (!event || !item.sku_id || !diff) return; const x = db.get('SELECT * FROM event_skus WHERE event_id=? AND sku_id=?', event, item.sku_id), place = eventPlace(event); let n = diff;
+    if (x && counted(item.id, place)) { const now = x.out_at > 0 ? x.was : x.stock; if (now === null) return; const have = qtyAt(item.id, place), free = Math.max(0, have - held(event, item.sku_id)); if (diff > 0) n = have - diff <= 0 && now > 0 ? 0 : Math.max(0, Math.min(diff, free - now)); else n = Math.min(0, free - now); }
+    n = online(event, item, n, add); if (n) o.data.online.push([event, item.id, n]);
+  }
+  /** 一件货在每一场：带去、卖了、送出、现场有、订了没取、网上还能订 */
+  function shows(item) {
+    const rows = db.all("SELECT p.event_id AS e, m.reason, SUM(m.qty) AS q FROM wh_moves m JOIN wh_places p ON p.id=m.place_id WHERE m.item_id=? AND p.event_id>0 GROUP BY p.event_id, m.reason", item.id), by = new Map(), at = (e) => by.get(e) || by.set(e, { event: e, brought: 0, sold: 0, given: 0, have: 0, due: 0, online: undefined, out: false }).get(e);
+    for (const r of rows) { const x = at(r.e), q = Number(r.q); x.have += q; if (['move', 'in', 'open', 'count', 'return'].includes(r.reason)) x.brought += q; else if (['sale', 'back'].includes(r.reason)) x.sold -= q; else if (!['fill', 'recost'].includes(r.reason)) x.given -= q; }
+    if (item.sku_id) { for (const r of db.all('SELECT event_id AS e, stock, out_at FROM event_skus WHERE sku_id=?', item.sku_id)) { const x = at(r.e); x.online = r.stock; x.out = r.out_at > 0; } for (const r of db.all("SELECT o.event_id AS e, SUM(i.qty) AS q FROM orders o JOIN order_items i ON i.order_id=o.id WHERE o.status='pending' AND i.sku_id=? GROUP BY o.event_id", item.sku_id)) at(r.e).due = Number(r.q); }
+    return [...by.values()].map((x) => { const place = db.get('SELECT id FROM wh_places WHERE event_id=?', x.event)?.id, known = !!place && counted(item.id, place), free = Math.max(0, x.have - x.due); return { ...x, known, why: x.online === undefined ? '这场没在网上卖' : x.out ? '手动标了售罄' : x.online === null ? '不限件数' : !known ? '还没记过带了几件' : x.online > free ? `比现场能卖的多 ${x.online - free} 件` : x.online < free ? `少放了 ${free - x.online} 件` : '' }; }).sort((a, b) => b.event - a.event);
+  }
   /** 拿出去一份：送人、补寄、丢了。套装拆开来减里面的单件，网上能下的件数一起减 */
   function hand(o, { item, place, qty, reason }) { const ev = placeBy(place).event_id || 0, parts = expand({ item, qty, net: 0 }); for (const p of parts) { out(o, { item: p.item, place, qty: p.qty, reason }); shelf(o, ev, p.item, -p.qty); } if (parts[0].kit) shelf(o, ev, item, -qty); }
-  return { placeBy, places, savePlace, main, defect, direct, eventPlace, itemBy, ofSku, adopt, follow, saveItem, kitOf, pricesOf, expand, lots, qtyAt, onHand, guess, take, out, bring, shift, gain, recost, online, shelf, hand, full, newCode };
+  /** 这款货是网站上的哪件商品，没有就是 0 */
+  const productOf = (it) => (it.sku_id && db.get("SELECT p.id FROM skus s JOIN products p ON p.id=s.product_id AND p.status<>'deleted' WHERE s.id=?", it.sku_id)?.id) || 0;
+  return { productOf, placeBy, places, savePlace, main, defect, direct, eventPlace, itemBy, ofSku, adopt, follow, saveItem, kitOf, pricesOf, expand, lots, qtyAt, onHand, guess, take, out, bring, shift, gain, cover, marked, mark, unmark, blanks, filled, recost, online, shelf, hand, held, counted, shows, full, newCode };
 }

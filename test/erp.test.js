@@ -7,9 +7,9 @@ import { E, shop } from './erp-helpers.js';
 
 const k = () => randomUUID();
 
-test('没打开开关、没开账：卖货和原来完全一样，一条流水都没有', async (t) => {
-  const s = await boot(t), p = await s.product({ skus: [{ specName: 'A', price: 1000, stock: 5 }] }), it = [{ skuId: p.skus[0].id, qty: 1, price: 1000 }], n = () => s.app.db.get('SELECT (SELECT COUNT(*) FROM ops)+(SELECT COUNT(*) FROM wh_moves)+(SELECT COUNT(*) FROM fin_moves)+(SELECT COUNT(*) FROM wh_items) n').n, sell = () => s.admin('POST', '/api/admin/booth', { eventId: s.E, idempotencyKey: k(), pay: 'cash', items: it });
-  const r = await sell(); assert.equal(r.status, 200); await s.admin('POST', `/api/admin/orders/${r.json.order.id}/undo-pickup`, {}); assert.equal(n(), 0); await s.admin('PUT', E + '/conf', { on: true }); await sell(); assert.equal(s.app.db.get('SELECT COUNT(*) n FROM ops').n, 0, '打开了但没开账也不记'); assert.equal(code(await s.admin('POST', E + '/docs/out', { lines: [] })), 'ERP_OFF'); assert.equal((await s.admin('POST', '/api/admin/booth', { eventId: s.E, idempotencyKey: k(), pay: '', quick: true, late: true, items: it })).status, 400, '没开账不能空着收款方式');
+test('没填过数：卖货和原来完全一样，一条流水都没有', async (t) => {
+  const s = await boot(t), p = await s.product({ skus: [{ specName: 'A', price: 1000, stock: 5 }] }), it = [{ skuId: p.skus[0].id, qty: 1, price: 1000 }], n = () => s.app.db.get('SELECT (SELECT COUNT(*) FROM ops)+(SELECT COUNT(*) FROM wh_moves)+(SELECT COUNT(*) FROM fin_moves) n').n, sell = () => s.admin('POST', '/api/admin/booth', { eventId: s.E, idempotencyKey: k(), pay: 'cash', items: it });
+  const r = await sell(); assert.equal(r.status, 200); await s.admin('POST', `/api/admin/orders/${r.json.order.id}/undo-pickup`, {}); assert.equal(n(), 0); await s.admin('PUT', E + '/conf', { on: true }); await sell(); assert.equal(n(), 0, '没填过数，开着也不记');
 });
 test('文档里的例子：300 件立牌，制作费 3300、运费 165、稿费 1000，卖 148 件，每个数都对得上', async (t) => {
   const s = await shop(t), { erp, sell } = s; const person = (await erp('POST', '/people', { name: '某印厂', kinds: ['factory'] })).person.id, artist = (await erp('POST', '/people', { name: '某画师', kinds: ['artist'] })).person.id, pj = (await erp('POST', '/projects', { name: '星野立牌', state: 'mass', works: [{ name: '立牌 新', plan: 300, price: 4500 }] })).project, w = pj.works[0].id;

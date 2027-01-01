@@ -104,18 +104,43 @@ export function createDocs(db, { conf, ops, stock, money, sale }) {
   /** 开账：数一遍货、填余额、填欠款。只能做一次；没卖过东西之前可以重来 */
   function open(b, who = '') {
     return db.tx(() => {
-      if (conf.get().opened) throw bad('已经开过账了'); money.ensure(); stock.adopt(); const main = stock.main(), now = Date.now(), lines = list(b.lines ?? [], '货品', 5000).filter((l) => l.qty);
+      if (conf.get().opened) throw bad('已经开始记了'); money.ensure(); conf.set({ opened: Date.now(), on: true, step: 1 }); stock.adopt(); const main = stock.main(), now = Date.now(), lines = list(b.lines ?? [], '货品', 5000).filter((l) => l.qty);
       const r = ops.run({ k: 'opening', kind: 'open', ref: ['open', 1], at: now, who, note: '开账' }, (o) => {
         for (const l of lines) { const it = stock.itemBy(l.item), place = l.place ? stock.placeBy(l.place).id : main, cost = l.cost === undefined || l.cost === null || it.owner_id ? null : int(l.cost, '每件成本', 0, 1e8), qty = int(l.qty, '件数', 1, 1e6); stock.bring(o, { item: it, place, qty, total: it.owner_id ? 0 : cost === null ? null : cost * qty, reason: 'open', no: '开账' }); if (cost === null && !it.owner_id) db.run('UPDATE wh_items SET legacy=1 WHERE id=?', it.id); }
         for (const a of list(b.accounts ?? [], '账户', 50)) { const n = int(a.amount, '余额', -1e10, 1e10); if (n) o.fin({ account: money.must(a.id).id, amount: n, cat: 'open' }); }
         for (const x of list(b.dues ?? [], '欠款', 200)) { const n = money.amount(x.amount), dir = x.dir === 'in' ? 'in' : 'out'; if (x.person && !db.get('SELECT 1 FROM pj_people WHERE id=?', x.person)) throw bad('往来名册里没有这个人'); const due = money.addDue({ dir, kind: 'open', person: x.person || 0, title: text(x.title, '说明', 60) || (dir === 'in' ? '以前没收的' : '以前没付的'), on: date(x.on, '日期'), op: o.id }); o.fin({ due, amount: dir === 'in' ? n : -n, cat: 'open' }); }
       });
-      conf.set({ opened: now, on: true }); return r.id;
+      conf.set({ opened: now, on: true, step: 1 }); return r.id;
     });
   }
+  /** 填期初数：今天数一部分货，明天再填余额，都行。记的是差几件：页面上看到的（base）和数出来的（seen）差多少，填的当中又卖掉的不会被盖掉 */
+  function fill(b, who = '') {
+    if (typeof b.k !== 'string' || b.k.length < 8) throw bad('缺少防重号'); const lines = list(b.lines ?? [], '货品', 5000), accounts = list(b.accounts ?? [], '账户', 50), dues = list(b.dues ?? [], '欠款', 200); if (!lines.length && !accounts.length && !dues.length) throw bad('还没填');
+    return db.tx(() => {
+      const again = ops.byKey('fill:' + b.k); if (again) return again.id; const main = stock.main(); money.ensure();
+      return ops.run({ k: 'fill:' + b.k, kind: 'open', ref: ['open', 2], who, note: '期初数' }, (o) => {
+        o.data.marks = []; const seen = new Set(), mark = (kind, id) => { if (!stock.marked(kind, id)) { stock.mark(kind, id, who); o.data.marks.push([kind, id]); } };
+        for (const l of lines) {
+          const it = stock.itemBy(l.item), place = l.place ? stock.placeBy(l.place).id : main, key = it.id + '|' + place; if (seen.has(key)) throw bad(`「${stock.full(it)}」写了两行`); seen.add(key); if (stock.kitOf(it.id).length) throw bad(`「${stock.full(it)}」是套装，数里面的单件`); if (stock.placeBy(place).kind === 'direct') throw bad('直发的货不用数');
+          const diff = int(l.seen, '数出来几件', 0, 1e6) - int(l.base ?? 0, '原来几件', -1e6, 1e6), cost = l.cost === undefined || l.cost === null || it.owner_id ? null : int(l.cost, '每件成本', 0, 1e8), first = !stock.filled(it.id), per = it.owner_id ? 0 : cost;
+          if (diff > 0) stock.bring(o, { item: it, place, qty: diff, total: per === null ? null : per * diff, reason: 'open', no: '期初' }); else if (diff < 0) stock.out(o, { item: it, place, qty: -diff, reason: 'count' }); if (first) stock.cover(o, it, { except: place, per }); if (per === null) db.run('UPDATE wh_items SET legacy=1 WHERE id=?', it.id); mark('item', it.id);
+        }
+        for (const a of accounts) { const acc = money.must(a.id), n = int(a.real, '余额', -1e10, 1e10) - int(a.base ?? 0, '原来的余额', -1e11, 1e11); if (n) o.fin({ account: acc.id, amount: n, cat: 'open' }); mark('account', acc.id); }
+        for (const x of dues) { const n = money.amount(x.amount), dir = x.dir === 'in' ? 'in' : 'out'; if (x.person && !db.get('SELECT 1 FROM pj_people WHERE id=?', x.person)) throw bad('往来名册里没有这个人'); const due = money.addDue({ dir, kind: 'open', person: x.person || 0, title: text(x.title, '说明', 60) || (dir === 'in' ? '以前没收的' : '以前没付的'), on: date(x.on, '日期'), op: o.id }); o.fin({ due, amount: dir === 'in' ? n : -n, cat: 'open' }); }
+      }).id;
+    });
+  }
+  /** 填错了，撤掉那一次：标记一起拿掉，变回“还没填” */
+  function unfill(id, who = '') { return db.tx(() => { const o = ops.byId(id); if (!o || o.kind !== 'open' || o.ref_id !== 2) throw new HttpError(404, 'NOT_FOUND', '没有这一次'); ops.undo(id, { who, note: '期初数填错了' }); for (const [kind, x] of JSON.parse(o.data).marks || []) { stock.unmark(kind, x); if (kind === 'item') db.run('UPDATE wh_items SET legacy=0 WHERE id=?', x); } for (const d of db.all('SELECT id FROM fin_dues WHERE op_id=? AND closed=0', id)) if (!money.owed(d.id)) db.run('UPDATE fin_dues SET closed=1 WHERE id=?', d.id); }); }
+  /** 填到哪了：每款货、每个账户填了没有，以前填过的几次 */
+  function filling() {
+    const c = conf.get(), blank = new Set(stock.blanks()), at = Map.groupBy(stock.onHand().filter((x) => x.qty), (x) => x.item), cost = new Map(db.all('SELECT sku_id, unit FROM costs').map((x) => [x.sku_id, x.unit])), accounts = money.accounts().filter((a) => !a.off && !['box', 'unsorted'].includes(a.kind));
+    const items = db.all("SELECT i.id, i.code, i.name, i.spec, i.image, i.sku_id AS sku, i.owner_id AS owner, i.legacy FROM wh_items i LEFT JOIN skus s ON s.id=i.sku_id LEFT JOIN products p ON p.id=s.product_id WHERE i.off=0 AND i.kind='goods' AND NOT EXISTS (SELECT 1 FROM wh_kits k WHERE k.kit_id=i.id) AND (i.sku_id IS NULL OR (s.deleted=0 AND p.status<>'deleted')) ORDER BY i.name, i.id").map((i) => ({ ...i, sku: i.sku || 0, legacy: !!i.legacy, blank: blank.has(i.id), cost: cost.get(i.sku) ?? null, at: (at.get(i.id) || []).map(({ place, qty }) => ({ place, qty })) }));
+    return { started: conf.started(), paused: conf.paused(), opened: c.opened, items, accounts, left: { items: items.filter((i) => i.blank).length, accounts: accounts.filter((a) => a.blank).length }, fills: db.all("SELECT o.id, o.made_at, o.who, o.data FROM ops o WHERE o.kind='open' AND o.ref_id=2 AND COALESCE(o.undo_of,0)=0 AND NOT EXISTS (SELECT 1 FROM ops u WHERE u.undo_of=o.id) ORDER BY o.id DESC LIMIT 30").map((o) => ({ op: o.id, at: o.made_at, who: o.who, items: (JSON.parse(o.data).marks || []).filter((m) => m[0] === 'item').length, accounts: (JSON.parse(o.data).marks || []).filter((m) => m[0] === 'account').length })) };
+  }
   /** 重新开账：还没记过别的账才行 */
-  function reopen(who = '') { return db.tx(() => { const op = ops.byKey('opening'); if (!op) throw bad('还没开账'); for (const o of db.all("SELECT o.id FROM ops o WHERE o.kind='spend' AND instr(o.data, '\"late\":true')>0 AND NOT EXISTS (SELECT 1 FROM ops u WHERE u.undo_of=o.id)")) ops.undo(o.id, { who, note: '重新开账' }); const n = db.get("SELECT COUNT(*) AS n FROM ops o WHERE o.kind<>'undo' AND o.id<>? AND NOT EXISTS (SELECT 1 FROM ops u WHERE u.undo_of=o.id)", op.id).n; if (n) throw bad(`开账以后已经记了 ${n} 笔，不能重来。数错的用盘点更正`); ops.undo(op.id, { who, note: '重新开账' }); db.run("UPDATE ops SET k=? WHERE id=?", `opening:${op.id}`, op.id); conf.set({ opened: 0 }); }); }
+  function reopen(who = '') { return db.tx(() => { const op = ops.byKey('opening'); if (!op) throw bad('还没开账'); for (const o of db.all("SELECT o.id FROM ops o WHERE o.kind='spend' AND instr(o.data, '\"late\":true')>0 AND NOT EXISTS (SELECT 1 FROM ops u WHERE u.undo_of=o.id)")) ops.undo(o.id, { who, note: '重新开账' }); const n = db.get("SELECT COUNT(*) AS n FROM ops o WHERE o.kind<>'undo' AND o.id<>? AND NOT EXISTS (SELECT 1 FROM ops u WHERE u.undo_of=o.id)", op.id).n; if (n) throw bad(`开账以后已经记了 ${n} 笔，不能重来。数错的用盘点更正`); ops.undo(op.id, { who, note: '重新开账' }); db.run("UPDATE ops SET k=? WHERE id=?", `opening:${op.id}`, op.id); conf.set({ opened: 0, step: 0 }); }); }
   /** 只改单子上的备注类内容（装箱核对），不动货 */
   const note = (id, data) => { db.run('UPDATE wh_docs SET data=?, updated_at=? WHERE id=?', JSON.stringify(data), Date.now(), id); };
-  return { note, get, all, save, drop, open, reopen, row, linesOf, view, wayOf };
+  return { note, get, all, save, drop, open, reopen, fill, unfill, filling, row, linesOf, view, wayOf };
 }

@@ -2,26 +2,32 @@
 import { specOf } from '/js/lib/goods.js';
 import { $, cost, html, icon, patch, put, raw } from '/js/lib/dom.js';
 import { ask, busy, pic, toast } from '/js/lib/ui.js';
-import { api, cents, ctx, fail, field, input, loadEvents, none, opts, panel, popup, route, save as save409, stop, sw, view } from '/admin/js/core.js';
+import { api, cents, ctx, fail, field, input, loadEvents, none, opts, panel, popup, route, save as save409, stop, sw, view, stay } from '/admin/js/core.js';
 import { pickImages, pics } from '/admin/js/pics.js';
 import { store } from '/js/lib/store.js';
 import { sortable } from '/admin/js/sortable.js';
 import { chooseFiles, uploadAll } from '/admin/js/upload.js';
 
 export const goods = { list: [] };
-const SHOWN = { on: '在卖', off: '下架', due: '定时上架', out: '有售罄的', none: '没设置在哪儿卖' }, SORTS = { '': '我排的顺序', new: '最新', name: '名字', low: '价格低到高', high: '价格高到低' };
+const SHOWN = { on: '在卖', off: '下架', due: '定时上架', offs: '定了下架', out: '有售罄的', none: '没设置在哪儿卖' }, SORTS = { '': '我排的顺序', new: '最新', name: '名字', low: '价格低到高', high: '价格高到低' };
 const f = { q: '', event: '', show: '', sort: '' }, sel = new Set(), shut = new Set(store.get('pShut', []));
+stay('products', () => f, (x) => { Object.assign(f, x); });
 let flat = store.get('pFlat', false), last = 0; // 不分组；上一个勾的，按住 Shift 勾一片用
 const lowest = (p) => Math.min(...p.skus.map((x) => x.price)), openAt = (p) => ctx.events.filter((e) => p.at[e.id] && !e.ended), groupOf = (p) => p.category || '';
 const isOut = (p) => openAt(p).some((e) => Object.values(p.at[e.id]).some((n) => n === 0));
 function found() {
-  const k = f.q.trim().toLowerCase(), no = /^#?(\d+)$/.exec(k)?.[1], l = goods.list.filter((p) => (!k || String(p.id) === no || [p.name, p.category, ...p.skus.map((x) => x.specName)].join('\n').toLowerCase().includes(k)) && (!f.event || (f.event === 'web' ? p.online : p.at[f.event])) && (!f.show || { on: p.status === 'on', off: p.status === 'off' && !p.onAt, due: p.onAt > 0, out: isOut(p), none: !p.online && !openAt(p).length }[f.show]));
+  const k = f.q.trim().toLowerCase(), no = /^#?(\d+)$/.exec(k)?.[1], l = goods.list.filter((p) => (!k || String(p.id) === no || [p.name, p.category, ...p.skus.map((x) => x.specName)].join('\n').toLowerCase().includes(k)) && (!f.event || (f.event === 'web' ? p.online : p.at[f.event])) && (!f.show || { on: p.status === 'on', off: p.status === 'off' && !p.onAt, due: p.onAt > 0, offs: p.offAt > Date.now(), out: isOut(p), none: !p.online && !openAt(p).length }[f.show]));
   return f.sort ? [...l].sort({ new: (a, b) => b.id - a.id, name: (a, b) => a.name.localeCompare(b.name, 'zh'), low: (a, b) => lowest(a) - lowest(b), high: (a, b) => lowest(b) - lowest(a) }[f.sort]) : l;
 }
 /** 分类就是分组：顾客在商店里看到的也是它。顺序按每组第一件排在哪 */
 /** 新建了还没放东西的分类，记在这台设备上，放进第一件就成了真的 */
 let blank = store.get('pNew', []);
 const groups = (l, empty = false) => { const m = new Map(empty ? blank.map((g) => [g, []]) : []); for (const p of l) { const g = groupOf(p); if (!m.has(g)) m.set(g, []); m.get(g).push(p); } return [...m]; };
+/** 每场现场有几件（仓库里记过的才有）：{ 展会: { 规格: { have, due } } } */
+export let onsite = {}, stockItem = {};
+export const loadOnsite = async () => { try { const r = await api('GET', '/api/admin/erp/onsite'); onsite = r.at; stockItem = r.items; } catch { onsite = {}; stockItem = {}; } };
+/** 输入框旁边那句：现场有几件、填多了没有 */
+export const onsiteTip = (e, sku, v) => { const x = sku && onsite[e]?.[sku]; if (!x) return ''; const free = Math.max(0, x.have - x.due), n = String(v ?? '').trim(); return html`<small class="${n !== '' && Number(n) > free ? 'warn-t' : 'mute'}">现场有 ${x.have}${x.due > 0 ? `，订了没取 ${x.due}` : ''}${n !== '' && Number(n) > free ? `，最多能卖 ${free}，填多了可能卖超` : ''}</small>`; };
 export async function loadProducts() { goods.list = (await api('GET', '/api/admin/products')).products; }
 /* 模板：常做的几类先把规格架子搭好，自己的商品也能存成模板 */
 let tpl = null;
@@ -81,7 +87,7 @@ const BULK = {
   cat() { const d = panel({ title: `${sel.size} 件改分类`, data: { value: '' }, body: (p) => html`${cats().length > 0 && html`<div class="why">${cats().map((c) => html`<button type="button" class="btn soft sm" data-c="${c}">${c}</button>`)}</div>`}${field('分类', input('value', p.value, 'maxlength="12" placeholder="例如 色纸，留空是不分类"'), '顾客在商店里也按它筛选')}`, setup(d, p) { d.addEventListener('click', (e) => { const c = e.target.closest('[data-c]')?.dataset.c; if (c) { p.value = c; $('[name=value]', d).value = c; } }); }, save: (p) => doBulk({ do: 'category', value: p.value.trim() }, p.value.trim() ? `归到「${p.value.trim()}」了` : '不分类了') }); return d; },
   event() {
     const evs = ctx.events.filter((e) => !e.ended); if (!evs.length) return toast('还没有展会，先去建一场', true);
-    panel({ title: `${sel.size} 件在哪场卖`, data: { do: 'join', event: String(evs[0].id), stock: '' }, saveText: '确定', body: (p) => html`<div class="roles">${[['join', '加到这一场', '已经在卖的不受影响'], ['leave', '从这一场拿掉', '这场就不卖了，别的场次照旧']].map(([k, n, x]) => html`<label><input type="radio" name="do" value="${k}" ${raw(k === p.do ? 'checked' : '')}><span><b>${n}</b>${x}</span></label>`)}</div>${field('哪一场', html`<select name="event">${opts(evs.map((e) => [e.id, e.name]), p.event)}</select>`)}${field('每个规格带多少', input('stock', p.stock, 'inputmode="numeric" maxlength="6" placeholder="留空：不限，已经填过的不动"'))}`,
+    panel({ title: `${sel.size} 件在哪场卖`, data: { do: 'join', event: String(evs[0].id), stock: '' }, saveText: '确定', body: (p) => html`<div class="roles">${[['join', '加到这一场', '已经在卖的不受影响'], ['leave', '从这一场拿掉', '这场就不卖了，别的场次照旧']].map(([k, n, x]) => html`<label><input type="radio" name="do" value="${k}" ${raw(k === p.do ? 'checked' : '')}><span><b>${n}</b>${x}</span></label>`)}</div>${field('哪一场', html`<select name="event">${opts(evs.map((e) => [e.id, e.name]), p.event)}</select>`)}${field('每个规格网上还能订几件', input('stock', p.stock, 'inputmode="numeric" maxlength="6" placeholder="留空：不限，已经填过的不动"'))}`,
       async save(p) { const v = String(p.stock).trim(), e = evs.find((x) => String(x.id) === p.event); if (p.do === 'join' && v && !/^\d{1,6}$/.test(v)) { toast('数量填整数', true); return false; } return doBulk({ do: p.do, event: Number(p.event), ...(p.do === 'join' && v && { stock: Number(v) }) }, p.do === 'join' ? `加到「${e.name}」了` : `从「${e.name}」拿掉了`); } });
   },
   price() {
@@ -89,9 +95,10 @@ const BULK = {
       async save(p) { const v = String(p.value).trim(), neg = p.mode === 'add' && v.startsWith('-'), n = p.mode === 'rate' ? (/^\d{1,3}$/.test(v) ? Number(v) : NaN) : cents(v.replace(/^[-+]/, '')) * (neg ? -1 : 1); if (Number.isNaN(n) || (p.mode === 'rate' && !n)) { toast('数字不对', true); return false; } return doBulk({ do: 'price', mode: p.mode, value: n }, '改好价了'); } });
   },
   more() {
-    const d = popup('doc', html`<h2>${sel.size} 件</h2><div class="why stack"><button class="btn soft" data-m="web1">打开网购</button><button class="btn soft" data-m="web0">关掉网购</button><button class="btn soft" data-m="limit">每单限购</button><button class="btn soft" data-m="top">排到最前面</button><button class="btn soft" data-m="end">排到最后面</button></div>`);
+    const d = popup('doc', html`<h2>${sel.size} 件</h2><div class="why stack"><button class="btn soft" data-m="web1">打开网购</button><button class="btn soft" data-m="web0">关掉网购</button><button class="btn soft" data-m="limit">每单限购</button><button class="btn soft" data-m="offAt">预计下架时间</button><button class="btn soft" data-m="top">排到最前面</button><button class="btn soft" data-m="end">排到最后面</button></div>`);
     d.addEventListener('click', async (e) => {
       const m = e.target.closest('[data-m]')?.dataset.m; if (!m) return; d.close(); if (m === 'web1' || m === 'web0') return doBulk({ do: 'online', value: m === 'web1' }, m === 'web1' ? '打开网购了' : '关掉网购了');
+      if (m === 'offAt') return panel({ title: `${sel.size} 件几点下架`, data: { at: '' }, body: (p) => field('到这个时间自动下架（北京时间）', html`<input type="datetime-local" name="at" value="${p.at}" min="${bjText(Date.now())}">`, '空着就是取消，不定时下架了。已经下的订单不受影响'), async save(p) { const t = p.at ? bjTime(p.at) : 0; if (Number.isNaN(t) || (t && t <= Date.now())) { toast('选一个以后的时间', true); return false; } return doBulk({ do: 'offAt', value: t }, t ? `会在 ${say(t)} 下架` : '不定时下架了'); } });
       if (m === 'limit') return panel({ title: '每单限购', data: { n: '' }, body: (p) => field('一单最多几件', input('n', p.n, 'inputmode="numeric" maxlength="2" placeholder="留空为不限"')), save(p) { const n = Number(String(p.n).trim() || 0); if (!Number.isInteger(n) || n < 0) { toast('填整数', true); return false; } return doBulk({ do: 'limit', value: n }, n ? `每单限购 ${n} 件` : '不限购了'); } });
       const on = goods.list.filter((p) => sel.has(p.id)).map((p) => p.id), off = goods.list.filter((p) => !sel.has(p.id)).map((p) => p.id); try { await api('PUT', '/api/admin/products/order', { ids: m === 'top' ? [...on, ...off] : [...off, ...on] }); toast('排好了'); await again(); } catch (x) { fail(x); }
     });
@@ -100,7 +107,7 @@ const BULK = {
 function row(p, drag) {
   const pr = p.skus.map((s) => s.price), at = ctx.events.filter((e) => p.at[e.id] && !e.ended), links = Object.keys(NAMES).filter((k) => p.links[k]).map((k) => NAMES[k]).concat(p.links.other ? p.links.otherName : []), web = p.online ? links : [];
   return html`<div class="row ${p.status}" data-id="${p.id}"><label class="pick"><input type="checkbox" data-sel="${p.id}" aria-label="选中 ${p.name}"></label>${drag ? html`<button class="grip" data-drag aria-label="拖动排序，也可用方向键">${icon('drag')}</button>` : html`<span></span>`}<a href="#/products/${p.id}">${pic(p.images[0])}</a><a href="#/products/${p.id}"><h3>${p.name}</h3><p><span class="num">${p.status === 'off' && !Math.max(...pr) ? '未定价' : cost(Math.min(...pr))}${Math.max(...pr) > Math.min(...pr) && ' 起'}</span>${(flat || f.sort) && p.category && html`<span>${p.category}</span>`}<span class="pno">#${p.id}</span></p>
-    <p class="tags">${p.onAt > 0 && html`<i class="due">${icon('clock')}${say(p.onAt)} 上架</i>`}${at.map((e) => { const n = Object.values(p.at[e.id]), left = n.every((x) => x !== null) ? n.reduce((a, b) => a + b, 0) : null; return html`<i class="${left === 0 ? 'zero' : ''}">${e.name}${left !== null && html` <b>${left || '售罄'}</b>`}</i>`; })}${web.map((n) => html`<i class="web">${n}</i>`)}${p.online && !links.length && html`<i class="wait">网购，还没填链接</i>`}${!at.length && !p.online && html`<i class="zero">没有设置在哪儿卖</i>`}</p></a><span class="do"><a class="ico" href="#/products/copy-${p.id}" aria-label="复制 ${p.name}" title="复制一个，改改图和价格就行">${icon('copy')}</a>${sw('on', p.status === 'on', '', `data-act="p-toggle" data-id="${p.id}"`)}</span></div>`;
+    <p class="tags">${p.onAt > 0 && html`<i class="due">${icon('clock')}${say(p.onAt)} 上架</i>`}${p.offAt > Date.now() && html`<i class="due">${icon('clock')}${say(p.offAt)} 下架</i>`}${at.map((e) => { const n = Object.values(p.at[e.id]), left = n.every((x) => x !== null) ? n.reduce((a, b) => a + b, 0) : null; return html`<i class="${left === 0 ? 'zero' : ''}">${e.name}${left !== null && html` <b>${left || '售罄'}</b>`}</i>`; })}${web.map((n) => html`<i class="web">${n}</i>`)}${p.online && !links.length && html`<i class="wait">网购，还没填链接</i>`}${!at.length && !p.online && html`<i class="zero">没有设置在哪儿卖</i>`}</p></a><span class="do"><a class="ico" href="#/products/copy-${p.id}" aria-label="复制 ${p.name}" title="复制一个，改改图和价格就行">${icon('copy')}</a>${sw('on', p.status === 'on', '', `data-act="p-toggle" data-id="${p.id}"`)}</span></div>`;
 }
 export async function pageProducts(b) {
   if (!goods.list.length) put(view, '');
@@ -117,10 +124,10 @@ export async function editProduct(id) {
   const src = goods.list.find((x) => x.id === Number(id)), evs = ctx.events.filter((e) => !e.ended || src?.at[e.id]);
   if (id !== 'new' && !src && !base && !mould) { toast('商品不存在', true); return void (location.hash = '#/products'); }
   const money = (c) => (c / 100).toFixed(2).replace(/\.00$/, ''), like = base || src;
-  const data = mould ? { name: '', category: mould.category, description: mould.description, limit: mould.limit || '', when: 'on', at: '', online: mould.online, images: [], taobao: '', pdd: '', booth: '', amazon: '', other: '', otherName: '', events: evs.length === 1 ? [evs[0].id] : [], skus: mould.skus.map((s) => ({ specName: s.specName, price: money(s.price), image: '', stock: {} })) }
+  const data = mould ? { name: '', category: mould.category, description: mould.description, limit: mould.limit || '', when: 'on', at: '', offAt: '', online: mould.online, images: [], taobao: '', pdd: '', booth: '', amazon: '', other: '', otherName: '', events: evs.length === 1 ? [evs[0].id] : [], skus: mould.skus.map((s) => ({ specName: s.specName, price: money(s.price), image: '', stock: {} })) }
     : base ? { ...shape(base), name: [...base.name].slice(0, 76).join('') + ' 副本', seen: undefined, skus: shape(base).skus.map(({ id: _, was, ...s }) => s) } : src ? shape(src)
-    : { name: '', category: '', description: '', limit: '', when: 'on', at: '', online: false, images: [], taobao: '', pdd: '', booth: '', amazon: '', other: '', otherName: '', events: evs.length === 1 ? [evs[0].id] : [], skus: [{ specName: '默认', price: '', image: '', stock: {} }] };
-  function shape(src) { return { name: src.name, category: src.category, description: src.description, limit: src.limit || '', when: src.onAt ? 'at' : src.status === 'on' ? 'on' : 'off', at: src.onAt ? bjText(src.onAt) : '', online: src.online, images: [...src.images], taobao: src.links.taobao || '', pdd: src.links.pdd || '', booth: src.links.booth || '', amazon: src.links.amazon || '', seen: src.updatedAt, other: src.links.other || '', otherName: src.links.otherName || '', events: evs.filter((e) => src.at[e.id]).map((e) => e.id),
+    : { name: '', category: '', description: '', limit: '', when: 'on', at: '', offAt: '', online: false, images: [], taobao: '', pdd: '', booth: '', amazon: '', other: '', otherName: '', events: evs.length === 1 ? [evs[0].id] : [], skus: [{ specName: '默认', price: '', image: '', stock: {} }] };
+  function shape(src) { return { name: src.name, category: src.category, description: src.description, limit: src.limit || '', when: src.onAt ? 'at' : src.status === 'on' ? 'on' : 'off', at: src.onAt ? bjText(src.onAt) : '', offAt: src.offAt > Date.now() ? bjText(src.offAt) : '', online: src.online, images: [...src.images], taobao: src.links.taobao || '', pdd: src.links.pdd || '', booth: src.links.booth || '', amazon: src.links.amazon || '', seen: src.updatedAt, other: src.links.other || '', otherName: src.links.otherName || '', events: evs.filter((e) => src.at[e.id]).map((e) => e.id),
     skus: src.skus.map((s) => { const stock = Object.fromEntries(evs.map((e) => [e.id, src.at[e.id]?.[s.id] ?? ''])); return { id: s.id, specName: s.specName, price: money(s.price), image: s.image || '', stock, was: { ...stock } }; }) }; }
   const old = store.get('draft:p3:' + id); // 上一版没保存完的草稿接着用
   if (old?.skus) { store.del('draft:p3:' + id); if (!store.get('draft:p4:' + id)) store.set('draft:p4:' + id, { ...data, ...old, when: old.on === false ? 'off' : 'on', at: '', skus: old.skus.map((s) => ({ image: '', ...s })) }); }
@@ -132,14 +139,15 @@ export async function editProduct(id) {
         ${field('介绍', html`<textarea name="description" maxlength="3000">${p.description}</textarea>`)}</section>
       <section class="part"><h3>规格和价格</h3><p class="hint">只有一种的，填价格就行。有好几种的点「加一个规格」，左边的方框给每种配图：顾客点哪种，前面的大图就换成哪种。</p><div id="skus"></div><button type="button" class="btn soft sm" data-k="add">${icon('plus')}加一个规格</button></section>
       <section class="part"><h3>现场取货</h3><div id="where"></div>${field('每单限购', input('limit', p.limit, 'inputmode="numeric" maxlength="2" placeholder="不限"'))}</section>
+      <section class="part"><h3>什么时候下架</h3>${field('预计下架（选填，北京时间）', html`<input type="datetime-local" name="offAt" value="${p.offAt || ''}">`, '到点自动下架，顾客页面会写“预计几月几日下架”。已经下的订单照常取。不填就一直卖')}</section>
       <section class="part"><h3>网购</h3>${sw('online', p.online, '网上也卖')}<p class="hint">打开就会出现在商店的「网购」里。链接可以晚点再补，没补之前显示“链接准备中”。</p><div id="web" ${raw(p.online ? '' : 'hidden')}><p class="hint">在 App 里点分享、复制链接，整段粘贴进来就行。没有的留空。</p>${Object.entries(NAMES).map(([k, n]) => field(n, input(k, p[k], 'inputmode="url" autocomplete="off"')))}${like?.links.other && html`<div class="two other">${field('其他，叫什么', input('otherName', p.otherName, 'maxlength="12" placeholder="例如 微店"'))}${field('链接', input('other', p.other, 'inputmode="url" autocomplete="off"'))}</div>`}</div></section>
-      <button type="button" class="lost" data-k="tpl">${icon('copy')}把规格、价格、介绍存成模板</button>`,
+      <div id="to-stock"></div><button type="button" class="lost" data-k="tpl">${icon('copy')}把规格、价格、介绍存成模板</button>`,
     foot: html`${src && html`<button class="ico" data-k="del" aria-label="删除商品">${icon('trash')}</button>`}<div class="sched"></div><select name="when" aria-label="上架"></select>${!src && html`<button class="btn soft" data-k="again" title="保存后照着这个再开一个">保存并再加一个</button>`}`,
     setup(d, p, keep) {
       const only = () => p.skus.length === 1, shownName = (s) => (only() && !specOf(p.name, s.specName) ? '' : s.specName); // 只有一种时，“默认”和抄了一遍商品名的都不摆出来；存着的不动
       const skus = () => put($('#skus', d), html`<div class="sku sku-h ${only() ? 'one' : ''}"><span></span><span>${only() ? '规格名（只有一种就不用填）' : '规格'}</span><span>价格（元，0 为无料）</span></div>${p.skus.map((s, i) => html`<div class="sku ${only() ? 'one' : ''}" data-i="${i}"><button type="button" class="sku-img ${s.image ? 'has' : ''}" data-k="img" aria-label="${s.specName || '这个规格'}的配图" title="${s.image ? '换图' : '配图（选填）'}">${s.image ? pic(s.image) : icon('image')}</button><input data-n="specName" maxlength="60" aria-label="规格名" placeholder="${only() ? '不用填' : '例如 A 款'}" value="${shownName(s)}"><input data-n="price" inputmode="decimal" aria-label="价格（元）" value="${s.price}"><button type="button" class="ico" data-k="rm" aria-label="删除规格">${icon('x')}</button></div>`)}`);
-      const where = () => put($('#where', d), evs.length ? html`<p class="hint">勾上在哪几场卖，再填带去的数量。数量留空就是不限。</p>${evs.map((e) => html`<div class="spot ${p.events.includes(e.id) ? 'on' : ''}"><label class="check"><input type="checkbox" data-e="${e.id}" ${raw(p.events.includes(e.id) ? 'checked' : '')}><b>${e.name}</b><span>${e.city}</span></label>${p.events.includes(e.id) && html`<div class="stocks">${p.skus.map((s, i) => html`<label>${only() ? '数量' : s.specName || '未命名'}<input data-s="${i}" data-e2="${e.id}" inputmode="numeric" maxlength="6" placeholder="不限" value="${s.stock[e.id] ?? ''}"></label>`)}</div>`}</div>`)}` : html`<p class="hint">还没有展会。先去「展会」里建一场，或只填网购链接。</p>`);
-      skus(); where(); pics($('#pi', d), p.images, Infinity, keep);
+      const where = () => put($('#where', d), evs.length ? html`<p class="hint">勾上在哪几场卖，再填「网上还能订」：顾客现在还能下几件，留空就是不限。这个数只管网上，不动仓库；带货去现场用「装箱」，数实物用「盘点」。</p>${evs.map((e) => html`<div class="spot ${p.events.includes(e.id) ? 'on' : ''}"><label class="check"><input type="checkbox" data-e="${e.id}" ${raw(p.events.includes(e.id) ? 'checked' : '')}><b>${e.name}</b><span>${e.city}</span></label>${p.events.includes(e.id) && html`<div class="stocks">${p.skus.map((s, i) => html`<label>${only() ? '网上还能订' : html`${s.specName || '未命名'}<em>网上还能订</em>`}<input data-s="${i}" data-e2="${e.id}" inputmode="numeric" maxlength="6" placeholder="不限" value="${s.stock[e.id] ?? ''}"><span data-tip="${i}-${e.id}">${onsiteTip(e.id, s.id, s.stock[e.id])}</span></label>`)}</div>`}</div>`)}` : html`<p class="hint">还没有展会。先去「展会」里建一场，或只填网购链接。</p>`);
+      skus(); where(); if (src) loadOnsite().then(() => { if (!d.isConnected) return; where(); const id = stockItem[src.skus[0].id]; if (id) put($('#to-stock', d), html`<a class="lost" href="/manage#/stock/${id}">${icon('box')}看它的仓库：一共有几件、每场带了几件</a>`); }); pics($('#pi', d), p.images, Infinity, keep);
       // 什么时候上架
       const when = $('[name=when]', d), box = $('.sched', d);
       put(when, opts([['on', '现在上架'], ['at', '定时上架'], ['off', '先不上架']], p.when));
@@ -148,7 +156,7 @@ export async function editProduct(id) {
       d.addEventListener('input', (e) => {
         const t = e.target, r = t.closest('[data-i]');
         if (r && t.dataset.n) { p.skus[r.dataset.i][t.dataset.n] = t.value; if (t.dataset.n === 'specName') where(); keep(); }
-        if (t.dataset.s) { p.skus[t.dataset.s].stock[t.dataset.e2] = t.value; keep(); }
+        if (t.dataset.s) { const k = p.skus[t.dataset.s]; k.stock[t.dataset.e2] = t.value; put($(`[data-tip="${t.dataset.s}-${t.dataset.e2}"]`, d), onsiteTip(t.dataset.e2, k.id, t.value)); keep(); }
       });
       const web = (on) => { $('#web', d).hidden = !on; };
       for (const k of [...Object.keys(NAMES), 'other']) $(`[name=${k}]`, d)?.addEventListener('input', (e) => { if (e.target.value.trim() && !p.online) { p.online = true; $('[name=online]', d).checked = true; web(true); keep(); } });
@@ -175,7 +183,7 @@ export async function editProduct(id) {
         if (Number.isNaN(c)) return stop(d, at('price'), '价格填数字，最多两位小数');
         for (const e of p.events) {
           const v = String(s.stock[e] ?? '').trim();
-          if (v && !/^\d{1,6}$/.test(v)) return stop(d, `[data-s="${i}"][data-e2="${e}"]`, '库存填整数，留空为不限');
+          if (v && !/^\d{1,6}$/.test(v)) return stop(d, `[data-s="${i}"][data-e2="${e}"]`, '网上还能订几件，填整数，留空为不限');
           if (!s.id || !src.at[e] || v !== String(s.was?.[e] ?? '')) stock[e] = v === '' ? null : Number(v); // 没动过库存就不传，避免覆盖刚卖掉的数量
         }
         skus.push({ ...(s.id ? { id: s.id } : {}), specName: s.specName.trim() || '默认', price: c, image: s.image || '', stock });
@@ -184,9 +192,10 @@ export async function editProduct(id) {
       const onAt = p.when === 'at' ? bjTime(p.at) : 0;
       if (Number.isNaN(onAt)) return stop(d, 'at', '选一下几点上架');
       if (onAt && onAt <= Date.now()) return stop(d, 'at', '这个时间已经过了，选晚一点的');
+      const offAt = p.offAt ? bjTime(p.offAt) : 0; if (Number.isNaN(offAt)) return stop(d, 'offAt', '下架时间不对'); if (offAt && offAt <= Date.now()) return stop(d, 'offAt', '下架时间已经过了，选晚一点的'); if (offAt && offAt <= onAt) return stop(d, 'offAt', '下架时间要晚于上架时间');
       if (p.when !== 'off' && skus.some((s) => s.price === 0) && !src?.skus.some((s) => s.price === 0) && !(await ask({ title: '价格是 0', body: '会显示为“无料”', ok: '就是无料', cancel: '去改价' }))) return false;
       const kept = src ? Object.keys(src.at).map(Number).filter((e) => !evs.some((x) => x.id === e)) : []; // 已结束的展会不在表单里，原样保留
-      const body = { name: p.name, category: p.category, description: p.description, images: p.images, online: p.online, limit: Number(p.limit) || 0, status: p.when === 'on' ? 'on' : 'off', onAt, sort: src?.sort ?? Math.max(0, ...goods.list.map((x) => x.sort)) + 1, skus, events: [...p.events, ...kept], links: { taobao: p.taobao, pdd: p.pdd, booth: p.booth, amazon: p.amazon, other: p.other, otherName: p.otherName } };
+      const body = { name: p.name, category: p.category, description: p.description, images: p.images, online: p.online, limit: Number(p.limit) || 0, status: p.when === 'on' ? 'on' : 'off', onAt, offAt, sort: src?.sort ?? Math.max(0, ...goods.list.map((x) => x.sort)) + 1, skus, events: [...p.events, ...kept], links: { taobao: p.taobao, pdd: p.pdd, booth: p.booth, amazon: p.amazon, other: p.other, otherName: p.otherName } };
       const { product } = await (src ? save409('/api/admin/products/' + src.id, { ...body, seen: p.seen }) : api('POST', '/api/admin/products', body));
       toast(product.onAt ? `已保存，${say(product.onAt)} 自动上架` : '已保存'); await loadProducts(); drawProducts();
       if (more) setTimeout(() => { location.hash = '#/products/copy-' + product.id; }, 60);
@@ -241,7 +250,7 @@ export const productActs = {
     const p = goods.list.find((x) => x.id === Number(b.dataset.id)), on = b.checked;
     if (on && p.onAt && !(await ask({ title: '现在就上架？', body: `原来定的是 ${say(p.onAt)}，现在上架后定时就取消了`, ok: '现在上架', cancel: '再等等' }))) { b.checked = false; return; }
     if (on && p.skus.some((s) => s.price === 0) && !(await ask({ title: '价格是 0', body: '会显示为“无料”', ok: '上架', cancel: '先改价' }))) { b.checked = false; return; }
-    try { await api('PATCH', `/api/admin/products/${p.id}/status`, { status: on ? 'on' : 'off' }); p.status = on ? 'on' : 'off'; p.onAt = 0; drawProducts(); } catch (e) { b.checked = !on; fail(e); }
+    try { await api('PATCH', `/api/admin/products/${p.id}/status`, { status: on ? 'on' : 'off' }); p.status = on ? 'on' : 'off'; p.onAt = 0; if (on && p.offAt <= Date.now()) p.offAt = 0; drawProducts(); } catch (e) { b.checked = !on; fail(e); }
   },
   async 'p-bulk'() { const files = await chooseFiles(true); if (!files.length) return; const up = await uploadAll(files); if (up.length) await makeDrafts(up.map((x) => ({ name: x.name, image: x.url }))).catch(fail); },
 };

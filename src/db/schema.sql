@@ -12,6 +12,7 @@ CREATE TABLE IF NOT EXISTS products (
   listed      INTEGER NOT NULL DEFAULT 0,                  -- 是否上架过；没上架过的草稿对外不可见
   online      INTEGER NOT NULL DEFAULT 0,                  -- 网上也卖。链接可以晚点再补
   on_at       INTEGER NOT NULL DEFAULT 0,                  -- 定时上架的时间，0 = 没定
+  off_at      INTEGER NOT NULL DEFAULT 0,                  -- 预计下架的时间，到点自动下架，0 = 没定
   created_at  INTEGER NOT NULL,
   updated_at  INTEGER NOT NULL
 );
@@ -547,6 +548,10 @@ CREATE TABLE IF NOT EXISTS af_lines (
   place_id INTEGER NOT NULL DEFAULT 0, amount INTEGER NOT NULL DEFAULT 0, note TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS ix_af_lines ON af_lines(refund_id, id);
+-- 零散的标记：item 这款数过了，account 这个账户填过余额，paper.* 这一笔不用票
+CREATE TABLE IF NOT EXISTS erp_marks (
+  kind TEXT NOT NULL, ref_id INTEGER NOT NULL, v TEXT NOT NULL DEFAULT '', who TEXT NOT NULL DEFAULT '', at INTEGER NOT NULL, PRIMARY KEY (kind, ref_id)
+) WITHOUT ROWID;
 -- 合同、报价、付款截图挂在哪张单上。文件在 data/files，登录才能看
 CREATE TABLE IF NOT EXISTS att_files (
   id INTEGER PRIMARY KEY AUTOINCREMENT, ref_kind TEXT NOT NULL, ref_id INTEGER NOT NULL, file TEXT NOT NULL, original TEXT NOT NULL DEFAULT '', size INTEGER NOT NULL,

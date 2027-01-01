@@ -35,8 +35,9 @@ function wrap(raw) {
     }
     return s;
   };
-  let depth = 0;
+  let depth = 0; const rolled = new Set();
   return {
+    rolled,
     get: (sql, ...p) => prep(sql).get(...p),
     all: (sql, ...p) => prep(sql).all(...p),
     run: (sql, ...p) => (depth ? prep(sql).run(...p) : guard(() => prep(sql).run(...p))),
@@ -50,7 +51,7 @@ function wrap(raw) {
         raw.exec('COMMIT');
         return out;
       } catch (e) {
-        try { raw.exec('ROLLBACK'); } catch { /* 磁盘满这类错误，SQLite 自己已经撤销了 */ }
+        try { raw.exec('ROLLBACK'); } catch { /* 磁盘满这类错误，SQLite 自己已经撤销了 */ } for (const f of rolled) f();
         throw e;
       } finally { depth = 0; }
     },

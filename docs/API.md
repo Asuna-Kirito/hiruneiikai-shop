@@ -78,7 +78,7 @@ POST /api/orders        请求头 X-Visitor-Id：浏览器生成的随机 ID（�
 | POST | `/api/admin/upload`，`/upload/:name/thumb?size=s`（或 `xs`），GET `/media?folder=&q=&before=`（`folder` 0 是没分类的，不写是全部；`before` 是上一页最后一张的 `时间_名字`），PATCH `/media/:name` `{original}`，DELETE `/media/:name`，POST `/media/move` `{names, folder}`。上传时 `?folder=` 直接放进文件夹 | |
 | GET POST | `/api/admin/folders` `{name, parent}`，PATCH DELETE `/folders/:id`。删文件夹时里面的东西挪到上一层 | |
 | GET | `/api/admin/feedback?done=1`，PATCH DELETE `/feedback/:id`，POST `/feedback/:id/reply` `{body, mail?, done?}` 发回信，对方没留邮箱时用 `mail` 指定。没开邮箱服务返回 `409 MAIL_OFF` | |
-| POST | `/api/admin/products/bulk` `{ids, do, …}` | 一次改一批，全成或全不成。`do` 是 `status` `category` `online` `limit` `join` `leave` `price` `delete` |
+| POST | `/api/admin/products/bulk` `{ids, do, …}` | 一次改一批，全成或全不成。`do` 是 `status` `category` `online` `limit` `join` `leave` `price` `offAt` `delete` |
 | GET | `/api/admin/users/:id/devices`，POST `/users/:id/kick`，PATCH `/users/:id` `{disabled}` | 登录着的设备、让人下线、停用 |
 | POST | `/api/admin/users/bulk` `{ids, do, value}` | 一次改几个人。`do` 是 `team` `events` `expires` `disabled` `kick` |
 | POST | `/api/admin/me/password/code` | 忘了现在的密码：往自己绑定的邮箱发验证码，再用 `PUT /me/password` `{code, password}` 改。所有人都能用 |
@@ -109,11 +109,12 @@ POST /api/orders        请求头 X-Visitor-Id：浏览器生成的随机 ID（�
 
 ### 经营后台
 
-都在 `/api/admin/erp/` 下面。没打开开关、没开账时，要记账的接口返回 `409 ERP_OFF`。带 `k` 的是防重号，同一个 `k` 交几次只算一次。金额单位是分。
+都在 `/api/admin/erp/` 下面。不用先打开：第一次交会动货动钱的数，就从那一刻开始自动记。暂停自动记账时，这些接口返回 `409 ERP_PAUSED`，查看的照常。货还没数过又不够减时返回 `409 NOT_FILLED`。带 `k` 的是防重号，同一个 `k` 交几次只算一次。金额单位是分。
 
 | 方法 | 路径 | 谁能用 |
 |---|---|---|
-| GET | `me` 我是谁、开没开 | 取货员 |
+| GET | `me` 我是谁、开始记了没有、是不是暂停着 | 取货员 |
+| GET | `onsite` 自己那几场现在的情况（给网站后台的订单页用） | 场次负责人 |
 | GET | `field/:event` 这场每款剩几件；负责人以上多一份收款 `till` | 取货员 |
 | POST DELETE | `field/:event/gift` `{k, at?, lines: [{sku, qty}]}` 送出、撤回 | 取货员 |
 | GET PUT | `field/:event/count` 数好的件数交给负责人 | 取货员 |
@@ -128,7 +129,10 @@ POST /api/orders        请求头 X-Visitor-Id：浏览器生成的随机 ID（�
 | GET POST DELETE | `files` 不公开的文件，`files/:id` 看 | 管理员只有设计稿、打样照 |
 | GET POST PUT | `accounts` `ledger` `transfer` `dues` `dues/:id/pay` `spends` `budgets` `bills` `payout` `terms` `terms/:id/draft` `terms/:id/sheet` `sheets/:id`，`ops/:id/undo` 撤销转账付款这类 | 超级管理员 |
 | GET | `report?from=&to=&by=day,month,year,event,project,channel`，`report/items`，`report.xlsx`；PUT `lock` `{month}` 锁账 | 超级管理员 |
-| GET PUT POST | `conf` 开关，`open` 开账，`check` 对账，`database`，`keys`，`far` 异地备份（`far/run` `far/try` `far/list` `far/code` `far/restore` `far/pull.ps1`） | 超级管理员 |
+| GET POST DELETE | `begin` 期初数 `{k, lines: [{item, seen, base, cost?, place?}], accounts: [{id, real, base}], dues}`，`begin/now` 什么都不填先开始，`begin/:id` 撤掉那一次 | 超级管理员 |
+| GET | `remind` 铃铛里的提醒，金额只给超级管理员 | 管理员 |
+| GET PUT | `paper` 哪些没票、标「不用票」 | 超级管理员 |
+| GET PUT POST | `conf` 暂停和参数，`open` 一次填完的老办法，`check` 对账，`database`，`keys`，`far` 异地备份（`far/run` `far/try` `far/list` `far/code` `far/restore` `far/pull.ps1`） | 超级管理员 |
 
 现场忙时开单走原来的 `POST /api/admin/booth`，多带 `quick: true, late: true`，`pay` 可以空着。
 

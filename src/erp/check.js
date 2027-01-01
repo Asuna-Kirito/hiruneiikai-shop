@@ -4,7 +4,7 @@ export const RULES = ['每款的进出加起来等于现在剩的', '各地点�
 
 export function checkAll(db) {
   const wrong = [], add = (rule, text, ref = null) => wrong.length < 200 && wrong.push({ rule, text, ref }), names = () => new Map(db.all('SELECT id, name, spec FROM wh_items').map((i) => [i.id, i.name + (i.spec ? ' ' + i.spec : '')]));
-  let conf = {}; try { conf = JSON.parse(db.get("SELECT data FROM config WHERE k='erp'")?.data || '{}'); } catch { /* 没设过 */ } if (!conf.opened) return { at: Date.now(), ok: true, wrong, count: 0 }; const name = names();
+  let conf = {}; try { conf = JSON.parse(db.get("SELECT data FROM config WHERE k='erp'")?.data || '{}'); } catch { /* 没设过 */ } if (!conf.opened) return { at: Date.now(), ok: true, wrong, hints: [], count: 0 }; const name = names();
   // 1 单据上写的件数 = 流水里的件数
   for (const r of num(db.all("SELECT d.no, l.item_id AS item, SUM(CASE WHEN d.kind IN ('out','sale') THEN -l.qty ELSE l.qty END) AS want, (SELECT COALESCE(SUM(m.qty),0) FROM wh_moves m WHERE m.op_id=d.op_id AND m.item_id=l.item_id AND m.reason<>'fill' AND (d.kind IN ('in','out','sale','count') OR m.place_id=d.to_id)) AS got FROM wh_docs d JOIN ops o ON o.id=d.op_id JOIN wh_doc_lines l ON l.doc_id=d.id LEFT JOIN wh_items i ON i.id=l.item_id LEFT JOIN st_terms t ON t.id=i.term_id AND t.kind='direct' WHERE d.state='done' AND d.op_id>0 AND d.kind IN ('in','pack','move','out','sale','count') AND instr(o.data, '\"kit\"')=0 AND t.id IS NULL GROUP BY d.id, d.no, d.kind, d.op_id, d.to_id, l.item_id"), 'want', 'got')) if (r.want !== r.got) add(1, `单据 ${r.no} 的「${name.get(r.item)}」写的是 ${r.want} 件，流水里是 ${r.got} 件`);
   // 2 撤销的和原来的正好抵消；直发的不留库存
@@ -32,5 +32,7 @@ export function checkAll(db) {
   // 6 调拨、转账、收付欠款，两边抵平
   for (const r of db.all("SELECT op_id AS op, item_id AS item FROM wh_moves WHERE reason='move' GROUP BY op_id, item_id HAVING SUM(qty)<>0 OR SUM(cost)<>0")) add(6, `第 ${r.op} 次操作搬「${name.get(r.item)}」，两边件数不一样`, ['op', r.op]);
   for (const r of db.all("SELECT op_id AS op, cat FROM fin_moves WHERE cat IN ('move','due') GROUP BY op_id, cat HAVING SUM(amount)<>0")) add(6, `第 ${r.op} 次操作的${r.cat === 'move' ? '转账' : '欠款'}两边差了钱`, ['op', r.op]);
-  return { at: Date.now(), ok: !wrong.length, wrong, count: db.get('SELECT COUNT(*) AS n FROM ops').n };
+  // 只提醒，不算错：网上还能订的比现场能卖的多，可能会卖超
+  const hints = db.all("SELECT e.name AS event, i.code, i.name, i.spec, x.stock, COALESCE((SELECT SUM(m.qty) FROM wh_moves m WHERE m.item_id=i.id AND m.place_id=p.id),0) AS have, COALESCE((SELECT SUM(k.qty) FROM orders o JOIN order_items k ON k.order_id=o.id WHERE o.event_id=e.id AND o.status='pending' AND k.sku_id=x.sku_id),0) AS due FROM event_skus x JOIN events e ON e.id=x.event_id AND e.status='on' AND (e.ends_on='' OR e.ends_on>=?) JOIN wh_places p ON p.event_id=e.id JOIN wh_items i ON i.sku_id=x.sku_id WHERE x.stock IS NOT NULL AND x.out_at=0 AND EXISTS (SELECT 1 FROM wh_moves m WHERE m.item_id=i.id AND m.place_id=p.id AND m.qty>0 AND m.reason IN ('move','in','open','count'))", new Date(Date.now() + 288e5).toISOString().slice(0, 10)).map((r) => ({ ...r, free: Math.max(0, Number(r.have) - Number(r.due)) })).filter((r) => r.stock > r.free).slice(0, 100).map((r) => ({ code: r.code, text: `「${r.event}」的「${r.name}${r.spec ? ' ' + r.spec : ''}」网上还能订 ${r.stock} 件，现场能卖的只有 ${r.free} 件`, more: r.stock - r.free }));
+  return { at: Date.now(), ok: !wrong.length, wrong, hints, count: db.get('SELECT COUNT(*) AS n FROM ops').n };
 }

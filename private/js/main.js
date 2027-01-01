@@ -3,7 +3,7 @@ import { $, $$, html, icon, put, raw, when } from '/js/lib/dom.js';
 import { ask, toast } from '/js/lib/ui.js';
 import { store } from '/js/lib/store.js';
 import { fonts, offline } from '/js/lib/load.js';
-import { api, can, ctx, fail, field, input, loadEvents, panel, popup, rawApi, route, stand } from '/admin/js/core.js';
+import { api, can, ctx, fail, field, input, loadEvents, panel, popup, rawApi, route, stand, stay, unstay } from '/admin/js/core.js';
 import { todayText } from '/js/lib/goods.js';
 import { forget, lost, queued, read } from '/admin/js/away.js';
 import { audio } from '/admin/js/sound.js';
@@ -11,6 +11,7 @@ import { boothActs, boothFresh } from '/admin/js/booth.js';
 import { alertActs, keepPush } from '/admin/js/push.js';
 import { fresh, liveOrders, loadOrders, orderActs, pageOrders } from '/admin/js/orders.js';
 import { pageStats, statActs } from '/admin/js/stats.js';
+import { afterActs, pageAfter } from '/admin/js/after.js';
 import { drawProducts, editProduct, goods, loadProducts, pageProducts, productActs } from '/admin/js/products.js';
 import { dealActs, pageDeals } from '/admin/js/deals.js';
 import { pageShelf, shelfActs } from '/admin/js/shelf.js';
@@ -30,18 +31,18 @@ import { pageTr, trActs, trDirty } from '/admin/js/translate.js';
 
 /* 名字、图标、最低权限、页面 */
 const PAGES = {
-  orders: ['订单', 'slip', 'staff', pageOrders], products: ['商品', 'grid', 'admin', pageProducts], events: ['展会', 'cal', 'lead', pageEvents], stats: ['数据', 'chart', 'lead', () => pageStats()],
+  orders: ['订单', 'slip', 'staff', pageOrders], products: ['商品', 'grid', 'admin', pageProducts], events: ['展会', 'cal', 'lead', pageEvents], after: ['售后', 'undo', 'lead', pageAfter], stats: ['数据', 'chart', 'lead', (b) => pageStats(false, b)],
   shelf: ['展示顺序', 'grid', 'admin', pageShelf], deals: ['优惠', 'gift', 'admin', pageDeals], // 从「商品」里点进来，菜单上不单列
   posts: ['公告', 'news', 'admin', pagePosts], home: ['主页', 'home', 'admin', pageHome], media: ['图片', 'image', 'admin', pageMedia], translate: ['翻译', 'globe', 'admin', pageTr],
   feedback: ['反馈', 'talk', 'admin', pageFeedback], users: ['账号', 'users', 'admin', pageUsers], settings: ['设置', 'gear', 'admin', pageSettings], backup: ['备份', 'db', 'super', pageBackup], me: ['我的', 'user', 'staff', pageMe],
 };
 /** 按用途分组：天天用的卖货在最上，其次是顾客看到的内容，最后是偶尔才动的管理 */
-const GROUPS = { 卖货: ['orders', 'products', 'events', 'stats'], 内容: ['posts', 'home', 'media', 'translate'], 管理: ['feedback', 'users', 'settings', 'backup', 'me'] };
+const GROUPS = { 卖货: ['orders', 'after', 'products', 'events', 'stats'], 内容: ['posts', 'home', 'media', 'translate'], 管理: ['feedback', 'users', 'settings', 'backup', 'me'] };
 const acts = {
-  ...alertActs, ...boothActs, ...diagActs, ...statActs, ...orderActs, ...productActs, ...shelfActs, ...dealActs, ...eventActs, ...shoutActs, ...homeActs, ...postActs, maint, pause: () => pause(), 'pause-edit': () => pause(true), ...feedbackActs, ...userActs, ...meActs, ...trActs, ...backupActs, ...updateActs,
+  ...alertActs, ...afterActs, ...boothActs, ...diagActs, ...statActs, ...orderActs, ...productActs, ...shelfActs, ...dealActs, ...eventActs, ...shoutActs, ...homeActs, ...postActs, maint, pause: () => pause(), 'pause-edit': () => pause(true), ...feedbackActs, ...userActs, ...meActs, ...trActs, ...backupActs, ...updateActs,
   async logout() {
     if ((dirty() || writing() || trDirty()) && !(await ask({ title: '还有没保存的内容', body: '现在退出，这些修改只留在这台设备上。', ok: '仍然退出', danger: true }))) return;
-    if (queued() && !(await ask({ title: `还有 ${queued()} 笔没同步`, body: '现在退出会丢掉这些记录。等网络恢复、同步完再退。', ok: '仍然退出', danger: true }))) return; try { await api('POST', '/api/admin/logout', {}); } catch {} forget(); leaving = true; location.reload(); },
+    if (queued() && !(await ask({ title: `还有 ${queued()} 笔没同步`, body: '现在退出会丢掉这些记录。等网络恢复、同步完再退。', ok: '仍然退出', danger: true }))) return; try { await api('POST', '/api/admin/logout', {}); } catch {} forget(); unstay(); leaving = true; location.reload(); },
   /** 维护中看看改得怎么样：这台设备半小时内能照常看网站 */
   peek() { document.cookie = 'peek=1; Path=/; Max-Age=1800; SameSite=Strict' + (location.protocol === 'https:' ? '; Secure' : ''); open('/', '_blank'); },
   more() { $('#menu').classList.toggle('open'); },
@@ -67,15 +68,19 @@ document.addEventListener('click', (e) => {
   if (b && !b.disabled) Promise.resolve(acts[b.dataset.act]?.(b)).catch(() => {});
 });
 
+/** 左下角去经营后台：跳到对应的那一页，不是都去首页 */
+const MANAGE = { products: '/manage#/stock', events: '/manage#/shows', stats: '/manage#/stats', backup: '/manage#/backup' };
 const where = () => { const r = route(); return Object.hasOwn(PAGES, r.a) && can(PAGES[r.a][2]) ? r.a : 'orders'; };
 ctx.menu = () => {
-  const cur = ['shelf', 'deals'].includes(where()) ? 'products' : where(), badge = { orders: ctx.pending, feedback: ctx.feedback }, all = Object.values(GROUPS).flat().filter((k) => can(PAGES[k][2])), few = all.length <= 5, on = ctx.maint?.on, stop = ctx.site.acceptingOrders === false;
+  const cur = ['shelf', 'deals'].includes(where()) ? 'products' : where(), badge = { orders: ctx.pending, feedback: ctx.feedback }, all = Object.values(GROUPS).flat().filter((k) => can(PAGES[k][2])), few = all.length <= 3, on = ctx.maint?.on, stop = ctx.site.acceptingOrders === false;
   const one = (k) => html`<a href="#/${k}" ${raw(k === cur ? 'aria-current="page"' : '')}>${icon(PAGES[k][1])}${PAGES[k][0]}${badge[k] > 0 && html`<span class="dot">${badge[k] > 999 ? '999+' : badge[k]}</span>`}</a>`;
+  /* 现场（忙时开单、装箱、收摊）是单独一页，断网也能用；手机底栏放不下的收进「更多」 */
+  const field = (cls = '') => html`<a class="${cls}" href="/manage/field?b=a">${icon('bag')}现场</a>`, manage = can('lead') && !stand() && html`<a class="manage" href="${MANAGE[cur] || '/manage'}">${icon('chart')}<span>经营后台<small>仓库、账本</small></span>${icon('right')}</a>`;
   /* 折起来的组只留正在看的那一页；里面有没看的，数字挂在组名上。手机底部那几个不受影响 */
   const shut = store.get('folds', []), head = (n, l) => { const off = shut.includes(n), hid = off ? l.filter((k) => k !== cur).reduce((m, k) => m + (badge[k] || 0), 0) : 0; return html`<button class="grp" data-act="fold" data-g="${n}" aria-expanded="${String(!off)}">${n}${hid > 0 && html`<span class="dot">${hid > 999 ? '999+' : hid}</span>`}${icon('down')}</button>`; };
-  const part = (n, l) => html`${head(n, l)}<div class="fold ${shut.includes(n) ? 'shut' : ''}">${l.map(one)}</div>`;
+  const part = (n, l) => html`${head(n, l)}<div class="fold ${shut.includes(n) ? 'shut' : ''}">${l.map((k) => (k === 'after' ? html`${field('wide-only')}<span class="wide-only">${one(k)}</span>` : one(k)))}</div>`;
   const [first, ...rest] = Object.entries(GROUPS).map(([n, l]) => [n, l.filter((k) => can(PAGES[k][2]))]);
-  put($('#menu'), html`<span class="mark"><b>${ctx.site.name || '后台'}</b></span>${few ? html`${all.map(one)}<button class="maint out" data-act="logout">${icon('exit')}退出</button>` : html`${part(...first)}<div class="subs">${rest.map((x) => part(...x))}<a class="site" href="/" target="_blank" rel="noopener">${icon('eye')}查看主站</a>${can('admin') && html`<button class="maint two ${on || stop ? 'on' : ''}" data-act="modes" aria-haspopup="dialog">${icon('tool')}${on ? '维护中' : stop ? '暂停接单中' : '营业开关'}</button>`}<button class="${can('admin') ? 'out' : 'maint out'}" data-act="logout">${icon('exit')}退出登录</button></div><button class="more-btn" data-act="more" ${raw(!first[1].includes(cur) ? 'aria-current="page"' : '')}>${icon('more')}更多${ctx.feedback > 0 && html`<span class="dot">${ctx.feedback}</span>`}</button>`}`);
+  put($('#menu'), html`<span class="mark"><b>${ctx.site.name || '后台'}</b></span>${few ? html`${all.map(one)}${field()}<button class="maint out" data-act="logout">${icon('exit')}退出</button>` : html`${part(...first)}<div class="subs"><div class="narrow-only">${field()}${first[1].includes('after') && one('after')}</div>${rest.map((x) => part(...x))}<a class="site" href="/" target="_blank" rel="noopener">${icon('eye')}查看主站</a>${can('admin') && html`<button class="maint two ${on || stop ? 'on' : ''}" data-act="modes" aria-haspopup="dialog">${icon('tool')}${on ? '维护中' : stop ? '暂停接单中' : '营业开关'}</button>`}<button class="${can('admin') ? 'out' : 'maint out'}" data-act="logout">${icon('exit')}退出登录</button>${manage}</div><button class="more-btn" data-act="more" ${raw(!first[1].includes(cur) || cur === 'after' ? 'aria-current="page"' : '')}>${icon('more')}更多${ctx.feedback > 0 && html`<span class="dot">${ctx.feedback}</span>`}</button>`}`);
   const s = stand(); put($('#maintbar'), s ? html`<p class="soft">${icon('bag')}<span><b>摊主模式</b>　${s.name}${on ? '。网站维护中，顾客下不了单' : stop ? '。暂停接单中' : ''}</span><button class="btn soft sm" data-act="shout">发通知</button><button class="btn sm" data-act="stand-out">切回来</button></p>` : on && can('admin') ? html`<p>${icon('tool')}<span><b>网站维护中</b>，所有人打开网站都是维护页，不能下单，你自己打开也是。</span><button class="btn soft sm" data-act="peek">预览网站</button>${can('super') ? html`<button class="btn sm" data-act="maint">恢复开放</button>` : '要超级管理员来恢复'}</p>` : stop && can('admin') ? html`<p class="soft">${icon('bag')}<span><b>暂停接单中</b>，顾客能看不能下单。${ctx.pause?.text && `写着：${ctx.pause.text}。`}${ctx.pause?.until > Date.now() ? `${when(ctx.pause.until).slice(5, 16)} 自己恢复。` : '要你自己来恢复。'}</span><button class="btn soft sm" data-act="pause-edit">改一下</button><button class="btn sm" data-act="pause">恢复接单</button></p>` : '');
 };
 /** 暂停接单：网站照常能看，只是不能下新单。已经下好的能改能取 */
@@ -100,7 +105,8 @@ async function maint() {
       const r = await fetch('/', { credentials: 'omit', cache: 'no-store' }).catch(() => null);
       if (r && r.status !== 503) toast('已进入维护，但前面的 CDN 还在给旧页面，去 CDN 后台清一下缓存', true); else toast('已进入维护，顾客看到的已经是维护页'); } });
 }
-let last = '', leaving = false;
+let last = '', leaving = false, back = ['back_forward', 'reload'].includes(performance.getEntriesByType('navigation')[0]?.type) || /\/manage/.test(document.referrer); const spots = new Map(); stay('spots', () => { if (last) spots.set(last, scrollY); return [...spots]; }, (x) => { for (const [k, y] of x) spots.set(k, y); });
+addEventListener('popstate', () => { back = true; });
 function render() {
   if (location.hash.length > 2 && where() !== route().a) history.replaceState(history.state, '', '#/orders'); // 没有这一页、或者现在不该看的：真的回到订单页，不然列表认不出自己在哪一页
   const { b } = route(), a = where();
@@ -108,8 +114,8 @@ function render() {
   if (a === 'products' && last === 'products' && goods.list.length) { if (b) editProduct(b); else $('dialog.panel')?.close(); return; }
   $$('dialog.panel, dialog.pop').forEach((d) => d.remove()); // 换页（包括按返回）时，上一页的弹窗不留着
   if (last === 'media') leaveMedia();
-  last = a; scrollTo(0, 0);
-  PAGES[a][3](b);
+  if (last) spots.set(last, scrollY); const y = back ? spots.get(a) || 0 : 0; back = false; last = a; scrollTo(0, 0);
+  PAGES[a][3](b); if (y) { let n = 0; const go = () => { if (document.documentElement.scrollHeight - innerHeight >= y - 4 || ++n > 40) return scrollTo(0, y); setTimeout(go, 50); }; go(); } // 按返回回来的，停在刚才看的地方
 }
 addEventListener('hashchange', () => { $('#menu').classList.remove('open'); render(); });
 addEventListener('keydown', (e) => { if (e.key === 'Escape') $('#menu').classList.remove('open'); });

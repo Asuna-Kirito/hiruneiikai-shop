@@ -226,7 +226,7 @@ export function createOrders(db, events, { pickCode = () => pad4(randomInt(10000
   /** 现场开单：路人当场付钱拿走，下单和取货一步完成。和网上预订扣同一份库存。
       late：断网时先记在店员设备上、现在补交的。东西和钱都已经交割了，所以一定要记下来：价格按当时看到的，库存不够就扣到 0，差的件数报出来 */
   function sell(b, { scope = null, boss = false, who = '', guess = false } = {}) {
-    const items = parseItems(b.items), late = b.late === true, quick = b.quick === true && late && !!erp?.active(), pay = payOf(b.pay, !quick && !guess); if (!isId(b.eventId)) throw bad('还没选展会');
+    const items = parseItems(b.items), late = b.late === true, quick = b.quick === true && late, pay = payOf(b.pay, !quick && !guess); if (!isId(b.eventId)) throw bad('还没选展会');
     return db.tx(() => {
       const dup = replay(b); if (dup) return { ...dup, over: [] };
       const e = events.get(b.eventId), over = [], notes = [], now = Date.now(), at = late ? madeAt(b.at, now) : now; if (scope && !scope.includes(e.id)) throw new HttpError(404, 'EVENT_NOT_FOUND', '展会不存在或已被删除');
@@ -273,7 +273,7 @@ export function createOrders(db, events, { pickCode = () => pad4(randomInt(10000
     if (o.via === 'booth' && !boss && Date.now() - o.updated_at > VOID_FOR) throw bad('开了超过半小时的，要场次负责人来作废'); // 钱已经收了，不能事后随便抹掉一笔
     if (o.via === 'booth') { // 现场开的单没有“待取”这回事：撤回就是作废，库存退回
       const back = new Map(), now = Date.now(); for (const l of itemsOf(o.id)) if (l.held) back.set(l.skuId, (back.get(l.skuId) || 0) - l.qty); moveStock(o.event_id, back); deals?.use(o.id, null);
-      db.run("UPDATE orders SET status='cancelled', picked_up_at=NULL, cancelled_at=?, cancel_by='admin', updated_at=?, version=version+1 WHERE id=?", now, now, id); erp?.unsold(id, { who }); log(id, who, '撤销开单', `${yuan(o.total_amount)}，库存已退回`);
+      db.run("UPDATE orders SET status='cancelled', picked_up_at=NULL, cancelled_at=?, cancel_by='admin', updated_at=?, version=version+1 WHERE id=?", now, now, id); erp?.unsold(id, { who }); log(id, who, '撤销开单', `${yuan(o.total_amount)}，件数已退回`);
       return { order: view(byId(id)), codeChanged: false, voided: true };
     }
     const less = db.get('SELECT amount FROM round_offs WHERE order_id=?', id)?.amount; if (less) { db.run('UPDATE orders SET total_amount=total_amount+? WHERE id=?', less, id); db.run('DELETE FROM round_offs WHERE order_id=?', id); }

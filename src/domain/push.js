@@ -57,6 +57,8 @@ export function createPush({ db, settings, faults, fetcher = (...a) => fetch(...
       try { db.run('INSERT INTO meta(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v', 'alert:' + key, String(now)); } catch { /* 写不进也要推 */ }
       let l = bosses; try { l = BOSS(now); } catch { /* 读不出就用记着的名单 */ } if (l.length) send(l, { title, body: String(body).slice(0, 120), tag: 'alert-' + key }).catch(() => {}); return true;
     },
+    /** 每天的汇总：只给超级管理员，一天最多一条由调用的人管 */
+    tell(title, body, tag) { if (closed) return 0; const l = BOSS(Date.now()); if (l.length) send(l, { title, body: String(body).slice(0, 180), tag }).catch(() => {}); return l.length; },
     /** 好了：下次再坏，马上推 */
     calm(key) { if (!saidAt(key)) return; told.set(key, 0); try { db.run('DELETE FROM meta WHERE k=?', 'alert:' + key); } catch { /* 下次再清 */ } },
     key: () => ready().pub, has, save, drop,

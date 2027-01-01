@@ -3,7 +3,7 @@
 -- SQLite 的“只对部分行唯一”在这里用隐藏的计算列实现：不满足条件时是 NULL，NULL 之间不算重复。
 CREATE TABLE products (
   id BIGINT AUTO_INCREMENT PRIMARY KEY, name TEXT NOT NULL, description MEDIUMTEXT NOT NULL DEFAULT '', category VARCHAR(190) NOT NULL DEFAULT '', images MEDIUMTEXT NOT NULL DEFAULT '[]', links MEDIUMTEXT NOT NULL DEFAULT '{}',
-  status VARCHAR(16) NOT NULL DEFAULT 'on' CHECK (status IN ('on','off','deleted')), sort BIGINT NOT NULL DEFAULT 0, buy_limit BIGINT NOT NULL DEFAULT 0, listed BIGINT NOT NULL DEFAULT 0, online BIGINT NOT NULL DEFAULT 0, on_at BIGINT NOT NULL DEFAULT 0, created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL,
+  status VARCHAR(16) NOT NULL DEFAULT 'on' CHECK (status IN ('on','off','deleted')), sort BIGINT NOT NULL DEFAULT 0, buy_limit BIGINT NOT NULL DEFAULT 0, listed BIGINT NOT NULL DEFAULT 0, online BIGINT NOT NULL DEFAULT 0, on_at BIGINT NOT NULL DEFAULT 0, off_at BIGINT NOT NULL DEFAULT 0, created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL,
   KEY ix_products_list (status, sort DESC, id DESC)
 );
 CREATE TABLE skus (
@@ -198,6 +198,10 @@ CREATE TABLE att_files (
   id BIGINT AUTO_INCREMENT PRIMARY KEY, ref_kind VARCHAR(16) NOT NULL, ref_id BIGINT NOT NULL, file VARCHAR(80) NOT NULL, original VARCHAR(200) NOT NULL DEFAULT '', size BIGINT NOT NULL, tag VARCHAR(16) NOT NULL DEFAULT '',
   who VARCHAR(64) NOT NULL DEFAULT '', created_at BIGINT NOT NULL, KEY ix_files_ref (ref_kind, ref_id), KEY ix_files_file (file)
 );
--- 后来加的索引写在这里：老库启动时会补上
+CREATE TABLE erp_marks (
+  kind VARCHAR(24) NOT NULL, ref_id BIGINT NOT NULL, v VARCHAR(64) NOT NULL DEFAULT '', who VARCHAR(64) NOT NULL DEFAULT '', at BIGINT NOT NULL, PRIMARY KEY (kind, ref_id)
+);
+-- 后来加的列、索引写在这里：老库启动时会补上
+ALTER TABLE products ADD COLUMN IF NOT EXISTS off_at BIGINT NOT NULL DEFAULT 0;
 CREATE INDEX IF NOT EXISTS ix_orders_updated ON orders (updated_at);
 CREATE INDEX IF NOT EXISTS ix_audit_who ON audit (who, id);

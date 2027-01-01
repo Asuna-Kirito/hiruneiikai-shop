@@ -1,17 +1,23 @@
 /* 数据。网站后台 /admin 只放大概：订单、收款、各场、快没货的，加上服务器和记录；走势、排行、每天明细在经营后台 /manage */
 import { $, $$, html, icon, put, raw, when, yuan } from '/js/lib/dom.js';
 import { ask, toast } from '/js/lib/ui.js';
-import { api, opts, sw, can, ctx, DAY, dayText, eventBox, fail, loadEvents, rangeBox, span, stand, view, route } from '/admin/js/core.js';
+import { api, opts, sw, can, ctx, DAY, dayText, eventBox, fail, loadEvents, rangeBox, span, stand, view, route, stay } from '/admin/js/core.js';
 import { oneDay } from '/js/lib/goods.js';
 import { PAY } from '/admin/js/booth.js';
 
 const f = { range: 'week', from: '', to: '', event: '' };
-let seq = 0;
-export async function pageStats(quiet) {
+stay('stats', () => f, (x) => { Object.assign(f, x); });
+let seq = 0, last = null;
+let lowOpen = new Set(), lowShut = new Set();
+/** 网上快没的：按展会分组，能收起；先列 5 条，售罄的在前。不让一长串把下面的顶走 */
+function lowBox(l, line) {
+  const gs = [...Map.groupBy(l, (x) => x.eventId)], out = l.filter((x) => x.stock <= 0).length; return html`<section id="low-b"><h2>网上快没货了${l.length > 0 && html`<small class="mute">　${[out && `售罄 ${out}`, l.length - out && `快没的 ${l.length - out}`].filter(Boolean).join('、')}</small>`}</h2>${l.length ? gs.map(([e, rows]) => { const all = lowOpen.has(e), off = lowShut.has(e); return html`<div class="lowg"><button class="lowh" data-act="st-lowfold" data-id="${e}" aria-expanded="${String(!off)}">${icon('down')}<b>${rows[0].event}</b><span>${rows.length} 种</span></button>${!off && html`<ul class="kvs">${rows.slice(0, all ? undefined : 5).map((x) => html`<li><a href="#/products/${x.id}">${x.name} ${x.spec}</a><span class="${x.stock > 0 ? '' : 'bad'}">${x.stock > 0 ? '还能订 ' + x.stock : '售罄'}</span></li>`)}</ul>${rows.length > 5 && html`<button class="lost" data-act="st-lowall" data-id="${e}">${all ? '收起来' : `还有 ${rows.length - 5} 条，展开`}</button>`}`}</div>`; }) : html`<p class="mute">填了件数的都多于 ${line} 件</p>`}<p class="hint">顾客现在还能订几件。剩 ${line} 件以下才列，在「设置 → 下单规则」里改。结束的展会不列</p></section>`;
+}
+export async function pageStats(quiet, b) {
   if (quiet !== true) {
     if (!ctx.events.length) await loadEvents().catch(() => {});
     if (route().a !== 'stats') return; // 等的时候已经切到别的页了，别盖上去
-    put(view, html`<div class="head"><h1>数据</h1>${!stand() && html`<a class="btn soft sm" href="/manage">${icon('chart')}${can('super') ? '详细数据、账本' : '详细数据'}</a>`}<div class="filters" id="sf"></div></div><div id="sb"></div>`);
+    put(view, html`<div class="head"><h1>数据</h1>${!stand() && html`<a class="btn sm" href="/manage#/stats">${icon('chart')}${can('super') ? '走势、账本，去经营后台' : '走势，去经营后台'}</a>`}<div class="filters" id="sf"></div></div><div id="sb"></div>`);
     const bar = () => put($('#sf'), html`${ctx.events.length > 1 && eventBox(f.event)}${rangeBox(f, ['today', 'yest', 'week', 'month', 'all', 'pick'])}`);
     bar();
     $('#sf').onchange = (e) => { const k = e.target.dataset.r; if (k) { f[k] = e.target.value; if (k === 'range') bar(); pageStats(true); } };
@@ -21,19 +27,19 @@ export async function pageStats(quiet) {
   let d, sys;
   try { [d, sys] = await Promise.all([api('GET', `/api/admin/stats?from=${from || now - 1095 * DAY}&to=${to || now}&event=${f.event}`), can('admin') ? api('GET', '/api/admin/system') : null]); } catch (e) { return fail(e); }
   if (my !== seq || !$('#sb')) return;
-  const logOn = $('#logs')?.open, faultOn = $('#faults')?.open, banOn = $('#bans')?.open, at = $('.showrow .showgrid')?.scrollLeft || 0, lowAt = $('#lows')?.scrollTop || 0;
+  const logOn = $('#logs')?.open, faultOn = $('#faults')?.open, banOn = $('#bans')?.open, at = $('.showrow .showgrid')?.scrollLeft || 0, lowTo = b === 'low';
   const num = (n, v) => html`<div><span>${n}</span><b>${v}</b></div>`;
   const mb = (n) => (n > 1e9 ? (n / 1e9).toFixed(1) + ' GB' : Math.round(n / 1e6) + ' MB'), hrs = (s) => (s > 86400 ? Math.floor(s / 86400) + ' 天' : Math.floor(s / 3600) + ' 小时');
   const line = (k, v, bad) => html`<li><span>${k}</span><span class="${bad ? 'bad' : ''}">${v}</span></li>`, nil = html`<p class="mute">暂无</p>`;
   put($('#sb'), html`<div class="nums">${num('订单', d.orders)}${num('金额', yuan(d.amount))}${num('客单价', yuan(d.average))}${num('已取', d.picked)}${num('待取', d.pending)}${num('取消', d.cancelled)}${num('平均取货', d.waitMs ? (d.waitMs < 36e5 ? Math.round(d.waitMs / 6e4) + ' 分' : d.waitMs < DAY ? (d.waitMs / 36e5).toFixed(1) + ' 时' : (d.waitMs / DAY).toFixed(1) + ' 天') : '–')}</div>
     ${till(d.till)}${shows(d.shows, d.archiveDays)}
     <div class="duo">
-      <section><h2>快没货了${d.low.length > 0 && html`<small class="mute">　${d.low.length} 种</small>`}</h2>${d.low.length ? html`<ul class="kvs ${d.low.length > 7 ? 'tall' : ''}" id="lows" tabindex="0" aria-label="快没货了">${d.low.map((x) => html`<li><a href="#/products/${x.id}">${x.name} ${x.spec}<small>${x.event}</small></a><span class="${x.stock ? '' : 'bad'}">${x.stock ? '剩 ' + x.stock : '售罄'}</span></li>`)}</ul>` : html`<p class="mute">库存充足</p>`}</section>
+      ${lowBox(d.low, d.lowStock)}
       ${sys && html`<section><h2>服务器</h2><ul class="kvs">${line('版本', [sys.version || '本地开发', { docker: 'Docker', host: '直接安装' }[sys.mode], 'Node ' + sys.node].filter(Boolean).join(' · '))}${line('状态', sys.healthy ? '正常' : '数据库写入失败', !sys.healthy)}${line('已运行', hrs(sys.uptime))}${line('在线访客', sys.online)}${line('响应延迟', sys.lagMs + ' ms', sys.lagMs > 200)}${line('内存', mb(sys.memory))}${line('处理器', sys.cpu + '%', sys.cpu > 80)}${line('数据库', `${sys.db === 'mariadb' ? 'MariaDB' : 'SQLite'} ${mb(sys.dbSize)}，${sys.orders} 笔，结构 v${sys.schema}`)}${sys.checked > 0 && line('数据库体检', sys.check === 'ok' ? `${when(sys.checked).slice(5, 10)} 正常` : sys.check.startsWith('没做完') ? '没做完，一小时后再查' : '有损坏，看下面的异常', sys.check !== 'ok')}${line('磁盘剩余', sys.diskFree == null ? '–' : mb(sys.diskFree), sys.diskFree < 1e9)}${line('最近备份', sys.backup ? sys.backup.slice(0, 10) : '还没有', !sys.backup)}${line('近 7 天异常', sys.faults ? sys.faults + ' 次，见下面' : '没有', sys.faults > 0)}${sys.mail && line('待发邮件', sys.mail.waiting + (sys.mail.lastError ? '，' + sys.mail.lastError : ''), !!sys.mail.lastError)}</ul>${sys.trend.length > 2 && trend(sys.trend)}</section>`}</div>
     ${can('super') && html`<details class="box logs" id="logs"><summary><h2>操作记录</h2><span class="mute">谁在什么时候做了什么，保存 3 个月</span></summary><div></div></details>`}
     ${sys && html`<details class="box logs" id="faults"><summary><h2>异常</h2><span class="mute">报错、写库失败、有人猜密码，保存 3 个月</span></summary><div></div></details>
     <details class="box logs" id="bans"><summary><h2>封禁</h2><span class="mute">猜密码、刷单、乱扫的 IP 会自动临时封掉，记录保存 30 天</span></summary><div></div></details>`}`);
-  if (lowAt && $('#lows')) $('#lows').scrollTop = lowAt; // 来了新订单会重画，别把正在看的地方弹回去
+  last = d; if (lowTo) $('#low-b')?.scrollIntoView({ block: 'start' });
   if (logOn) $('#logs').open = true;
   if (faultOn && $('#faults')) $('#faults').open = true;
   if (banOn && $('#bans')) $('#bans').open = true;
@@ -121,4 +127,5 @@ const banActs = {
 };
 document.addEventListener('change', async (e) => { const box = e.target.matches?.('[data-c]') && e.target.closest('.banconf'); if (!box) return; const v = (k) => $(`[data-c=${k}]`, box); try { await api('PUT', '/api/admin/bans/conf', { scan: Number(v('scan').value), other: Number(v('other').value), lists: v('lists').checked }); toast('已保存，下次封的时候按新的来'); } catch (x) { fail(x); } });
 document.addEventListener('toggle', (e) => { if (e.target.id === 'bans' && e.target.open) drawBans(); if (e.target.id === 'logs' && e.target.open) drawLogs(); if (e.target.id === 'faults' && e.target.open) drawFaults(); if (e.target.matches?.('.oldshows')) oldOpen = e.target.open; }, true);
-export const statActs = { ...banActs, 'st-more': () => drawLogs(true), 'st-faults': () => drawFaults(true), 'st-go'(b) { const r = $('.showgrid', b.parentElement); r.scrollBy({ left: b.dataset.d * r.clientWidth * .8, behavior: 'smooth' }); }, 'st-ev'(b) { f.event = f.event === b.dataset.id ? '' : b.dataset.id; pageStats(); } };
+const relow = () => { const el = $('#low-b'); if (el && last) { const t = document.createElement('div'); put(t, lowBox(last.low, last.lowStock)); el.replaceWith(t.firstElementChild); } };
+export const statActs = { ...banActs, 'st-more': () => drawLogs(true), 'st-faults': () => drawFaults(true), 'st-go'(b) { const r = $('.showgrid', b.parentElement); r.scrollBy({ left: b.dataset.d * r.clientWidth * .8, behavior: 'smooth' }); }, 'st-lowall'(b) { const e = Number(b.dataset.id); if (lowOpen.has(e)) lowOpen.delete(e); else lowOpen.add(e); relow(); }, 'st-lowfold'(b) { const e = Number(b.dataset.id); if (lowShut.has(e)) lowShut.delete(e); else lowShut.add(e); relow(); }, 'st-ev'(b) { f.event = f.event === b.dataset.id ? '' : b.dataset.id; pageStats(); } };

@@ -10,17 +10,17 @@ export const HELD = (op) => Array.isArray(JSON.parse(op?.data || '{}').online);
 export class Unbalanced extends Error { constructor(m) { super(m); this.name = 'Unbalanced'; } }
 
 export function createOps(db, conf) {
-  let online = () => {};
+  let online = () => {}, begin = () => {};
   const byId = (id) => db.get('SELECT * FROM ops WHERE id=?', id), byKey = (k) => db.get('SELECT * FROM ops WHERE k=?', k);
   const keyOf = (k) => { if (k === undefined || k === null || k === '') return randomUUID(); if (typeof k !== 'string' || !/^[\w:-]{6,90}$/.test(k)) throw bad('防重号不正确'); return k; };
   const undone = (id) => !!db.get('SELECT 1 FROM ops WHERE undo_of=?', id);
   /** 某张单据现在算数的那次操作 */
   const live = (kind, id, op = '') => db.get(`SELECT o.* FROM ops o WHERE o.ref_kind=? AND o.ref_id=?${op ? ' AND o.kind=?' : ''} AND COALESCE(o.undo_of,0)=0 AND NOT EXISTS (SELECT 1 FROM ops u WHERE u.undo_of=o.id) ORDER BY o.id DESC LIMIT 1`, kind, id, ...(op ? [op] : []));
   /** 开一次操作。fn 里用 o.move、o.fin 记流水；记完核对两边相等，不等就整笔退回。k 用过的直接返回那一次 */
-  function run({ k, kind, ref = ['', 0], event = 0, project = 0, channel = '', at = Date.now(), day = '', who = '', note = '', data = {}, undoOf = null, fix = false }, fn) {
+  function run({ k, kind, ref = ['', 0], event = 0, project = 0, channel = '', at = Date.now(), day = '', who = '', note = '', data = {}, undoOf = null, fix = false, calm = false }, fn) {
     const key = keyOf(k);
     return db.tx(() => {
-      const old = byKey(key); if (old) return { id: old.id, replayed: true, op: old };
+      const old = byKey(key); if (old) return { id: old.id, replayed: true, op: old }; if (!calm && !fix) { conf.need(); if (!conf.started() && kind !== 'mark') begin(who); } // 第一次动货动钱：从这一刻开始记
       const d = day || conf.dayOf(at), id = Number(db.run('INSERT INTO ops(k,kind,ref_kind,ref_id,event_id,project_id,channel,day,at,made_at,who,undo_of,note,data) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)', key, kind, ref[0], ref[1], event, project, channel, d, at, Date.now(), String(who).slice(0, 60), undoOf, String(note).slice(0, 250), '{}').lastInsertRowid);
       const moves = [], fins = [], o = {
         id, day: d, event, project, channel, fix, undo: !!undoOf, data: { ...data }, moves, fins,
@@ -73,7 +73,7 @@ export function createOps(db, conf) {
     const by = new Map(); for (const m of moves) if (m.reason === 'move') { const x = by.get(m.item) || [0, 0]; x[0] += m.qty; x[1] += m.cost; by.set(m.item, x); } for (const [q, c] of by.values()) if (q || c) throw new Unbalanced('调拨两边的件数对不上');
   }
   /** 撤销。货已经又卖掉、又搬走的，撤了会变成负数，先拦下 */
-  function undo(id, { who = '', k, note = '撤销', force = false } = {}) {
+  function undo(id, { who = '', k, note = '撤销', force = false, calm = false } = {}) {
     return db.tx(() => {
       const old = byId(id); if (!old) throw new HttpError(404, 'OP_NOT_FOUND', '没有这次操作'); if (old.undo_of) throw bad('这是一次撤销，不能再撤'); const done = db.get('SELECT * FROM ops WHERE undo_of=?', id); if (done) return { id: done.id, replayed: true, op: done };
       const moves = db.all('SELECT * FROM wh_moves WHERE op_id=? ORDER BY id', id), fins = db.all('SELECT * FROM fin_moves WHERE op_id=? ORDER BY id', id);
@@ -85,7 +85,7 @@ export function createOps(db, conf) {
         for (const [key, q] of lot) if (q > 0) { const [i, l] = key.split('|').map(Number), now = n('lot_id=?', i, l); if (now < q) stop(i, q - Math.max(0, now)); }
       }
       const locked = conf.dayOf(old.at) !== old.day; // 锁了账的月份不动，更正记在今天
-      return run({ k: k || `undo:${id}`, kind: 'undo', ref: [old.ref_kind, old.ref_id], event: old.event_id, project: old.project_id, channel: old.channel, day: conf.dayFor(old.day), who, note, undoOf: id, data: { kind: old.kind, ...(locked && { from: old.day }) } }, (o) => {
+      return run({ k: k || `undo:${id}`, kind: 'undo', ref: [old.ref_kind, old.ref_id], event: old.event_id, project: old.project_id, channel: old.channel, day: conf.dayFor(old.day), who, note, undoOf: id, calm, data: { kind: old.kind, ...(locked && { from: old.day }) } }, (o) => {
         const day = (d) => conf.dayFor(d);
         for (const m of moves) o.move({ item: m.item_id, lot: m.lot_id, place: m.place_id, qty: -m.qty, cost: -m.cost, sales: -m.sales, reason: m.reason, event: m.event_id, channel: m.channel, day: day(m.day) });
         for (const f of fins) o.fin({ account: f.account_id, due: f.due_id, amount: -f.amount, cat: f.cat, event: f.event_id, project: f.project_id, channel: f.channel, day: day(f.day), note: f.note });
@@ -93,5 +93,5 @@ export function createOps(db, conf) {
       });
     });
   }
-  return { run, undo, byId, byKey, live, undone, level, link(f) { online = f; } };
+  return { run, undo, byId, byKey, live, undone, level, link(f, g) { online = f; begin = g; } };
 }

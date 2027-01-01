@@ -25,6 +25,7 @@ export function migrate(raw, schema, file) {
     raw.exec('PRAGMA foreign_keys=ON');
     return;
   }
+  if (has(raw, 'orders')) columns(raw); // 版本号没变，也可能多了列：旧版见到更高的版本号会拒绝启动，所以只加列时不升它
   raw.exec(schema);
   raw.exec(`PRAGMA user_version=${VERSION}`);
 }
@@ -92,7 +93,7 @@ function toV4(raw) {
 /** 后来加的列。老库没有就补上，已经有的不动 */
 function columns(raw) {
   for (const [t, c, d] of [
-    ['products', 'on_at', 'INTEGER NOT NULL DEFAULT 0'], ['skus', 'image', "TEXT NOT NULL DEFAULT ''"], ['media', 'folder', 'INTEGER NOT NULL DEFAULT 0'],
+    ['products', 'on_at', 'INTEGER NOT NULL DEFAULT 0'], ['products', 'off_at', 'INTEGER NOT NULL DEFAULT 0'], ['skus', 'image', "TEXT NOT NULL DEFAULT ''"], ['media', 'folder', 'INTEGER NOT NULL DEFAULT 0'],
     ['outbox', 'sender', "TEXT NOT NULL DEFAULT ''"], ['outbox', 'reply_to', "TEXT NOT NULL DEFAULT ''"], ['outbox', 'ref', 'INTEGER NOT NULL DEFAULT 0'], ['outbox', 'pri', 'INTEGER NOT NULL DEFAULT 2'],
     ['events', 'days', "TEXT NOT NULL DEFAULT ''"], ['posts', 'event_id', 'INTEGER NOT NULL DEFAULT 0'], ['posts', 'state', "TEXT NOT NULL DEFAULT ''"], ['posts', 'log', "TEXT NOT NULL DEFAULT ''"], ['posts', 'bumped', 'INTEGER NOT NULL DEFAULT 0'], ['posts', 'flash', 'INTEGER NOT NULL DEFAULT 0'],
   ]) if (has(raw, t)) addColumn(raw, t, c, d);

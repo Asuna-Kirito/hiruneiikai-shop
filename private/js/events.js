@@ -4,7 +4,7 @@ import { ask, busy, copy, pic, toast } from '/js/lib/ui.js';
 import { eventDays, eventPlace, oneDay } from '/js/lib/goods.js';
 import { api, can, ctx, fail, field, input, loadEvents, none, panel, route, save as store409, stop, sw, view } from '/admin/js/core.js';
 import { pageStand } from '/admin/js/stand.js';
-import { goods, loadProducts } from '/admin/js/products.js';
+import { goods, loadOnsite, loadProducts, onsiteTip } from '/admin/js/products.js';
 
 const url = (e) => `${location.origin}/shop?e=${e.id}`;
 /** 摊位码单独一页，从每场的卡片点进来 */
@@ -28,7 +28,7 @@ function draw() {
 }
 const card = (e) => html`<article class="venue ${e.status} ${e.ended ? 'ended' : ''}"><header><span class="num">${eventDays(e) || '没填日期'}</span>${e.ended ? html`<em>已结束</em>` : e.status === 'off' ? html`<em>没显示</em>` : !e.accepting && html`<em class="warn">暂停接单</em>`}</header>
   <h2>${e.name}</h2><p>${eventPlace(e) || '没填地点'}</p><p>${e.days.length ? '每天的摊位或时间不一样' : e.hours}</p><ul><li><b class="num">${e.goods}</b>种商品</li><li><b class="num">${e.pending}</b>笔待取</li></ul>
-  <footer>${can('admin') && html`<a class="btn soft sm" href="#/events/${e.id}">编辑</a>`}<button class="btn sm" data-act="e-goods" data-id="${e.id}">选商品</button>${!e.ended && html`<a class="btn soft sm" href="#/events/code${e.id}" title="二维码和海报，打印贴在摊位上">${icon('qr')}摊位码</a>`}${!e.ended && can('admin') && html`<a class="btn soft sm" href="#/deals/${e.id}">${icon('gift')}优惠</a><button class="btn soft sm" data-act="shout" data-id="${e.id}">${icon('bell')}发通知</button>`}${can('admin') && html`<button class="ico" data-act="e-copy" data-id="${e.id}" aria-label="复制一场" title="复制一场">${icon('copy')}</button>${e.post && html`<a class="ico" href="#/posts/${e.post}" aria-label="这场的公告" title="这场的公告">${icon('news')}</a>`}`}<button class="ico" data-act="e-link" data-id="${e.id}" aria-label="复制这场的网址" title="复制网址">${icon('link')}</button>${!e.ended && sw('acc', e.accepting, '接单', `data-act="e-acc" data-id="${e.id}"`)}</footer></article>`;
+  <footer>${can('admin') && html`<a class="btn soft sm" href="#/events/${e.id}">编辑</a>`}<button class="btn sm" data-act="e-goods" data-id="${e.id}">选商品</button>${!e.ended && html`<a class="btn soft sm" href="#/events/code${e.id}" title="二维码和海报，打印贴在摊位上">${icon('qr')}摊位码</a>`}${!e.ended && can('admin') && html`<a class="btn soft sm" href="#/deals/${e.id}">${icon('gift')}优惠</a><button class="btn soft sm" data-act="shout" data-id="${e.id}">${icon('bell')}发通知</button>`}${can('admin') && html`<button class="ico" data-act="e-copy" data-id="${e.id}" aria-label="复制一场" title="复制一场">${icon('copy')}</button>${can('super') && html`<a class="ico" href="/manage#/shows/${e.id}" aria-label="这场的总账" title="这场的总账">${icon('chart')}</a>`}${e.post && html`<a class="ico" href="#/posts/${e.post}" aria-label="这场的公告" title="这场的公告">${icon('news')}</a>`}`}<button class="ico" data-act="e-link" data-id="${e.id}" aria-label="复制这场的网址" title="复制网址">${icon('link')}</button>${!e.ended && sw('acc', e.accepting, '接单', `data-act="e-acc" data-id="${e.id}"`)}</footer></article>`;
 
 /** 最近的几场，地点、时间、备注能照搬 */
 const past = () => [...ctx.events].filter((e) => e.place || e.city).sort((a, b) => b.id - a.id).slice(0, 4);
@@ -73,18 +73,18 @@ const others = (id) => ctx.events.filter((x) => x.id !== id && x.goods > 0).sort
 async function pickGoods(id) {
   const e = ctx.events.find((x) => x.id === id);
   let had;
-  try { had = (await api('GET', `/api/admin/events/${id}/goods`)).goods; await loadProducts(); } catch (x) { return fail(x); }
+  try { had = (await api('GET', `/api/admin/events/${id}/goods`)).goods; await Promise.all([loadProducts(), loadOnsite()]); } catch (x) { return fail(x); }
   const was = new Map(had.map((g) => [g.skuId, g.stock ?? '']));
   panel({
     title: `${e.name} 卖什么`, draft: '', data: { on: goods.list.filter((p) => p.skus.some((s) => was.has(s.id))).map((p) => p.id), stock: Object.fromEntries(was), q: '' },
-    body: () => html`<div class="pick-bar"><input type="search" id="gq" placeholder="搜索" aria-label="搜索商品"><button type="button" class="btn soft sm" data-g="all">全选</button><button type="button" class="btn soft sm" data-g="none">全不选</button></div>${others(id).length > 0 && html`<div class="why like"><span>和这场卖一样的</span>${others(id).map((x) => html`<button type="button" class="btn soft sm" data-same="${x.id}">${x.name}</button>`)}</div>`}<p class="hint">勾上就会出现在这一场。数量留空为不限。</p><div id="gl"></div>`,
+    body: () => html`<div class="pick-bar"><input type="search" id="gq" placeholder="搜索" aria-label="搜索商品"><button type="button" class="btn soft sm" data-g="all">全选</button><button type="button" class="btn soft sm" data-g="none">全不选</button></div>${others(id).length > 0 && html`<div class="why like"><span>和这场卖一样的</span>${others(id).map((x) => html`<button type="button" class="btn soft sm" data-same="${x.id}">${x.name}</button>`)}</div>`}<p class="hint">勾上就会出现在这一场。后面填「网上还能订」：顾客现在还能下几件，留空为不限。只管网上，不动仓库；带货去现场用「装箱」，数实物用「盘点」。</p><div id="gl"></div>`,
     setup(d, p) {
       const list = () => goods.list.filter((x) => !p.q || (x.name + x.category).toLowerCase().includes(p.q.toLowerCase()));
-      const show = () => put($('#gl', d), list().map((x) => { const on = p.on.includes(x.id); return html`<div class="spot ${on ? 'on' : ''}"><label class="check"><input type="checkbox" data-p="${x.id}" ${raw(on ? 'checked' : '')}>${pic(x.images[0])}<b>${x.name}</b><span>${x.status === 'off' ? '已下架' : cost(Math.min(...x.skus.map((s) => s.price)))}</span></label>${on && html`<div class="stocks">${x.skus.map((s) => html`<label>${s.specName}<input data-s="${s.id}" inputmode="numeric" maxlength="6" placeholder="不限" value="${p.stock[s.id] ?? ''}"></label>`)}</div>`}</div>`; }));
+      const show = () => put($('#gl', d), list().map((x) => { const on = p.on.includes(x.id); return html`<div class="spot ${on ? 'on' : ''}"><label class="check"><input type="checkbox" data-p="${x.id}" ${raw(on ? 'checked' : '')}>${pic(x.images[0])}<b>${x.name}</b><span>${x.status === 'off' ? '已下架' : cost(Math.min(...x.skus.map((s) => s.price)))}</span></label>${on && html`<div class="stocks">${x.skus.map((s) => html`<label>${s.specName}<em>网上还能订</em><input data-s="${s.id}" inputmode="numeric" maxlength="6" placeholder="不限" value="${p.stock[s.id] ?? ''}"><span data-tip="${s.id}">${onsiteTip(id, s.id, p.stock[s.id])}</span></label>`)}</div>`}</div>`; }));
       show();
-      d.addEventListener('input', (ev) => { const t = ev.target; if (t.id === 'gq') { p.q = t.value.trim(); show(); } if (t.dataset.s) p.stock[t.dataset.s] = t.value; });
+      d.addEventListener('input', (ev) => { const t = ev.target; if (t.id === 'gq') { p.q = t.value.trim(); show(); } if (t.dataset.s) { p.stock[t.dataset.s] = t.value; put($(`[data-tip="${t.dataset.s}"]`, d), onsiteTip(id, Number(t.dataset.s), t.value)); } });
       d.addEventListener('change', (ev) => { const x = Number(ev.target.dataset.p); if (!x) return; p.on = ev.target.checked ? [...p.on, x] : p.on.filter((y) => y !== x); show(); });
-      d.addEventListener('click', (ev) => { const o = Number(ev.target.closest('[data-same]')?.dataset.same); if (o) { p.on = goods.list.filter((x) => x.at[o]).map((x) => x.id); show(); return toast('勾好了，库存要另外填'); } const g = ev.target.closest('[data-g]')?.dataset.g; if (!g) return; const ids = list().map((x) => x.id); p.on = g === 'all' ? [...new Set([...p.on, ...ids])] : p.on.filter((x) => !ids.includes(x)); show(); });
+      d.addEventListener('click', (ev) => { const o = Number(ev.target.closest('[data-same]')?.dataset.same); if (o) { p.on = goods.list.filter((x) => x.at[o]).map((x) => x.id); show(); return toast('勾好了，网上还能订几件要另外填'); } const g = ev.target.closest('[data-g]')?.dataset.g; if (!g) return; const ids = list().map((x) => x.id); p.on = g === 'all' ? [...new Set([...p.on, ...ids])] : p.on.filter((x) => !ids.includes(x)); show(); });
     },
     async save(p, d) {
       const out = [];

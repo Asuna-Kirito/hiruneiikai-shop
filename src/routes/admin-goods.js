@@ -3,7 +3,7 @@ import { bad, HttpError, readJson } from '../lib/http.js';
 
 const BIG = 512 * 1024;
 /** 记在操作记录里的定时上架时间（北京时间） */
-const timed = (p) => (p.onAt ? `，定时 ${new Date(p.onAt + 288e5).toISOString().slice(5, 16).replace('T', ' ')} 上架` : '');
+const bj = (t) => new Date(t + 288e5).toISOString().slice(5, 16).replace('T', ' '), timed = (p) => (p.onAt ? `，定时 ${bj(p.onAt)} 上架` : '') + (p.offAt ? `，${bj(p.offAt)} 下架` : '');
 /** 两个人同时改一样东西：打开编辑时的版本和现在的对不上，就不让后面的人悄悄盖掉前面的，告诉他是谁改的 */
 export function sameVersion(db, seen, now, actions, about = '') {
   if (seen === undefined || seen === now) return;
@@ -35,14 +35,14 @@ export function adminGoodsRoutes({ r, db, catalog, shelf, deals, events, posts, 
   /** 优惠码 */
   r.add('POST', '/api/admin/coupons', async ({ req }) => { const b = await readJson(req, BIG), out = deals.saveCode(b); audit(req, b.id ? '改优惠码' : '新增优惠码', out.code.code); return out; });
   r.add('DELETE', '/api/admin/coupons/:id', ({ req, params }) => { const c = deals.dropCode(params.id); audit(req, '删除优惠码', c.code); return { deals: deals.get() }; });
-  const DID = { status: (b) => (b.value === 'on' ? '上架' : '下架'), delete: () => '删除', category: (b) => `分类改成「${b.value || '未分类'}」`, online: (b) => (b.value ? '打开网购' : '关掉网购'), limit: (b) => `每单限购 ${b.value || '不限'}`, join: (b) => `加到「${events.get(b.event).name}」`, leave: (b) => `从「${events.get(b.event).name}」拿掉`, price: (b) => `改价 ${b.mode === 'rate' ? b.value + '%' : (b.mode === 'add' && b.value > 0 ? '+' : '') + b.value / 100}` };
+  const DID = { status: (b) => (b.value === 'on' ? '上架' : '下架'), delete: () => '删除', category: (b) => `分类改成「${b.value || '未分类'}」`, online: (b) => (b.value ? '打开网购' : '关掉网购'), limit: (b) => `每单限购 ${b.value || '不限'}`, offAt: (b) => (b.value ? `${bj(b.value)} 下架` : '不定时下架了'), join: (b) => `加到「${events.get(b.event).name}」`, leave: (b) => `从「${events.get(b.event).name}」拿掉`, price: (b) => `改价 ${b.mode === 'rate' ? b.value + '%' : (b.mode === 'add' && b.value > 0 ? '+' : '') + b.value / 100}` };
   r.add('POST', '/api/admin/products/bulk', async ({ req }) => { const b = await readJson(req, BIG), count = catalog.bulk(b); live.catalogChanged(); audit(req, '批量改商品', `${count} 件，${DID[b.do](b)}`); return { count }; });
   r.add('PUT', '/api/admin/products/:id', async ({ req, params }) => {
     const b = await readJson(req, BIG), id = Number(params.id), old = catalog.get(id);
     sameVersion(db, b.seen, old.updatedAt, ['编辑商品', '改价', '上架', '下架', '批量改商品'], old.name);
     const product = catalog.save(id, b); live.catalogChanged();
     const moved = product.skus.flatMap((k) => { const o = old.skus.find((x) => x.id === k.id); return o && o.price !== k.price ? [`${k.specName} ${o.price / 100}→${k.price / 100}`] : []; });
-    audit(req, moved.length ? '改价' : '编辑商品', [product.name, ...moved].join(' ') + (product.onAt !== old.onAt ? timed(product) : ''));
+    audit(req, moved.length ? '改价' : '编辑商品', [product.name, ...moved].join(' ') + (product.onAt !== old.onAt || product.offAt !== old.offAt ? timed(product) || '，不定时下架了' : ''));
     return { product };
   });
   r.add('PATCH', '/api/admin/products/:id/status', async ({ req, params }) => {

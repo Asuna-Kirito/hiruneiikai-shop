@@ -28,14 +28,15 @@ export function openMaria(file, url, readOnly = false) {
   const go = (op) => (sql, ...p) => call(op, ...inline(toMaria(sql), p));
   let depth = 0;
   try { call('open', '', [], HOUR); } catch (e) { ended = true; worker?.terminate(); throw e; } // 第一次可能要把旧数据搬进来，多等
+  const rolled = new Set();
   return {
-    kind: 'mariadb',
+    kind: 'mariadb', rolled,
     get: (sql, ...p) => call('all', ...inline(toMaria(sql), p))[0],
     all: go('all'), run: go('run'),
     tx(fn) {
       if (depth) return fn();
       call('begin'); depth = 1;
-      try { const out = fn(); call('commit'); return out; } catch (e) { try { call('rollback'); } catch { /* 连接断了，MariaDB 自己会撤销 */ } throw e; } finally { depth = 0; }
+      try { const out = fn(); call('commit'); return out; } catch (e) { try { call('rollback'); } catch { /* 连接断了，MariaDB 自己会撤销 */ } for (const f of rolled) f(); throw e; } finally { depth = 0; }
     },
     optimize() {},
     /** 占了多少空间；删掉没人用的旧库 */

@@ -20,7 +20,7 @@ export function createBook(db, { conf, ops, stock, sale }) {
     if (!conf.get().opened) return null;
     const r = db.get("SELECT no FROM af_refunds WHERE ref_kind='order' AND ref_id=? AND state='done' LIMIT 1", orderId); if (r) throw new HttpError(409, 'HAS_REFUND', `这一单有售后（${r.no}），先撤销售后再撤回`); // 开账前的单没有流水，但售后一样拦
     const op = ops.live('order', orderId, 'sale'); if (!op) return null; // 关着开关也要冲掉，不然再打开时多一笔
-    return guard(() => ops.undo(op.id, { who, note: '订单撤回' }));
+    return guard(() => ops.undo(op.id, { who, note: '订单撤回', calm: true }));
   }
   /** 开关关着的时候、或者退回旧版那阵子卖的，补进来；那阵子撤回的，冲掉。一次最多 200 单 */
   let seen = 0; // 上次都补齐的时间。开机头一次、刚打开开关时从头看，以后只看新动过的

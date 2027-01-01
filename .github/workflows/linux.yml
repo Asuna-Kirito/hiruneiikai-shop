@@ -87,11 +87,12 @@ jobs:
         with: { node-version: 26.15.1 }
       - if: matrix.db == 'mariadb'
         run: docker run -d --name db -e MARIADB_ROOT_PASSWORD=test -p 127.0.0.1:3307:3306 mariadb:11.8 --collation-server=utf8mb4_nopad_bin && for _ in $(seq 60); do docker exec db healthcheck.sh --connect --innodb_initialized && break; sleep 1; done
-      - run: npm ci && npm run build && git worktree add ../old v2027.01.01-f50766d
+      - run: npm ci && npm run build && git worktree add ../old v2027.01.01-f50766d && git worktree add ../v668 v2027.01.01-668eb1c
       - run: |
           set -e
           export TEST_DB_URL="${{ matrix.db == 'mariadb' && 'mariadb://root:test@127.0.0.1:3307/' || '' }}"
           node test/linux/erp-old.mjs ../old
+          node test/linux/erp-fix.mjs ../v668
           STORM=${{ matrix.db == 'mariadb' && '2500' || '6000' }} node --test --test-force-exit test/erp-storm.test.js
           CRASH_ROUNDS=12 node --test --test-force-exit test/erp-crash.test.js
           node test/linux/erp-bench.mjs ../old
@@ -100,13 +101,13 @@ jobs:
     runs-on: ubuntu-24.04
     continue-on-error: true # 没过也不发失败邮件，看每一项自己的结果
     timeout-minutes: 40
-    strategy: { fail-fast: false, matrix: { how: [host, docker] } }
+    strategy: { fail-fast: false, matrix: { how: [host, docker], from: [v2027.01.01-f50766d, v2027.01.01-668eb1c] } }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 26.15.1 }
       - run: npm ci && npm run pack
-      - run: bash test/linux/maria-up.sh ${{ matrix.how }} v2027.01.01-f50766d
+      - run: bash test/linux/maria-up.sh ${{ matrix.how }} ${{ matrix.from }}
   debian13:
     if: ${{ inputs.only == '' || inputs.only == 'debian13' }}
     runs-on: ubuntu-24.04

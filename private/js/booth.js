@@ -72,7 +72,7 @@ async function pay(how) {
     // 六秒没回应就先记下，不让顾客干等。编号一样，其实已经成功的话，补交时会认出来
     const r = await Promise.race([api('POST', '/api/admin/booth', body), new Promise((_, no) => setTimeout(() => no({ code: 'NETWORK' }), WAIT))]);
     took(-1); clear(); navigator.vibrate?.(12);
-    toast(said, false, { label: '撤销', run: async () => { try { await api('POST', `/api/admin/orders/${r.order.id}/undo-pickup`, {}); toast('这笔作废了，库存已退回'); load(true); } catch (e) { fail(e); } } });
+    toast(said, false, { label: '撤销', run: async () => { try { await api('POST', `/api/admin/orders/${r.order.id}/undo-pickup`, {}); toast('这笔作废了，件数已退回'); load(true); } catch (e) { fail(e); } } });
   } catch (e) {
     if (lost(e)) { const at = Date.now(), key = body.idempotencyKey; const safe = sold({ ...body, ...(less && { cut: less }), ...(own && { coded: own }), late: true, at }); s.off = true; took(-1); clear(); toast(safe ? `${said}，先记在本机` : `${said}。这台设备存不住，同步完之前别关页面`, !safe, { label: '撤销', run: () => { if (unsold(key)) { if (s) took(1); toast('撤销了'); } else toast('已经同步上去了，到订单里撤销', true); draw(); } }); } else { fail(e); if (e.code === 'COUPON_BAD') s.code = null; if (['ITEM_UNAVAILABLE', 'PRICE_CHANGED', 'COUPON_BAD'].includes(e.code)) { s.total = null; await load(true); } }
   } finally { if (s) s.busy = false; draw(); }

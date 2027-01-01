@@ -177,12 +177,12 @@ function assemble({ dataDir, adminUser = 'admin', adminPassword, trustProxy = fa
   }
   function publish() {
     if (closed) return;
-    try { for (const n of catalog.publishDue()) { audit({}, '定时上架', n); late = true; } } catch (e) { console.error('定时上架', e); clearTimeout(dueTimer); dueTimer = setTimeout(publish, 5000); dueTimer.unref(); return; }
+    try { for (const n of catalog.publishDue()) { audit({}, '定时上架', n); late = true; } for (const n of catalog.retireDue()) { audit({}, '定时下架', n); late = true; } } catch (e) { console.error('定时上架', e); clearTimeout(dueTimer); dueTimer = setTimeout(publish, 5000); dueTimer.unref(); return; }
     if (ends && ends <= Date.now()) late = true; // 有打折、优惠到点了：顾客页面换回原价
     if (late) { late = false; live.catalogChanged(); } else plan();
   }
   let late = false, ends = 0;
-  live.onCatalog = () => { plan(); try { if (erp.conf.get().on) erp.stock.follow(); } catch (e) { faults.add('货品名字没跟上', e.message); } };
+  live.onCatalog = () => { plan(); try { erp.stock.follow(); } catch (e) { faults.add('货品名字没跟上', e.message); } };
 
   /* ---------- 自检与维护 ---------- */
   /** 真的写一次库：磁盘满、文件只读、数据库损坏都会在这里暴露，/healthz 随之变 503 */

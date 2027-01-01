@@ -14,7 +14,7 @@ const owed = (s, term) => one(s.app.db, "SELECT COALESCE(SUM(f.amount),0) FROM f
 async function kit(t, o = {}) {
   const s = await shop(t, { qty: 50, cost: 1000, ...o }), c = await s.product({ name: '贴纸', skus: [{ specName: 'C', price: 500 }] }), b = await s.product({ name: '套装', skus: [{ specName: '默认', price: 8000 }] }); const l = (await s.erp('GET', '/stock')).items, id = (sku) => l.find((i) => i.sku === sku).id;
   s.C = id(c.skus[0].id); s.B = id(b.skus[0].id); s.csku = c.skus[0].id; s.bsku = b.skus[0].id; s.A = s.items.A; await s.erp('POST', '/docs/in', { k: k(), lines: [{ item: s.C, qty: 30, amount: 3000 }] }); await s.erp('PUT', `/items/${s.B}`, { kit: [{ item: s.A, qty: 2 }, { item: s.C, qty: 1 }] });
-  await s.erp('POST', `/pack/${s.E}`, { k: k(), shelf: true, lines: [{ item: s.A, qty: 20 }, { item: s.C, qty: 10 }] }); for (const sku of [s.a, s.csku, s.bsku]) { s.app.db.run('DELETE FROM event_skus WHERE event_id=? AND sku_id=?', s.E, sku); s.app.db.run('INSERT INTO event_skus(event_id,sku_id,stock) VALUES(?,?,?)', s.E, sku, 40); } s.net = (sku) => one(s.app.db, 'SELECT stock FROM event_skus WHERE event_id=? AND sku_id=?', s.E, sku); return s;
+  await s.erp('POST', `/pack/${s.E}`, { k: k(), shelf: true, lines: [{ item: s.A, qty: 20 }, { item: s.C, qty: 10 }] }); for (const [sku, n] of [[s.a, 20], [s.csku, 10], [s.bsku, 10]]) { s.app.db.run('DELETE FROM event_skus WHERE event_id=? AND sku_id=?', s.E, sku); s.app.db.run('INSERT INTO event_skus(event_id,sku_id,stock) VALUES(?,?,?)', s.E, sku, n); } s.net = (sku) => one(s.app.db, 'SELECT stock FROM event_skus WHERE event_id=? AND sku_id=?', s.E, sku); return s;
 }
 
 test('提前付以后的费用：钱今天就走，费用算在那几天；跨月、改、删、日报和月报都一致', async (t) => {
