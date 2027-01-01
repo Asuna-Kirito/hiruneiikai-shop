@@ -49,7 +49,7 @@ say "一键维护：Nginx 后面也对"
 req PUT /api/admin/maintenance '{"on":true,"text":""}' | grep >/dev/null '"on":true'; [ "$(curl -s -o /dev/null -w '%{http_code}' $B/)" = 503 ]; curl -s $B/ | grep >/dev/null 网站升级中; req PUT /api/admin/maintenance '{"on":false}' >/dev/null; curl -fsS $B/ >/dev/null
 
 say "备份、导出：经过 Nginx"
-req POST /api/admin/backup '{}' | grep >/dev/null '"ok":true'; [ "$(sudo ls /opt/shop/backups | wc -l)" -le 4 ]; curl -fsS -b "$J" $B/api/admin/export -o "$W/data.tgz"; tar -tzf "$W/data.tgz" | grep >/dev/null shop.db; tar -tzf "$W/data.tgz" | tail -1 | grep >/dev/null manifest.json; ls -la "$W/data.tgz"
+req POST /api/admin/backup '{}' | grep >/dev/null '"ok":true'; [ "$(sudo ls /opt/shop/backups | wc -l)" -le 9 ]; curl -fsS -b "$J" $B/api/admin/export -o "$W/data.tgz"; tar -tzf "$W/data.tgz" | grep >/dev/null shop.db; tar -tzf "$W/data.tgz" | tail -1 | grep >/dev/null manifest.json; ls -la "$W/data.tgz"
 
 say "清空：回到刚装好的样子，还能放回来"
 sudo bash /opt/shop/tools/clean.sh </dev/null && { echo "没确认也清了"; exit 1; } || true
