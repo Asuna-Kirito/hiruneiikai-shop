@@ -87,7 +87,7 @@ jobs:
         with: { node-version: 26.15.1 }
       - if: matrix.db == 'mariadb'
         run: docker run -d --name db -e MARIADB_ROOT_PASSWORD=test -p 127.0.0.1:3307:3306 mariadb:11.8 --collation-server=utf8mb4_nopad_bin && for _ in $(seq 60); do docker exec db healthcheck.sh --connect --innodb_initialized && break; sleep 1; done
-      - run: npm ci && npm run build && git worktree add ../old v2027.01.01-f50766d && git worktree add ../v668 v2027.01.01-668eb1c
+      - run: npm ci && npm run build && git worktree add ../old v2027.01.01-f50766d && git worktree add ../v668 v2027.01.01-668eb1c && git worktree add ../live v2027.01.01-5fd53ef
       - run: |
           set -e
           export TEST_DB_URL="${{ matrix.db == 'mariadb' && 'mariadb://root:test@127.0.0.1:3307/' || '' }}"
@@ -97,7 +97,18 @@ jobs:
           LATE=2500 node --test --test-force-exit test/erp-late.test.js
           NET=2500 node --test --test-force-exit test/erp-net.test.js
           CRASH_ROUNDS=12 node --test --test-force-exit test/erp-crash.test.js
-          node test/linux/erp-bench.mjs ../old
+          node test/linux/erp-bench.mjs ../old ../live
+  bench: # 只比快慢：线上这一版和新版。只在指名时跑
+    if: ${{ inputs.only == 'bench' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 26.15.1 }
+      - run: docker run -d --name db -e MARIADB_ROOT_PASSWORD=test -p 127.0.0.1:3307:3306 mariadb:11.8 --collation-server=utf8mb4_nopad_bin && for _ in $(seq 60); do docker exec db healthcheck.sh --connect --innodb_initialized && break; sleep 1; done
+      - run: npm ci && npm run build && git worktree add ../old v2027.01.01-f50766d && git worktree add ../live v2027.01.01-5fd53ef && TEST_DB_URL=mariadb://root:test@127.0.0.1:3307/ node test/linux/erp-bench.mjs ../old ../live
   maria-up: # 线上已经用着 MariaDB：两种装法都从上一版更新上来，失败能退回
     if: ${{ inputs.only == '' || inputs.only == 'maria-up' }}
     runs-on: ubuntu-24.04

@@ -1,5 +1,5 @@
 // 顾客下单快不快：旧版、新版没开经营、新版开着经营还一边跑报表导表格，三种各压一遍，比中位数和最慢的 1%。
-//   node test/linux/erp-bench.mjs <旧版代码的文件夹>
+//   node test/linux/erp-bench.mjs <没有经营后台的老版> [线上这一版]      给了第二个，就在同一台机器上把两版都开着经营、一样地压，来回各两遍，新版不能比它慢
 import { spawn } from 'node:child_process';
 import { randomUUID as k } from 'node:crypto';
 import http from 'node:http';
@@ -16,5 +16,10 @@ async function one(name, root, erp) {
   let stop = false; const lat = [], codes = {}, buy = async (n) => { let i = 0; while (!stop) { const r = await call('POST', '/api/orders', { eventId: E, idempotencyKey: k(), items: [{ skuId: skus[i++ % 30], qty: 1, price: 1000 }] }, { ip: `10.${n}.${i >> 8 & 255}.${i & 255}` }); codes[r.s] = (codes[r.s] || 0) + 1; if (r.s === 201) lat.push(r.ms); await nap(8); } }, day = new Date(Date.now() + 288e5).toISOString().slice(0, 10), heavy = async (l) => { let i = 0; while (!stop) { await l[i++ % l.length](); await nap(20); } }, sheet = Buffer.from('订单号,商品标题,数量,实付金额,付款时间\n' + Array.from({ length: 4000 }, (_, i) => `N${i},网店货${i % 50},1,10,${day} 12:00:00`).join('\n'));
   const jobs = [...Array(10)].map((_, i) => buy(i)), rep = ['/orders', '/stats', '/books'].map((u) => () => adm('GET', u)); jobs.push(heavy(rep)); if (erp) jobs.push(heavy([() => adm('GET', `/erp/report?from=2026-01-01&to=${day}&by=day`), () => adm('GET', '/erp/home'), () => adm('GET', '/erp/stock'), () => adm('GET', '/erp/report/items'), () => adm('GET', `/erp/report.xlsx?from=2026-01-01&to=${day}`)]), heavy([async () => { const u = await adm('POST', '/erp/import?kind=order&channel=taobao&name=a', sheet); if (u.j?.id) await adm('POST', '/erp/import/' + u.j.id, { cols: u.j.guess }); await nap(1500); }]), heavy([() => adm('POST', '/erp/check'), () => nap(2000)]));
   await nap(1000); lat.length = 0; await nap(SEC * 1000); stop = true; await Promise.race([Promise.all(jobs), nap(15000)]); lat.sort((a, b) => a - b); out[name] = { n: lat.length, p50: lat[lat.length >> 1], p95: lat[Math.floor(lat.length * .95)], p99: lat[Math.floor(lat.length * .99)], max: lat.at(-1) }; console.log(name, `${lat.length} 单，中位 ${out[name].p50.toFixed(1)}，95% ${out[name].p95.toFixed(1)}，99% ${out[name].p99.toFixed(1)}，最慢 ${out[name].max.toFixed(0)} 毫秒`, JSON.stringify(codes)); child.kill('SIGKILL'); agent.destroy(); await nap(800); try { rmSync(dir, { recursive: true, force: true }); } catch { /* 系统会清 */ }
+}
+const prev = process.argv[3] && path.resolve(process.argv[3]);
+if (prev) {
+  const A = [], B = []; for (let i = 0; i < 2; i++) { await one(`线上这版，开着经营 ${i + 1}`, prev, true); A.push(out[`线上这版，开着经营 ${i + 1}`]); await one(`新版，开着经营 ${i + 1}`, now, true); B.push(out[`新版，开着经营 ${i + 1}`]); }
+  const m = (l, k) => l.reduce((x, y) => x + y[k], 0) / l.length, slow = m(B, 'p50') > m(A, 'p50') * 1.2 + 3 || m(B, 'p99') > m(A, 'p99') * 1.5 + 15; console.log(`开着经营跑报表时，顾客下单中位：线上这版 ${m(A, 'p50').toFixed(1)}，新版 ${m(B, 'p50').toFixed(1)} 毫秒`); if (slow) { console.log('✗ 比线上这版慢了'); process.exit(1); }
 }
 await one('旧版', old, false); await one('新版，没开经营', now, false); await one('新版，开着经营、跑着报表和导入', now, true); const a = out['旧版'], b = out['新版，没开经营'], c = out['新版，开着经营、跑着报表和导入'], bad = []; if (b.p50 > a.p50 * 1.35 + 1 || b.p99 > a.p99 * 1.6 + 8) bad.push('没开经营时变慢了'); if (c.p50 > a.p50 * 1.8 + 3 || c.p99 > a.p99 * 2 + 40) bad.push('开着经营跑报表时，顾客下单明显变慢'); console.log(bad.length ? '✗ ' + bad.join('；') : '✓ 顾客下单没有明显变慢'); process.exit(bad.length ? 1 : 0);
